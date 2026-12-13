@@ -27,6 +27,8 @@ function blockGlyph(type: BlockType): string {
       return "#"
     case "quote":
       return "❝"
+    case "query":
+      return "?"
     default:
       return "Aa"
   }

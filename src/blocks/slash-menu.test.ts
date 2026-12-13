@@ -109,6 +109,7 @@ describe("slashMenuItems", () => {
       "Heading",
       "Quote",
       "Code",
+      "Query",
     ])
   })
 

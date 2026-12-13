@@ -34,6 +34,7 @@ export type BlockType =
   | "code"
   | "image"
   | "link"
+  | "query"
   | "note"
   | "board"
   | "tracker"
@@ -51,6 +52,7 @@ export const BLOCK_TYPES: readonly BlockType[] = [
   "code",
   "image",
   "link",
+  "query",
   "note",
   "board",
   "tracker",

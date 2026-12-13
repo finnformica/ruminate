@@ -20,7 +20,17 @@ import type { Block, BlockProps, BlockType } from "./types"
 /** A family groups types that toggle into each other and continue alike:
  * the heading levels are one family, an open and a checked to-do another. */
 type BlockFamily =
-  "text" | "bullet" | "ordered" | "todo" | "heading" | "quote" | "code" | "image" | "link" | "note"
+  | "text"
+  | "bullet"
+  | "ordered"
+  | "todo"
+  | "heading"
+  | "quote"
+  | "code"
+  | "image"
+  | "link"
+  | "query"
+  | "note"
 
 interface SlashContext {
   /** Whether image uploads are switched on here. */
@@ -323,6 +333,23 @@ export const BLOCK_TYPE_DEFS: readonly BlockTypeDef[] = [
     slash: () => false,
     search: { value: "link" },
   },
+  // A query block (docs/query-block.md): its text is a query in the search
+  // language, and the row draws the live results under it
+  // (`block-kinds.tsx`). The results are never stored, so the block's
+  // markdown is its text alone: no marker, and a markdown round trip reads
+  // the line back as text.
+  {
+    id: "query",
+    family: "query",
+    label: "Query",
+    keywords: ["search", "filter", "backlog", "results"],
+    marker: "",
+    listItem: false,
+    marked: true,
+    splitsAs: "text",
+    turnInto: true,
+    search: { value: "query" },
+  },
   {
     id: "note",
     family: "note",
@@ -413,6 +440,7 @@ const SEARCH_FAMILY_ORDER: readonly BlockFamily[] = [
   "code",
   "image",
   "link",
+  "query",
 ]
 
 /** Every `type:` value that names blocks, and the types each matches. */
@@ -434,9 +462,9 @@ export function searchTypeValues(): Record<string, readonly BlockType[]> {
  * draws beside a `type:` row, and the sidebar beside a block view of a
  * type that has no key of its own (a figure): the type's marker, or what
  * stands for it where the marker is not a prefix (a numbered item's
- * number, a code fence, an image's `![]`, a link block's `[]()`, a
- * paragraph's pilcrow). A block's KEY — the glyph its row carries — is
- * `BlockKey` (`src/components/block-editor/block-key.tsx`). */
+ * number, a code fence, an image's `![]`, a link block's `[]()`, a query
+ * block's `?`, a paragraph's pilcrow). A block's KEY — the glyph its row
+ * carries — is `BlockKey` (`src/components/block-editor/block-key.tsx`). */
 export function typeGlyph(type: BlockType): string {
   return searchGlyph(defOf(type))
 }
@@ -451,6 +479,8 @@ function searchGlyph(def: BlockTypeDef): string {
       return "![]"
     case "link":
       return "[]()"
+    case "query":
+      return "?"
     default:
       return "¶"
   }
