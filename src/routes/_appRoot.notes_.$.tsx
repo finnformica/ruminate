@@ -446,8 +446,9 @@ function NotePage({
   const focusBlockId = root ?? undefined
   // The Root frame (`src/data/root-frame.ts`) is this page too, and the same
   // editor: the walk of the corpus root, whose rows are notes (`useNoteDoc`).
-  // It has no title of its own to edit, has no basket, and is no place in
-  // Recent.
+  // It has no title of its own to edit and is no place in Recent. Its
+  // basket is the root's (docs/tenant-root.md, 3.4): the blocks no note
+  // reaches that have no note of their own, a demoted note among them.
   const isRoot = isRootFrame(frame)
   // Root opens with its note rows closed, as a list of notes: its own depth
   // until the reader sets one (`ROOT_DEPTH`).
@@ -1028,7 +1029,7 @@ function NotePage({
                   movableRoots={isRoot && !narrowed}
                   tapOpens={tapOpens}
                 />
-                {noteId && noteExists && share === null && !isRoot ? (
+                {noteId && noteExists && share === null ? (
                   <UnassignedBasket noteId={noteId} />
                 ) : null}
               </div>

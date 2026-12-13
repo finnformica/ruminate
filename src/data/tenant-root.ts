@@ -106,7 +106,7 @@ export function withRootLinks(snapshot: GraphSnapshot, ops: readonly Op[]): Op[]
   let last: string | null = null
   const end = keyAtEnd(snapshot, CORPUS_ROOT_ID)
   for (const id of made) {
-    const sortKey = last === null ? end : sortKeyBetween(last, null)
+    const sortKey: string = last === null ? end : sortKeyBetween(last, null)
     links.push({ op: "link", source: CORPUS_ROOT_ID, destination: id, sortKey })
     last = sortKey
   }

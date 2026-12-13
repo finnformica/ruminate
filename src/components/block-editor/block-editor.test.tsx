@@ -71,6 +71,9 @@ function Harness({
   onEditingChange,
   onRequestBoard,
   onRequestLink,
+  rootHeldOf,
+  onPromote,
+  onDemote,
 }: {
   initial?: string
   /** A doc built by hand — for shapes markdown cannot express (a shared block). */
@@ -93,6 +96,9 @@ function Harness({
   onEditingChange?: (id: string | null) => void
   onRequestBoard?: (request: BoardRequest) => void
   onRequestLink?: (request: LinkRequest) => void
+  rootHeldOf?: (id: string) => boolean
+  onPromote?: (id: string) => void
+  onDemote?: (id: string) => void
 }) {
   const [doc, setDoc] = useState<BlockDoc>(() => initialDoc ?? withStarter(parse(initial)))
   return (
@@ -118,6 +124,9 @@ function Harness({
         onEditingChange={onEditingChange}
         onRequestBoard={onRequestBoard}
         onRequestLink={onRequestLink}
+        rootHeldOf={rootHeldOf}
+        onPromote={onPromote}
+        onDemote={onDemote}
       />
       <pre data-testid="serialized">{serialize(doc)}</pre>
       {/* Markdown carries no layout, so image props are shown as themselves. */}
@@ -2986,6 +2995,66 @@ describe("BlockEditor context menu", () => {
     expect(menu.textContent).toContain("Unpin")
     await pick("Unpin")
     expect(pins.setPinned).toHaveBeenLastCalledWith(["blk_b"], false)
+  })
+
+  it("offers Promote to note on a block the root does not hold, and Demote on a note it holds", async () => {
+    // B is a note the root holds (a note pasted into this one, or a block
+    // promoted earlier); markdown cannot say so, so the doc is built by hand.
+    const doc = parse("A\nB\n  id:: blk_b\nC")
+    const withNote: BlockDoc = {
+      ...doc,
+      blocks: { ...doc.blocks, blk_b: { ...doc.blocks.blk_b, type: "note" } },
+    }
+    const onPromote = vi.fn()
+    const onDemote = vi.fn()
+    const { container } = render(
+      <Harness
+        initialDoc={withNote}
+        noteId="n"
+        rootHeldOf={(id) => id === "blk_b"}
+        onPromote={onPromote}
+        onDemote={onDemote}
+      />,
+    )
+    let menu = await openMenuOn(container, 0)
+    expect(menu.textContent).toContain("Promote to note")
+    expect(menu.textContent).not.toContain("Demote")
+    await pick("Promote to note")
+    expect(onPromote).toHaveBeenCalledWith(idsOf(container)[0])
+    menu = await openMenuOn(container, 1)
+    expect(menu.textContent).toContain("Demote")
+    expect(menu.textContent).not.toContain("Promote to note")
+    await pick("Demote")
+    expect(onDemote).toHaveBeenCalledWith("blk_b")
+  })
+
+  it("offers Demote on a note the root holds only while its type is note", async () => {
+    // A board the root holds keeps its kind: the lists read the type until
+    // step 2, so Demote would change nothing (docs/tenant-root.md, 3.3).
+    const doc = parse("A\nB\n  id:: blk_b\nC")
+    const withBoard: BlockDoc = {
+      ...doc,
+      blocks: { ...doc.blocks, blk_b: { ...doc.blocks.blk_b, type: "board" } },
+    }
+    const { container } = render(
+      <Harness
+        initialDoc={withBoard}
+        noteId="n"
+        rootHeldOf={(id) => id === "blk_b"}
+        onPromote={() => {}}
+        onDemote={() => {}}
+      />,
+    )
+    const menu = await openMenuOn(container, 1)
+    expect(menu.textContent).not.toContain("Demote")
+    expect(menu.textContent).not.toContain("Promote to note")
+  })
+
+  it("offers neither where the editor has no corpus of the user's own behind it", async () => {
+    const { container } = render(<Harness initial={"A\nB"} noteId="n" />)
+    const menu = await openMenuOn(container, 0)
+    expect(menu.textContent).not.toContain("Promote to note")
+    expect(menu.textContent).not.toContain("Demote")
   })
 
   it("a read-only editor has no menu of its own, and draws its host's list when given one", async () => {
