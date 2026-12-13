@@ -59,7 +59,7 @@ export function McpTokensSection() {
   const refresh = React.useCallback(async () => {
     if (!githubUser) return
     try {
-      setTokens(await listMcpTokens(githubUser))
+      setTokens(await listMcpTokens())
       setError(null)
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not load tokens.")
@@ -106,7 +106,7 @@ export function McpTokensSection() {
         tokens={tokens}
         onRevoke={async (id) => {
           try {
-            await revokeMcpToken(githubUser, id)
+            await revokeMcpToken(id)
             await refresh()
           } catch (caught) {
             setError(caught instanceof Error ? caught.message : "Could not revoke that token.")
@@ -318,7 +318,7 @@ function MintForm({
     setBusy(true)
     setError(null)
     try {
-      const minted = await mintMcpToken(githubUser, {
+      const minted = await mintMcpToken({
         name: name.trim(),
         permissions,
         noteIds: allNotes ? null : noteIds,
