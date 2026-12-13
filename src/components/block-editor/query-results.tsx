@@ -132,7 +132,7 @@ export function QueryResults({ text, selfId }: { text: string; selfId: string })
           <li
             key={hit.blockId}
             data-testid="query-result"
-            className="group/result relative flex min-w-0 items-start gap-2 rounded-sm px-1 py-0.5 text-base leading-relaxed hover:bg-bg-secondary coarse:pr-10"
+            className="group/result relative flex min-w-0 items-start gap-2 rounded-sm px-1 py-0.5 text-base leading-relaxed hover:bg-bg-secondary coarse:pr-10 max-sm:pr-10"
           >
             <span className="flex h-[1lh] w-[15px] shrink-0 items-center justify-center">
               <BlockKey type={hit.type} />
@@ -148,7 +148,7 @@ export function QueryResults({ text, selfId }: { text: string; selfId: string })
                 {hit.note.displayName}
               </span>
             </span>
-            <HoverTools className="invisible absolute right-1 top-0.5 opacity-0 transition-opacity duration-150 group-hover/result:visible group-hover/result:opacity-100 group-focus-within/result:visible group-focus-within/result:opacity-100 coarse:visible coarse:opacity-100">
+            <HoverTools className="invisible absolute right-1 top-0.5 opacity-0 transition-opacity duration-150 group-hover/result:visible group-hover/result:opacity-100 group-focus-within/result:visible group-focus-within/result:opacity-100 coarse:visible coarse:opacity-100 max-sm:visible max-sm:opacity-100">
               <OpenResultButton onOpen={() => openNote(hit.noteId, hit.blockId)} />
             </HoverTools>
           </li>
@@ -167,7 +167,10 @@ export function QueryResults({ text, selfId }: { text: string; selfId: string })
  * A result's open button, in the copy button's idiom (`copy-code.tsx`):
  * the small icon button on the hover surface at the row's top right, shown
  * while the pointer is over the row. A coarse pointer has no hover, so
- * there it shows at all times. A button, so the row's surface treats it as
+ * there it shows at all times (`coarse:`, as the copy toolbar's rule); so
+ * does the phone layout, below `sm` (`max-sm:`, as `new-menu.tsx`), where a
+ * finger is the rule even when the browser reports no coarse pointer. A
+ * button, so the row's surface treats it as
  * a control (`block-item.tsx`): its click never selects or edits the query.
  */
 function OpenResultButton({ onOpen }: { onOpen: () => void }) {

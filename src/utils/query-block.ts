@@ -1,5 +1,6 @@
 import type { Note } from "../schema"
 import { searchBlocks, type BlockHit, type BlockIndex } from "./block-search"
+import { inlineText } from "./inline-text"
 import { parseQualifierToken, parseQuery, splitQuery } from "./search"
 import { matchesNoteScope } from "./search-notes"
 
@@ -170,14 +171,17 @@ function scopeTarget(
   return MINTED_ID.test(value) ? { value, path: null } : undefined
 }
 
-/** A block's path: its note's title, the headings above it, its own text. */
+/** A block's path: its note's title, the headings above it, its own text,
+ * each as plain text. */
 function blockPath(block: BlockHit, index: BlockIndex): string[] {
   const headings = block.ancestors.filter((ancestor) => {
     const type = index.getBlock(ancestor.id)?.type
     return type === "h1" || type === "h2" || type === "h3"
   })
+  // Each step is one plain line: its markdown marks go (`inlineText`), as
+  // in the focus trail and the sidebar.
   return [block.note.displayName, ...headings.map((heading) => heading.text), block.text].map(
-    (step) => clip(step.trim() || "…"),
+    (step) => clip(inlineText(step) || "…"),
   )
 }
 

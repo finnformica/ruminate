@@ -199,6 +199,24 @@ describe("path chips (queryParts)", () => {
     expect(parts.find((part) => part.kind === "scope")).toMatchObject({ exclude: true })
   })
 
+  test("a step is plain text: bold, italic, code and links lose their marks", () => {
+    const world = corpus([
+      makeNote(
+        "n",
+        "Notes",
+        md(
+          "# 🧑‍🌾 **Harvest** and _more_",
+          "  id:: blk_h",
+          "  see `code` at [the docs](https://example.com)",
+          "    id:: blk_l",
+        ),
+      ),
+    ])
+    expect(paths("in:blk_l", world)).toEqual([
+      [["Notes", "🧑‍🌾 Harvest and more", "see code at the docs"]],
+    ])
+  })
+
   test("a long step is clipped", () => {
     const long = "a".repeat(PATH_STEP_MAX + 10)
     const world = corpus([makeNote("n", long, md("# Head", "  id:: blk_h"))])

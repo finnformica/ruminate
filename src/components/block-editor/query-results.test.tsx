@@ -120,6 +120,24 @@ describe("QueryResults", () => {
     expect(openNote).toHaveBeenCalledWith("customers", "blk_x")
   })
 
+  test("the open button shows at all times on a coarse pointer and on the phone layout", () => {
+    const store = createStore()
+    setStore(store, TWO_OPEN)
+    renderResults(store, QUERY)
+    const tools = screen.getAllByRole("button", { name: "Open block" })[0].parentElement!
+    expect(tools.className).toContain("invisible")
+    for (const shown of [
+      "coarse:visible",
+      "coarse:opacity-100",
+      "max-sm:visible",
+      "max-sm:opacity-100",
+    ]) {
+      expect(tools.className).toContain(shown)
+    }
+    // The row keeps room for it, so the text never runs under it.
+    expect(screen.getAllByTestId("query-result")[0].className).toContain("max-sm:pr-10")
+  })
+
   test("the open button's click stays out of the query block's row", () => {
     const store = createStore()
     setStore(store, TWO_OPEN)

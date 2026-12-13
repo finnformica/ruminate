@@ -32,7 +32,7 @@ Requested by Finn: a Backlog heading held hand-made links to open asks, and the 
 
 A scope id is gibberish to read (`in:blk_212aph7w5f`), so the block at rest draws each `in:`, `under:` or `parent:` qualifier whose values are ids as a chip with the path each id names, as the ⌘K box draws a scope as a pill (`query-pill.tsx`). One pure function cuts the text into pieces: `queryParts` (`src/utils/query-block.ts`), drawn by `QueryText` (`src/components/block-editor/query-results.tsx`) as the query kind's `body`.
 
-- A block id shows its note's title, the headings above it, and its own text: `in: DeltaVision › Bugs`. Each step is clipped to 32 characters.
+- A block id shows its note's title, the headings above it, and its own text: `in: DeltaVision › Bugs`. Each step is plain text (`inlineText`: bold, italic and code lose their marks, a link is its text) and is clipped to 32 characters.
 - A note id shows the note's title.
 - A value shaped as an id (`blk_…`) that names nothing shows the id itself, in a muted, dashed chip.
 - A value that is a name (`in:Customers`, `under:Bugs`) stays text. A comma list is one chip, and only when every value is an id.
@@ -41,7 +41,7 @@ A scope id is gibberish to read (`in:blk_212aph7w5f`), so the block at rest draw
 
 ### The open button
 
-A click on a result row does not open it: in a backlog, a click by mistake took the reader away (Finn, 2026-12-13). Each row has an open button at its top right, in the copy button's idiom (`copy-code.tsx`): the small icon button on the same floating surface as the code panel's copy button (`HoverTools`), shown while the pointer is over the row or the button has focus. A phone has no hover, so there the button shows at all times, and the row keeps room for it at its right end. A click on the row itself is the query block's, as on any part of the block.
+A click on a result row does not open it: in a backlog, a click by mistake took the reader away (Finn, 2026-12-13). Each row has an open button at its top right, in the copy button's idiom (`copy-code.tsx`): the small icon button on the same floating surface as the code panel's copy button (`HoverTools`), shown while the pointer is over the row or the button has focus. A phone has no hover, so there the button shows at all times, and the row keeps room for it at its right end. A phone is a coarse pointer (`coarse:`, the copy toolbar's rule) or the phone layout, below `sm` (`max-sm:`, as `new-menu.tsx`): a phone-sized browser that reports a fine pointer still has no hover to rely on. A click on the row itself is the query block's, as on any part of the block.
 
 ### Which blocks it lists
 
