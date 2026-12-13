@@ -237,7 +237,10 @@ export function noteIds(snapshot: GraphSnapshot): string[] {
  * Delete a note: its node, and its content — every block the note reaches
  * that no other note reaches, plus the blocks written in it that nothing
  * reaches at all (its Unassigned basket). A block another note also holds
- * survives (the note's link to it is simply gone).
+ * survives (the note's link to it is simply gone). So does a note: a block
+ * promoted to a note (docs/tenant-root.md) was written in some note, and is
+ * no longer that note's to take — only the root link to it goes, retained
+ * as every link to a tombstone is.
  */
 export function deleteNoteOps(noteId: NoteId, snapshot: GraphSnapshot): Op[] {
   const note = snapshot.nodes.get(noteId)
@@ -246,10 +249,13 @@ export function deleteNoteOps(noteId: NoteId, snapshot: GraphSnapshot): Op[] {
     snapshot,
     noteIds(snapshot).filter((id) => id !== noteId),
   )
+  const isNote = (id: string) => id !== noteId && isNoteType(snapshot.nodes.get(id)?.type ?? "")
   const doomed = new Set<string>([noteId])
-  for (const id of reachableFrom(snapshot, [noteId])) if (!others.has(id)) doomed.add(id)
+  for (const id of reachableFrom(snapshot, [noteId])) {
+    if (!others.has(id) && !isNote(id)) doomed.add(id)
+  }
   for (const node of snapshot.nodes.values()) {
-    if (node.notes_id === noteId && !others.has(node.id)) doomed.add(node.id)
+    if (node.notes_id === noteId && !others.has(node.id) && !isNote(node.id)) doomed.add(node.id)
   }
   return [...doomed].map((id) => ({ op: "delete", id }))
 }

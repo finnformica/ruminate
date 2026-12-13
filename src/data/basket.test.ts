@@ -142,6 +142,53 @@ describe("the Unassigned basket", () => {
   })
 })
 
+describe("the root's basket", () => {
+  it("holds the unassigned blocks whose notes_id names no live note, and nothing else", () => {
+    // `stray` was written in a note that is gone; `loose` in no note at all;
+    // `mine` in a, which is there.
+    const snapshot0 = graphOf({ a: A })
+    const snapshot = applyOps(
+      snapshot0,
+      [
+        {
+          op: "create",
+          id: "blk_stray00000",
+          type: "text",
+          text: "stray",
+          props: null,
+          notesId: "gone",
+        },
+        { op: "create", id: "blk_loose00000", type: "text", text: "loose", props: null },
+        {
+          op: "create",
+          id: "blk_mine000000",
+          type: "text",
+          text: "mine",
+          props: null,
+          notesId: "a",
+        },
+      ],
+      NOW + 1,
+    )
+    expect([...unassignedIds(snapshot)].sort()).toEqual([
+      "blk_loose00000",
+      "blk_mine000000",
+      "blk_stray00000",
+    ])
+    expect(basketRootIds("corpus_root", snapshot).sort()).toEqual([
+      "blk_loose00000",
+      "blk_stray00000",
+    ])
+    expect(basketRootIds("a", snapshot)).toEqual(["blk_mine000000"])
+  })
+
+  it("is empty while every block has a note of its own", () => {
+    const snapshot = graphOf({ a: A })
+    const next = applyOps(snapshot, deleteBlockOps("blk_one0000000", snapshot), NOW + 1)
+    expect(basketRootIds("corpus_root", next)).toEqual([])
+  })
+})
+
 describe("basketToOps", () => {
   const basketed = () => {
     const snapshot = graphOf({ a: A })

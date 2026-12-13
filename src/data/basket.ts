@@ -1,6 +1,13 @@
 import type { BlockDoc } from "../blocks/types"
 import type { NoteId } from "../schema"
-import { docFromGraph, docToParts, isCorpusRoot, isNoteType, type GraphSnapshot } from "./graph"
+import {
+  CORPUS_ROOT_ID,
+  docFromGraph,
+  docToParts,
+  isCorpusRoot,
+  isNoteType,
+  type GraphSnapshot,
+} from "./graph"
 import { noteIds, parentsIndex, partsToOps, reachableFrom, reservedNoteIds, type Op } from "./ops"
 
 /**
@@ -19,6 +26,12 @@ import { noteIds, parentsIndex, partsToOps, reachableFrom, reservedNoteIds, type
  * "No note reaches it" — not "it has no parent": two blocks that hold each
  * other and have lost their link to the note both have a parent, yet neither
  * can be seen. Reachability from the notes catches both.
+ *
+ * **The root's basket** (docs/tenant-root.md, 3.4): a block whose `notes_id`
+ * names no live note — a demoted note, which never had one; a block whose
+ * home note is gone — has no note page to show in. It shows beneath the
+ * notes page instead, in the basket of the corpus root: the first slice of
+ * the one basket step 3 ends with.
  */
 
 /** Ids of the live blocks no note reaches. */
@@ -44,7 +57,7 @@ export function unassignedIds(snapshot: GraphSnapshot): Set<string> {
 export function basketRootIds(noteId: NoteId, snapshot: GraphSnapshot): string[] {
   const unassigned = unassignedIds(snapshot)
   const ofNote = new Set<string>()
-  for (const id of unassigned) if (snapshot.nodes.get(id)?.notes_id === noteId) ofNote.add(id)
+  for (const id of unassigned) if (belongsTo(snapshot, id, noteId)) ofNote.add(id)
   if (ofNote.size === 0) return []
   const parentsOf = parentsIndex(snapshot)
   const roots = [...ofNote].filter(
@@ -59,6 +72,14 @@ export function basketRootIds(noteId: NoteId, snapshot: GraphSnapshot): string[]
   }
   const stamp = (id: string) => snapshot.nodes.get(id)?.updated_at ?? 0
   return roots.sort((a, b) => stamp(b) - stamp(a) || (a < b ? -1 : 1))
+}
+
+/** Is this block one of `noteId`'s basket: written in it (`notes_id`) — or,
+ * for the corpus root, written in no note that is still there. */
+function belongsTo(snapshot: GraphSnapshot, id: string, noteId: NoteId): boolean {
+  const home = snapshot.nodes.get(id)?.notes_id ?? null
+  if (noteId !== CORPUS_ROOT_ID) return home === noteId
+  return home === null || !isNoteType(snapshot.nodes.get(home)?.type ?? "")
 }
 
 /** A note's basket as a doc: its roots and what they hold. */
