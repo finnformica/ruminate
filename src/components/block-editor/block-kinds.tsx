@@ -6,6 +6,7 @@ import { BOARD_TYPE, LEGACY_BOARD_PROP, TRACKER_TYPE } from "../../data/graph"
 import type { NoteType } from "../../schema"
 import type { Occurrence } from "../../blocks/view"
 import { cx } from "../../utils/cx"
+import { SearchIcon16 } from "../icons"
 import { NoteFavicon } from "../note-favicon"
 import { BlockFrame } from "./block-frame"
 import type { BlockEditorApi } from "./block-item"
@@ -13,6 +14,7 @@ import { LinkCard } from "./link-card"
 import { CodeHighlight } from "./code-highlight"
 import { CodePanel } from "./code-panel"
 import { ImageFigure } from "./image-figure"
+import { QueryBlock } from "./query-results"
 
 /**
  * **How each block type looks in a row** — the presentation half of the
@@ -225,6 +227,23 @@ const board: BlockKind = note
  * with the tracker's icon in its key slot. */
 const tracker: BlockKind = note
 
+/**
+ * A query block (docs/query-block.md): its text is a query in the search
+ * language, edited as any line is, and the live results stand under it
+ * (`QueryBlock`). Its key is the search glyph, in the faint ink of every
+ * key. The text is drawn as stored, never as markdown: a query's quotes,
+ * stars and underscores are the query's.
+ */
+const query: BlockKind = {
+  slot: "glyph",
+  slotTestId: "query-slot",
+  glyphNode: () => <SearchIcon16 className="size-[13px] text-text-tertiary" />,
+  typography: () => cx(BODY, "font-mono text-[0.9em]"),
+  placeholder: "type:todo -type:done",
+  body: (block) => block.text,
+  wrap: (content, { block }) => <QueryBlock content={content} block={block} />,
+}
+
 export const BLOCK_KINDS: Readonly<Record<BlockType, BlockKind>> = {
   text,
   note,
@@ -319,6 +338,7 @@ export const BLOCK_KINDS: Readonly<Record<BlockType, BlockKind>> = {
       />
     )),
   },
+  query,
   link: {
     // No key, as a picture has none: the card starts at the text column.
     slot: "none",

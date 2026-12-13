@@ -20,7 +20,17 @@ import type { Block, BlockProps, BlockType } from "./types"
 /** A family groups types that toggle into each other and continue alike:
  * the heading levels are one family, an open and a checked to-do another. */
 type BlockFamily =
-  "text" | "bullet" | "ordered" | "todo" | "heading" | "quote" | "code" | "image" | "link" | "note"
+  | "text"
+  | "bullet"
+  | "ordered"
+  | "todo"
+  | "heading"
+  | "quote"
+  | "code"
+  | "image"
+  | "link"
+  | "query"
+  | "note"
 
 interface SlashContext {
   /** Whether image uploads are switched on here. */
@@ -323,6 +333,23 @@ export const BLOCK_TYPE_DEFS: readonly BlockTypeDef[] = [
     slash: () => false,
     search: { value: "link" },
   },
+  // A query block (docs/query-block.md): its text is a query in the search
+  // language, and the row draws the live results under it
+  // (`block-kinds.tsx`). The results are never stored, so the block's
+  // markdown is its text alone: no marker, and a markdown round trip reads
+  // the line back as text.
+  {
+    id: "query",
+    family: "query",
+    label: "Query",
+    keywords: ["search", "filter", "backlog", "results"],
+    marker: "",
+    listItem: false,
+    marked: true,
+    splitsAs: "text",
+    turnInto: true,
+    search: { value: "query" },
+  },
   {
     id: "note",
     family: "note",
@@ -402,7 +429,9 @@ const SEARCH_GROUPS: readonly SearchGroup[] = [
 
 /** The families in the order the search vocabulary lists them (the picker's
  * order, and the docs'): a plain paragraph first, being the commonest block
- * there is, then to-dos and headings as the most searched. */
+ * there is, then to-dos and headings as the most searched. A query block
+ * (docs/query-block.md) is left out: `type:query` works typed, but a query
+ * is rarely what a search is for, so the picker does not offer it. */
 const SEARCH_FAMILY_ORDER: readonly BlockFamily[] = [
   "text",
   "todo",
