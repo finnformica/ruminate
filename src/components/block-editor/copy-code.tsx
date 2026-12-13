@@ -1,4 +1,4 @@
-import type { MouseEvent } from "react"
+import type { MouseEvent, ReactNode } from "react"
 import { useCopied } from "../../hooks/copied"
 import { cx } from "../../utils/cx"
 import { CheckIcon16, CopyIcon16 } from "../icons"
@@ -47,5 +47,25 @@ export function CopyCodeButton({
     >
       {copied ? <CheckIcon16 className={icon} /> : <CopyIcon16 className={icon} />}
     </IconButton>
+  )
+}
+
+/**
+ * The small floating surface a hover tool stands on — the code panel's copy
+ * button read only (`code-panel.tsx`), a query result's open button
+ * (`query-results.tsx`): the overlay's backdrop, ring and shadow. The caller
+ * places it and says when it shows.
+ */
+export function HoverTools({ className, children }: { className?: string; children: ReactNode }) {
+  return (
+    <div
+      className={cx(
+        "flex p-0.5",
+        "rounded-[6px] bg-bg-overlay-backdrop shadow-lg ring-1 ring-[var(--neutral-a3)] backdrop-blur-lg dark:ring-inset",
+        className,
+      )}
+    >
+      {children}
+    </div>
   )
 }

@@ -7,7 +7,7 @@ Backlog
   type:todo in:Customers -type:done
 ```
 
-The second row is one block of type `query`. Its text is the query. Under the text, the block shows each open to-do in the Customers note, as the block it is: its key (the box, the dot, the `#`), its text, and its note's name as a small suffix. A click on a row opens it, as a click on a search hit does. When a to-do is ticked anywhere, it leaves the list. When one is written anywhere in Customers, it joins the list. The list never goes stale, because nothing is copied.
+The second row is one block of type `query`. Its text is the query. Under the text, the block shows each open to-do in the Customers note, as the block it is: its key (the box, the dot, the `#`), its text, and its note's name as a small suffix. Each row has an open button at its right end, shown while the pointer is over the row (at all times on a phone); a click on it opens the block in its note. A click on the row itself does not open it. When a to-do is ticked anywhere, it leaves the list. When one is written anywhere in Customers, it joins the list. The list never goes stale, because nothing is copied.
 
 Requested by Finn: a Backlog heading held hand-made links to open asks, and the links went stale (2026-12-13).
 
@@ -21,12 +21,27 @@ Requested by Finn: a Backlog heading held hand-made links to open asks, and the 
 
 ## What it is not
 
-- Not an editor of the results. A result row is read-only in this step: a click opens it in its note. To tick a to-do, open it.
+- Not an editor of the results. A result row is read-only in this step: its open button opens it in its note. To tick a to-do, open it.
 - Not a saved view or a filter of the note it sits in. A note's Filter narrows the note in place; a query block lists blocks from the whole corpus.
 - Not stored output. Markdown export, the rollup, copy and the MCP server's `read_note` and `get_block` write the query text only, as a plain line, because a block's markdown is its type marker and its text (docs/graph-storage.md) and the query type has no marker. A markdown round trip reads the line back as a text block; the graph, not the markdown, holds the type.
 - Not a new search language. The block adds no qualifier and changes no qualifier.
 
 ## Rules
+
+### Path chips
+
+A scope id is gibberish to read (`in:blk_212aph7w5f`), so the block at rest draws each `in:`, `under:` or `parent:` qualifier whose values are ids as a chip with the path each id names, as the ⌘K box draws a scope as a pill (`query-pill.tsx`). One pure function cuts the text into pieces: `queryParts` (`src/utils/query-block.ts`), drawn by `QueryText` (`src/components/block-editor/query-results.tsx`) as the query kind's `body`.
+
+- A block id shows its note's title, the headings above it, and its own text: `in: DeltaVision › Bugs`. Each step is clipped to 32 characters.
+- A note id shows the note's title.
+- A value shaped as an id (`blk_…`) that names nothing shows the id itself, in a muted, dashed chip.
+- A value that is a name (`in:Customers`, `under:Bugs`) stays text. A comma list is one chip, and only when every value is an id.
+- The text stays the truth. While the caret is in the block, the textarea shows the raw text to edit. The chips are a view, never stored.
+- The chip is not a control: a click on it selects or edits the block, as a click on its text does.
+
+### The open button
+
+A click on a result row does not open it: in a backlog, a click by mistake took the reader away (Finn, 2026-12-13). Each row has an open button at its top right, in the copy button's idiom (`copy-code.tsx`): the small icon button on the same floating surface as the code panel's copy button (`HoverTools`), shown while the pointer is over the row or the button has focus. A phone has no hover, so there the button shows at all times, and the row keeps room for it at its right end. A click on the row itself is the query block's, as on any part of the block.
 
 ### Which blocks it lists
 
@@ -62,7 +77,7 @@ A query that cannot give a useful list shows one quiet line with the reason, in 
 - No server work and no new request. The index already exists for the palette and is kept current by the store.
 - One `searchBlocks` pass per run: a linear filter over the block hits, plus a fuzzy pass when the query has free text. At Finn's scale (thousands of blocks) this is under a few milliseconds.
 - Each query block runs on its own. Ten query blocks on one page are ten passes per store change, after the 250 ms debounce.
-- Rows render as plain buttons, not as a nested block editor, so 200 rows cost 200 small DOM rows.
+- Rows render as plain list items with one small open button each, not as a nested block editor, so 200 rows cost 200 small DOM rows.
 
 ## MCP
 

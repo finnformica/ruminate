@@ -14,7 +14,7 @@ import { LinkCard } from "./link-card"
 import { CodeHighlight } from "./code-highlight"
 import { CodePanel } from "./code-panel"
 import { ImageFigure } from "./image-figure"
-import { QueryBlock } from "./query-results"
+import { QueryBlock, QueryText } from "./query-results"
 
 /**
  * **How each block type looks in a row** — the presentation half of the
@@ -232,7 +232,9 @@ const tracker: BlockKind = note
  * language, edited as any line is, and the live results stand under it
  * (`QueryBlock`). Its key is the search glyph, in the faint ink of every
  * key. The text is drawn as stored, never as markdown: a query's quotes,
- * stars and underscores are the query's.
+ * stars and underscores are the query's. At rest, a scope that names a note
+ * or a block by id is drawn as a chip with its path (`QueryText`); the
+ * textarea, while it is edited, holds the raw text.
  */
 const query: BlockKind = {
   slot: "glyph",
@@ -240,7 +242,7 @@ const query: BlockKind = {
   glyphNode: () => <SearchIcon16 className="size-[13px] text-text-tertiary" />,
   typography: () => cx(BODY, "font-mono text-[0.9em]"),
   placeholder: "type:todo -type:done",
-  body: (block) => block.text,
+  body: (block) => <QueryText text={block.text} />,
   wrap: (content, { block }) => <QueryBlock content={content} block={block} />,
 }
 

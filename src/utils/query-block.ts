@@ -1,6 +1,6 @@
 import type { Note } from "../schema"
 import { searchBlocks, type BlockHit, type BlockIndex } from "./block-search"
-import { parseQuery } from "./search"
+import { parseQualifierToken, parseQuery, splitQuery } from "./search"
 import { matchesNoteScope } from "./search-notes"
 
 /**
@@ -83,4 +83,105 @@ function unknownScope(
 function unknownScopeMessage(value: string): string {
   const quoted = /\s/.test(value) ? `"${value}"` : value
   return `No note or block named "${value}". For a heading, use under:${quoted}`
+}
+
+/** The qualifiers whose value can be an id: a note's, or a block's. */
+const SCOPE_KEYS = new Set(["in", "under", "parent"])
+
+/** A value shaped as a minted id (`src/blocks/id.ts`): one that names
+ * nothing is still shown as a chip, muted, rather than as text. */
+const MINTED_ID = /^blk_[0-9a-z]+$/
+
+/** The longest one step of a chip's path is drawn; longer is clipped. */
+export const PATH_STEP_MAX = 32
+
+/** One target of a scope chip: the id as typed, and the path it names
+ * (note title › ancestor headings › the block's own text), or null when it
+ * names nothing. */
+interface ScopeTarget {
+  value: string
+  path: string[] | null
+}
+
+/** A piece of a query block's text as the block shows it at rest. */
+export type QueryPart =
+  /** Text as typed: the free text, the spaces, any other qualifier. */
+  | { kind: "text"; text: string }
+  /** An `in:`, `under:` or `parent:` qualifier whose values are ids, drawn
+   * as a chip with each id's path in place of the id. */
+  | { kind: "scope"; token: string; key: string; exclude: boolean; targets: ScopeTarget[] }
+
+/**
+ * **A query block's text at rest** (docs/query-block.md, Path chips): the
+ * text cut into pieces, each scope qualifier that names a note or a block
+ * by id lifted out as a chip with the path it names, as the ⌘K box lifts a
+ * scope into a pill (`query-pill.tsx`). The text stays the truth: joining
+ * the pieces' text and tokens gives it back, and the editor shows the raw
+ * text while the block is being edited. A value that is a name, not an id
+ * (`in:Customers`, `under:Bugs`), stays text.
+ */
+export function queryParts(
+  text: string,
+  { index, notes }: { index: BlockIndex; notes: readonly Note[] },
+): QueryPart[] {
+  const parts: QueryPart[] = []
+  let from = 0
+  const pushText = (piece: string) => {
+    if (piece === "") return
+    const last = parts[parts.length - 1]
+    if (last?.kind === "text") last.text += piece
+    else parts.push({ kind: "text", text: piece })
+  }
+  for (const token of splitQuery(text).qualifiers) {
+    const start = text.indexOf(token, from)
+    if (start < 0) continue
+    const filter = parseQualifierToken(token)
+    const targets =
+      filter && SCOPE_KEYS.has(filter.key)
+        ? filter.values.map((value) => scopeTarget(value, index, notes))
+        : null
+    if (!filter || !targets || targets.some((target) => target === undefined)) continue
+    pushText(text.slice(from, start))
+    parts.push({
+      kind: "scope",
+      token,
+      key: filter.key,
+      exclude: filter.exclude,
+      targets: targets as ScopeTarget[],
+    })
+    from = start + token.length
+  }
+  pushText(text.slice(from))
+  return parts
+}
+
+/** What one scope value names: a note by its id (its title), a block by
+ * its id (its path), a minted id that names nothing (no path), or, for a
+ * name rather than an id, undefined. */
+function scopeTarget(
+  value: string,
+  index: BlockIndex,
+  notes: readonly Note[],
+): ScopeTarget | undefined {
+  const note = notes.find((candidate) => candidate.id === value)
+  if (note) return { value, path: [clip(note.displayName)] }
+  const block = index.getBlock(value)
+  if (block) return { value, path: blockPath(block, index) }
+  return MINTED_ID.test(value) ? { value, path: null } : undefined
+}
+
+/** A block's path: its note's title, the headings above it, its own text. */
+function blockPath(block: BlockHit, index: BlockIndex): string[] {
+  const headings = block.ancestors.filter((ancestor) => {
+    const type = index.getBlock(ancestor.id)?.type
+    return type === "h1" || type === "h2" || type === "h3"
+  })
+  return [block.note.displayName, ...headings.map((heading) => heading.text), block.text].map(
+    (step) => clip(step.trim() || "…"),
+  )
+}
+
+/** One step of a path, clipped to `PATH_STEP_MAX` characters. */
+function clip(step: string): string {
+  return step.length > PATH_STEP_MAX ? `${step.slice(0, PATH_STEP_MAX - 1).trimEnd()}…` : step
 }
