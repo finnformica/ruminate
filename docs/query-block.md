@@ -17,6 +17,7 @@ Requested by Finn: a Backlog heading held hand-made links to open asks, and the 
 - **The query is its text.** It edits as any text block does: the textarea, the caret, undo, copy, paste. Its children are its own children, not the results: a query block can hold notes under it like any row.
 - **The results are a projection.** They are computed on the client from the local store's read model (the block index the ⌘K palette searches, `blockIndexAtom` in `src/global-state.ts`) and drawn under the text. They are never stored: no row, no prop, no event, no table.
 - **The same engine as search.** The block calls `parseQuery` and `searchBlocks` (`src/utils/search.ts`, `src/utils/block-search.ts`) through one pure function, `runQueryBlock` (`src/utils/query-block.ts`). A query means in the block what it means in the palette, on the day it means it there.
+- **Found by `type:query`.** The value works typed. The `type:` picker does not offer it, because a query block is rarely what a search is for.
 
 ## What it is not
 
