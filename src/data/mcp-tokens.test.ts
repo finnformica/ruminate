@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
-import { listMcpTokens, mintMcpToken, revokeMcpToken } from "./mcp-tokens"
+import { listMcpTokens, mintMcpToken, revokeMcpToken, type MintRequest } from "./mcp-tokens"
 
 /** Fake auth mirroring the real helpers: `withAuthRetry` refreshes once and
  * retries when the operation throws a 401-shaped error (see
@@ -108,9 +108,9 @@ describe("mintMcpToken", () => {
     const fetchImpl = vi.fn(async () => jsonResponse(minted))
     const { auth } = fakeAuth(["tok-1"])
 
-    const mint = {
+    const mint: MintRequest = {
       name: "Claude Desktop",
-      permissions: ["read"] as const,
+      permissions: ["read"],
       noteIds: null,
       expiresInDays: 90,
     }
