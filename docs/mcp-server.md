@@ -63,11 +63,17 @@ Two deliberate readings of a broken scope, both in the safe direction:
 - A `note_ids` column that does not parse means **no notes**, never every note.
 - A scope naming a note that has since been deleted means **no notes**, not every note.
 
-### An agent cannot create notes
+### Creating a note needs write, and every note
 
-There is no `create_note`. `write` means "edit the notes this token was given", and a
-token that cannot mint a note cannot grow a corpus of its own — which is what a note scope
-would otherwise have to keep chasing.
+`create_note` exists, but it is listed, and allowed, only for a token that holds `write`
+**and** every-note scope (`note_ids` null). A scoped token does not see it in
+`tools/list`, and is refused if it calls it anyway.
+
+The reason is the scope, not the verb: `write` means "edit the notes this token was
+given", and a note-scoped token that could mint a note of its own would grow a corpus the
+scope then has to keep chasing — every new note would sit outside what the person ticked
+in Settings until they went back and added it. An unrestricted token has no such scope to
+outgrow, so it may create one.
 
 ### An MCP token cannot mint an MCP token
 
@@ -89,8 +95,8 @@ tokens exist.
 ## 2. The tools
 
 Reads need `read`; the writers need `write`; the two deleting verbs need `delete`.
-
-An agent works in the notes you already have: there is no tool to create one.
+`create_note` needs `write` and every-note scope — see "Creating a note needs write, and
+every note" above.
 
 | Tool             | Perm   | What it does                                                                                                                                                                         |
 | ---------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -101,6 +107,7 @@ An agent works in the notes you already have: there is no tool to create one.
 | `get_image`      | read   | A download link for the picture an `image` block holds: fifteen minutes, bound to the token. The bytes are fetched, never embedded.                                                  |
 | `list_children`  | read   | The blocks beneath one, `depth` levels deep — walking **down**. Page with `cursor`.                                                                                                  |
 | `list_parents`   | read   | The blocks that hold one, and the notes it appears in — walking **up**. Page with `cursor`.                                                                                          |
+| `create_note`    | write  | Make a note (or board/tracker), titled, with `blocks` if given. **Every-note scope only.**                                                                                           |
 | `create_blocks`  | write  | Add blocks under a parent, nesting with `children`. Purely additive.                                                                                                                 |
 | `set_note_title` | write  | Set or clear a note's title.                                                                                                                                                         |
 | `update_block`   | write  | Change one block's text, type or metadata, in place.                                                                                                                                 |

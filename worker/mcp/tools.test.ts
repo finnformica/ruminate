@@ -119,6 +119,17 @@ describe("toolsFor", () => {
     expect(toolsFor(grantOf({ permissions: "" }))).toEqual([])
   })
 
+  it("lists create_note only for write + every-note scope", () => {
+    const names = (grant: Grant) => toolsFor(grant).map((tool) => tool.name)
+
+    expect(names(grantOf({ permissions: "read,write", note_ids: null }))).toContain("create_note")
+    expect(
+      names(grantOf({ permissions: "read,write", note_ids: JSON.stringify([ALPHA]) })),
+    ).not.toContain("create_note")
+    // Write and the right scope, but not the permission: still absent.
+    expect(names(grantOf({ permissions: "read", note_ids: null }))).not.toContain("create_note")
+  })
+
   it("keeps a stable order, as the spec asks", () => {
     const grant = grantOf({})
     expect(toolsFor(grant).map((t) => t.name)).toEqual(TOOLS.map((t) => t.name))
@@ -750,6 +761,23 @@ describe("permissions", () => {
     )
     expect(called.kind).toBe("unknown_tool")
   })
+
+  it("refuses create_note to a scoped write grant, naming the scope not the verb", async () => {
+    const called = await callTool(
+      grantOf({ permissions: "read,write", note_ids: JSON.stringify([ALPHA]) }),
+      harness.tenant(USER),
+      "create_note",
+      { title: "Hijacked" },
+    )
+    expect(called.kind).toBe("unknown_tool")
+    if (called.kind === "unknown_tool") {
+      expect(called.message).not.toMatch(/permission/)
+      expect(called.message).toMatch(/every note/)
+    }
+    expect(
+      (await run(harness, grantOf({}), "list_notes")).notes.map((n: any) => n.title),
+    ).not.toContain("Hijacked")
+  })
 })
 
 // -----------------------------------------------------------------------------
@@ -773,6 +801,74 @@ describe("tenancy", () => {
 // -----------------------------------------------------------------------------
 // Writes
 // -----------------------------------------------------------------------------
+
+describe("create_note", () => {
+  it("creates a note that list_notes then returns", async () => {
+    const data = await run(harness, grantOf({}), "create_note", { title: "Gamma" })
+    expect(data.note.title).toBe("Gamma")
+    expect(data.note.type).toBe("note")
+
+    const notes = (await run(harness, grantOf({}), "list_notes")).notes
+    const found = notes.find((note: any) => note.id === data.noteId)
+    expect(found).toBeDefined()
+    expect(found.title).toBe("Gamma")
+  })
+
+  it("defaults to a plain note", async () => {
+    const data = await run(harness, grantOf({}), "create_note", { title: "Gamma" })
+    expect(data.note.type).toBe("note")
+  })
+
+  it("makes a board or a tracker when `type` says so", async () => {
+    const board = await run(harness, grantOf({}), "create_note", {
+      title: "Board",
+      type: "board",
+    })
+    expect(board.note.type).toBe("board")
+    const tracker = await run(harness, grantOf({}), "create_note", {
+      title: "Tracker",
+      type: "tracker",
+    })
+    expect(tracker.note.type).toBe("tracker")
+  })
+
+  it("adds blocks to the new note in the same call", async () => {
+    const data = await run(harness, grantOf({}), "create_note", {
+      title: "Gamma",
+      blocks: [{ type: "h1", text: "Heading", children: [{ text: "under it" }] }],
+    })
+    const note = await run(harness, grantOf({}), "read_note", { note_id: data.noteId, depth: 0 })
+    expect(note.blocks.map((block: any) => block.text)).toEqual(["Heading", "under it"])
+    expect(note.blocks.find((block: any) => block.text === "under it").depth).toBe(1)
+  })
+
+  it("refuses more blocks than the per-call limit", async () => {
+    const many = Array.from({ length: 201 }, (_, i) => ({ text: `b${i}` }))
+    expect(
+      await refuse(harness, grantOf({}), "create_note", { title: "Gamma", blocks: many }),
+    ).toMatch(/More than 200/)
+  })
+
+  it("requires a non-empty title, trimmed", async () => {
+    expect(await refuse(harness, grantOf({}), "create_note", { title: "" })).toMatch(/non-empty/)
+    expect(await refuse(harness, grantOf({}), "create_note", { title: "   " })).toMatch(/non-empty/)
+  })
+
+  it("trims the title it stores", async () => {
+    const data = await run(harness, grantOf({}), "create_note", { title: "  Gamma  " })
+    expect(data.note.title).toBe("Gamma")
+  })
+
+  it("writes through the same MCP provenance every write tool uses", async () => {
+    const data = await run(harness, grantOf({}), "create_note", { title: "Gamma" })
+    const origins = await harness
+      .tenant(USER)
+      .exec("SELECT DISTINCT origin FROM events_log WHERE user_id = :tenant AND entity_id = ?1", [
+        data.noteId,
+      ])
+    expect(origins).toEqual([{ origin: "mcp" }])
+  })
+})
 
 describe("create_blocks", () => {
   it("adds a block to the end of a note", async () => {
