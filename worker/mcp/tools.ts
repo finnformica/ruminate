@@ -51,11 +51,30 @@ import { BLOCK_TYPES } from "../../src/blocks/types"
 import { generateNKeysBetween } from "fractional-indexing"
 import { blockId } from "../../src/blocks/id"
 import { imagePropsOf } from "../../src/blocks/image"
-import { isNoteType, parseProps, propsJson, sortKeyBetween } from "../../src/data/graph"
+import {
+  isNoteType,
+  NOTE_TYPE,
+  NOTE_TYPES,
+  parseProps,
+  propsJson,
+  sortKeyBetween,
+  type GraphSnapshot,
+} from "../../src/data/graph"
 import { propsEqual, validateProps } from "../../src/data/key-events"
+import { newBoardOps } from "../../src/data/boards"
+import { newTrackerOps } from "../../src/data/tracker"
+import { noteFromNode } from "../../src/data/note-meta"
+import { generateNoteId } from "../../src/utils/note-id"
 import { IMAGE_LINK_TTL_SECONDS, signImageLink } from "../handlers/image-links"
 import { imageUrlOf } from "../handlers/image-policy"
-import { deleteBlockOps, deleteNoteOps, deleteSubtreeOps, type Op } from "../../src/data/ops"
+import {
+  applyOps,
+  deleteBlockOps,
+  deleteNoteOps,
+  deleteSubtreeOps,
+  type Op,
+} from "../../src/data/ops"
+import type { Note } from "../../src/schema"
 import type { TenantDb } from "../tenancy-db"
 import { searchCorpus } from "../search/engine"
 import { allows, type Grant, type Permission } from "./grant"
@@ -137,6 +156,13 @@ export interface ToolDef {
   title: string
   description: string
   permission: Permission
+  /**
+   * True only for `create_note`: listed, and callable, only for a grant with
+   * every-note scope (`noteIds === null`) — a scoped token that could mint a
+   * note would grow a corpus of its own the scope then has to keep chasing
+   * (docs/mcp-server.md).
+   */
+  everyNoteOnly: boolean
   /** Derived from the tool's zod schema — never written by hand. */
   inputSchema: Record<string, unknown>
   annotations: ToolAnnotations
@@ -505,6 +531,9 @@ function tool<S extends z.ZodMiniType>(def: {
   title: string
   description: string
   permission: Permission
+  /** See `ToolDef.everyNoteOnly`. Defaults to false — every tool but
+   * `create_note` is listed for any grant that holds its permission. */
+  everyNoteOnly?: boolean
   annotations: ToolAnnotations
   schema: S
   /**
@@ -523,6 +552,7 @@ function tool<S extends z.ZodMiniType>(def: {
     title: def.title,
     description: def.description,
     permission: def.permission,
+    everyNoteOnly: def.everyNoteOnly ?? false,
     annotations: def.annotations,
     inputSchema: jsonSchemaOf(def.schema),
     async invoke(args, context) {
@@ -603,6 +633,59 @@ function keyAt(
   const before = at > 0 ? siblings[at - 1].sort_key : null
   const after = at < siblings.length ? siblings[at].sort_key : null
   return sortKeyBetween(before, after)
+}
+
+/**
+ * The ops that add `specs` under `into`, nesting as `children` names,
+ * every new block written in `notesId` — what `create_blocks` plans for an
+ * existing parent, and what `create_note` plans for the note it is minting
+ * in the same call. Takes a plain `GraphSnapshot` rather than a `ScopedGraph`
+ * so `create_note` can plan against a snapshot it built locally (the note
+ * just created, with its default features if it is a board) rather than the
+ * one loaded before any of this call's ops existed — otherwise a block this
+ * call adds would be keyed as if those ops had never happened, and could
+ * land on the same key as one of them. Shared so the two tools cannot drift
+ * apart on what a `{ text, type?, props?, children? }` spec means.
+ */
+function blockCreateOps(
+  snapshot: GraphSnapshot,
+  into: string,
+  notesId: string,
+  specs: NewBlock[],
+  index: number | undefined,
+): { ops: Op[]; created: string[] } {
+  const ops: Op[] = []
+  const created: string[] = []
+
+  const emit = (parentId: string, blocks: NewBlock[], at: number | undefined) => {
+    // Fractional keys for the whole run at once, strictly between the two
+    // siblings it lands between — so the existing rows either side keep
+    // the keys they have and nothing else is written.
+    const siblings = (snapshot.childLinks.get(parentId) ?? []).map((link) => link.sort_key)
+    const position = at === undefined ? siblings.length : Math.min(at, siblings.length)
+    const keys = generateNKeysBetween(
+      position > 0 ? siblings[position - 1] : null,
+      position < siblings.length ? siblings[position] : null,
+      blocks.length,
+    )
+    blocks.forEach((block, i) => {
+      const id = blockId()
+      created.push(id)
+      ops.push({
+        op: "create",
+        id,
+        type: block.type ?? "text",
+        text: block.text,
+        props: propsJson(block.props ?? null),
+        notesId,
+      })
+      ops.push({ op: "link", source: parentId, destination: id, sortKey: keys[i] })
+      const children = block.children ?? []
+      if (children.length > 0) emit(id, children, undefined)
+    })
+  }
+  emit(into, specs, index)
+  return { ops, created }
 }
 
 /**
@@ -692,18 +775,21 @@ function blocksOfNote(
   return { blocks, truncated }
 }
 
+/** A note's summary as `list_notes` hands it out — shared with `create_note`,
+ * which derives one for the note it just made rather than re-reading it. */
+const summaryOfNote = (note: Note) => ({
+  id: note.id,
+  title: note.displayName,
+  type: note.type,
+  updatedAt: note.updatedAt,
+  taskCount: note.tasks.length,
+  openTaskCount: note.tasks.filter((task) => !task.completed).length,
+  preview: preview(note.text),
+})
+
 const noteSummary = (graph: ScopedGraph, id: string) => {
   const note = noteOf(graph, id)
-  if (!note) return null
-  return {
-    id: note.id,
-    title: note.displayName,
-    type: note.type,
-    updatedAt: note.updatedAt,
-    taskCount: note.tasks.length,
-    openTaskCount: note.tasks.filter((task) => !task.completed).length,
-    preview: preview(note.text),
-  }
+  return note ? summaryOfNote(note) : null
 }
 
 /** What `list_notes` was asked for, once parsed. */
@@ -1261,6 +1347,105 @@ export const TOOLS: ToolDef[] = [
   }),
 
   tool({
+    name: "create_note",
+    title: "Create a note",
+    description:
+      "Make a new note, titled, and optionally a board or a tracker " +
+      "(`type`). `blocks` takes the same nested shape `create_blocks` does " +
+      "— `{ text, type?, props?, children? }`, up to " +
+      `${MAX_NEW_BLOCKS} blocks counting nested ones — so a note with ` +
+      "content is one call. Returns the note's id and its summary, as " +
+      "`list_notes` would. Only listed for a token with `write` AND every-" +
+      "note scope: a note-scoped token cannot grow a corpus of its own " +
+      "(docs/mcp-server.md).",
+    permission: "write",
+    everyNoteOnly: true,
+    annotations: writes,
+    schema: z
+      .object({
+        title: z
+          .string("is required and must be a non-empty string.")
+          .check(
+            z.refine((value) => value.trim().length > 0, {
+              error: "is required and must be a non-empty string.",
+            }),
+          )
+          .register(z.globalRegistry, { description: "The note's title." }),
+        type: z
+          ._default(
+            z.enum(NOTE_TYPES, {
+              error: (issue) =>
+                `must be one of ${NOTE_TYPES.join(", ")} (got ${JSON.stringify(issue.input)}).`,
+            }),
+            "note",
+          )
+          .register(z.globalRegistry, {
+            description: "The note's kind: `note`, `board` or `tracker`. Defaults to `note`.",
+          }),
+        blocks: z.optional(
+          z.array(NewBlockSchema, "must be an array of blocks.").register(z.globalRegistry, {
+            description: "Blocks to add to the new note, in order.",
+          }),
+        ),
+      })
+      // The same whole-call budget `create_blocks` enforces — see its schema
+      // for why this cannot be a JSON Schema `maxItems`.
+      .check(
+        z.refine((args) => countBlocks(args.blocks ?? []) <= MAX_NEW_BLOCKS, {
+          error: `More than ${MAX_NEW_BLOCKS} blocks in one call.`,
+          abort: true,
+        }),
+      ),
+    async run(args, context) {
+      const { graph } = context
+      const title = args.title.trim()
+      const type = args.type
+      const id = generateNoteId()
+
+      // The exact write a person's own "New note" / "New board" / "New
+      // tracker" path makes (`useCreateNote`, `newBoardOps`, `newTrackerOps`)
+      // — a board also gets its default features, as theirs does.
+      const noteOps: Op[] =
+        type === "board"
+          ? newBoardOps(graph.snapshot, id, title)
+          : type === "tracker"
+            ? newTrackerOps(graph.snapshot, id, title)
+            : [
+                {
+                  op: "create",
+                  id,
+                  type: NOTE_TYPE,
+                  text: title,
+                  props: propsJson({ updated_at: new Date().toISOString() }),
+                },
+              ]
+
+      // `blocks` is planned against the note AFTER its own creation —
+      // AND, for a board, its default features — so a block this call
+      // also adds takes a key after those rather than landing on the same
+      // one: `blockCreateOps` keys relative to whatever a parent already
+      // holds, and before this point `id` holds nothing yet.
+      const afterCreate = applyOps(graph.snapshot, noteOps, context.now)
+      const specs = args.blocks ?? []
+      const blockOps =
+        specs.length > 0 ? blockCreateOps(afterCreate, id, id, specs, undefined).ops : []
+
+      const ops = [...noteOps, ...blockOps]
+      const written = await applyOpsToReplica(context.tenant, graph.snapshot, ops, context.now)
+      // `ops` just created `id` as a note-typed node, so this is never null —
+      // derived the same way `list_notes` derives a summary, over the batch
+      // applied locally rather than a second read of the replica.
+      const note = noteFromNode(id, applyOps(afterCreate, blockOps, context.now))!
+      const summary = summaryOfNote(note)
+      return {
+        ok: true,
+        data: { noteId: id, note: summary, rowsWritten: written.nodes + written.links },
+        text: `Created ${type} ${id} ("${summary.title}").`,
+      }
+    },
+  }),
+
+  tool({
     name: "create_blocks",
     title: "Add blocks to a note",
     description:
@@ -1320,37 +1505,7 @@ export const TOOLS: ToolDef[] = [
         }
       }
 
-      const ops: Op[] = []
-      const created: string[] = []
-
-      const emit = (into: string, blocks: NewBlock[], at: number | undefined) => {
-        // Fractional keys for the whole run at once, strictly between the two
-        // siblings it lands between — so the existing rows either side keep
-        // the keys they have and nothing else is written.
-        const siblings = childLinksOf(graph, into).map((link) => link.sort_key)
-        const position = at === undefined ? siblings.length : Math.min(at, siblings.length)
-        const keys = generateNKeysBetween(
-          position > 0 ? siblings[position - 1] : null,
-          position < siblings.length ? siblings[position] : null,
-          blocks.length,
-        )
-        blocks.forEach((block, i) => {
-          const id = blockId()
-          created.push(id)
-          ops.push({
-            op: "create",
-            id,
-            type: block.type ?? "text",
-            text: block.text,
-            props: propsJson(block.props ?? null),
-            notesId,
-          })
-          ops.push({ op: "link", source: into, destination: id, sortKey: keys[i] })
-          const children = block.children ?? []
-          if (children.length > 0) emit(id, children, undefined)
-        })
-      }
-      emit(parentId, specs, index)
+      const { ops, created } = blockCreateOps(graph.snapshot, parentId, notesId, specs, index)
 
       const written = await applyOpsToReplica(context.tenant, graph.snapshot, ops, context.now)
       return {
@@ -1762,8 +1917,12 @@ export const TOOLS: ToolDef[] = [
 
 /** Can this grant use this tool at all? The single predicate behind both
  * `toolsFor` (what is listed) and `callTool` (what runs), so the two can
- * never disagree about which tools exist. */
-const grantHasTool = (grant: Grant, tool: ToolDef): boolean => allows(grant, tool.permission)
+ * never disagree about which tools exist. `everyNoteOnly` is the second
+ * half, for `create_note` alone: a scoped grant holds `write` but not every
+ * note, so the permission check passes and the scope check is what refuses
+ * it. */
+const grantHasTool = (grant: Grant, tool: ToolDef): boolean =>
+  allows(grant, tool.permission) && (!tool.everyNoteOnly || grant.noteIds === null)
 
 /** The tools this grant may use, in declaration order (deterministic, as the
  * spec asks, so clients and prompt caches can rely on it). */
@@ -1799,11 +1958,12 @@ export async function callTool(
   if (!grantHasTool(grant, tool)) {
     // Deliberately specific: the agent cannot fix this, but the PERSON
     // reading the transcript can — by minting a token that allows it.
+    const reason = !allows(grant, tool.permission)
+      ? `does not have the '${tool.permission}' permission`
+      : "is scoped to specific notes rather than every note"
     return {
       kind: "unknown_tool",
-      message:
-        `Tool '${name}' is not available: this token does not have the ` +
-        `'${tool.permission}' permission.`,
+      message: `Tool '${name}' is not available: this token ${reason}.`,
     }
   }
 
