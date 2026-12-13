@@ -8,7 +8,9 @@ import { createBlockIndexer, searchBlocks, type BlockIndex } from "./block-searc
 import {
   EMPTY_QUERY_MESSAGE,
   NO_MATCHES_MESSAGE,
+  PATH_STEP_MAX,
   QUERY_BLOCK_CAP,
+  queryParts,
   runQueryBlock,
 } from "./query-block"
 import { parseQuery } from "./search"
@@ -133,6 +135,94 @@ describe("runQueryBlock", () => {
 
   test("a note that exists but holds nothing matches nothing, without blame", () => {
     expect(ids('type:todo in:"Flow Test" -type:done')).toBe(NO_MATCHES_MESSAGE)
+  })
+})
+
+describe("path chips (queryParts)", () => {
+  const scopes = (text: string, world = WORLD) =>
+    queryParts(text, world).flatMap((part) => (part.kind === "scope" ? [part] : []))
+  const paths = (text: string, world = WORLD) =>
+    scopes(text, world).map((part) => part.targets.map((target) => target.path))
+
+  test("a block id names its note, its headings and its own text", () => {
+    expect(paths("type:todo in:blk_quote")).toEqual([[["Customers", "Acme", "send the quote"]]])
+    expect(paths("in:blk_acme")).toEqual([[["Customers", "Acme"]]])
+  })
+
+  test("a note id names the note's title", () => {
+    expect(paths("type:todo in:customers")).toEqual([[["Customers"]]])
+  })
+
+  test("under: and parent: take ids too; other qualifiers stay text", () => {
+    expect(
+      scopes("type:todo under:blk_acme parent:blk_globex sort:text").map((p) => p.key),
+    ).toEqual(["under", "parent"])
+  })
+
+  test("only headings stand between the note and the block", () => {
+    const world = corpus([
+      makeNote(
+        "deltavision",
+        "DeltaVision",
+        md(
+          "# Bugs",
+          "  id:: blk_bugs",
+          "  a list",
+          "    id:: blk_list",
+          "    crash",
+          "      id:: blk_c",
+        ),
+      ),
+    ])
+    expect(paths("in:blk_c", world)).toEqual([[["DeltaVision", "Bugs", "crash"]]])
+  })
+
+  test("an id that names nothing has no path; a name is not a chip", () => {
+    expect(paths("in:blk_gone")).toEqual([[null]])
+    expect(scopes("in:Customers under:Acme")).toEqual([])
+  })
+
+  test("a comma list is one chip, and every value must be an id", () => {
+    expect(paths("in:blk_acme,blk_globex")).toEqual([
+      [
+        ["Customers", "Acme"],
+        ["Customers", "Globex"],
+      ],
+    ])
+    expect(scopes("in:blk_acme,Customers")).toEqual([])
+  })
+
+  test("the pieces give back the text as typed", () => {
+    const text = "type:todo  -in:blk_acme free text under:Acme "
+    const parts = queryParts(text, WORLD)
+    expect(parts.map((part) => (part.kind === "text" ? part.text : part.token)).join("")).toBe(text)
+    expect(parts.find((part) => part.kind === "scope")).toMatchObject({ exclude: true })
+  })
+
+  test("a step is plain text: bold, italic, code and links lose their marks", () => {
+    const world = corpus([
+      makeNote(
+        "n",
+        "Notes",
+        md(
+          "# 🧑‍🌾 **Harvest** and _more_",
+          "  id:: blk_h",
+          "  see `code` at [the docs](https://example.com)",
+          "    id:: blk_l",
+        ),
+      ),
+    ])
+    expect(paths("in:blk_l", world)).toEqual([
+      [["Notes", "🧑‍🌾 Harvest and more", "see code at the docs"]],
+    ])
+  })
+
+  test("a long step is clipped", () => {
+    const long = "a".repeat(PATH_STEP_MAX + 10)
+    const world = corpus([makeNote("n", long, md("# Head", "  id:: blk_h"))])
+    const [[[note]]] = paths("in:blk_h", world) as string[][][]
+    expect(note).toHaveLength(PATH_STEP_MAX)
+    expect(note.endsWith("…")).toBe(true)
   })
 })
 

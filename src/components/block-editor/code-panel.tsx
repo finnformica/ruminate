@@ -1,10 +1,9 @@
 import type { ReactNode } from "react"
 import type { Block } from "../../blocks/types"
 import type { Occurrence } from "../../blocks/view"
-import { cx } from "../../utils/cx"
 import type { BlockEditorApi } from "./block-item"
 import { CodeLanguage } from "./code-language"
-import { CopyCodeButton } from "./copy-code"
+import { CopyCodeButton, HoverTools } from "./copy-code"
 import { FigureFrame } from "./figure-frame"
 
 /**
@@ -64,15 +63,9 @@ export function CodePanel({
           {line}
           <CodeLanguage block={block} api={api} />
           {api.readOnly && block.text ? (
-            <div
-              className={cx(
-                "absolute right-2 top-2 flex p-0.5",
-                "rounded-[6px] bg-bg-overlay-backdrop shadow-lg ring-1 ring-[var(--neutral-a3)] backdrop-blur-lg dark:ring-inset",
-                "invisible opacity-0 transition-opacity duration-150 group-hover:visible group-hover:opacity-100",
-              )}
-            >
+            <HoverTools className="invisible absolute right-2 top-2 opacity-0 transition-opacity duration-150 group-hover:visible group-hover:opacity-100">
               <CopyCodeButton text={block.text} />
-            </div>
+            </HoverTools>
           ) : null}
         </div>
       )}
