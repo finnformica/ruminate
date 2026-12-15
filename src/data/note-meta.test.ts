@@ -28,6 +28,14 @@ const note = (id: string, markdown: string, props?: Record<string, unknown>) =>
   noteFromNode(id, graphOf({ [id]: props ? { markdown, props } : markdown }))!
 
 describe("noteFromNode", () => {
+  it("names a note in one plain line: a promoted block's markdown marks go", () => {
+    const n = note("blk_p", "- under\n", {
+      title: "**Harvest**: access `notes` [anywhere](https://x.y)",
+    })
+    expect(n.title).toBe("**Harvest**: access `notes` [anywhere](https://x.y)")
+    expect(n.displayName).toBe("Harvest: access notes anywhere")
+  })
+
   it("reads title, props, dates, tasks, headings and text off the graph", () => {
     const n = note(
       "blk_p",

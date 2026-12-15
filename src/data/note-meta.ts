@@ -2,6 +2,7 @@ import type { Heading, Note, NoteId, NoteType, Task } from "../schema"
 import { isHeading } from "../blocks/markers"
 import type { Block, BlockDoc } from "../blocks/types"
 import { toDateStringUtc } from "../utils/date"
+import { inlineText } from "../utils/inline-text"
 import {
   BOARD_TYPE,
   TRACKER_TYPE,
@@ -147,7 +148,9 @@ export function noteFromNode(id: NoteId, snapshot: GraphSnapshot): Note | null {
     case "note":
     case "board":
     case "tracker":
-      if (title) displayName = title
+      // A label is one plain line (`inlineText`): a promoted block's text
+      // carries inline markdown, which a sidebar row cannot draw.
+      if (title) displayName = inlineText(title)
       // An id a human wrote is a name; a minted one is opaque and never is.
       else if (id && !/^\d+$/.test(id) && !isMintedNoteId(id)) displayName = id
       else {
