@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest"
-import { clampExpandedLevels, collapsedKeysOf, expandedByDepth } from "./default-collapsed"
+import {
+  clampExpandedLevels,
+  collapsedKeysOf,
+  expandedByDepth,
+  hasFoldedRow,
+  noteSubtreeKeysWithChildren,
+} from "./default-collapsed"
 import { parse } from "./parse"
-import { idOfKey } from "./view"
+import { idOfKey, keyOf } from "./view"
 
 const doc = (markdown: string) => parse(markdown)
 
@@ -105,5 +111,32 @@ describe("collapsedKeysOf, by depth", () => {
     expect(clampExpandedLevels(2.6)).toBe(3)
     expect(clampExpandedLevels("x")).toBe(2)
     expect(clampExpandedLevels(undefined)).toBe(2)
+  })
+})
+
+describe("noteSubtreeKeysWithChildren and hasFoldedRow — the note menu's Expand all", () => {
+  it("lists every key with children under every top-level row, whatever is folded", () => {
+    const markdown = ["- root", "  - middle", "    - deep", "      - deeper", "- second", ""].join(
+      "\n",
+    )
+    const parsed = doc(markdown)
+    expect(
+      noteSubtreeKeysWithChildren(parsed).map((key) => parsed.blocks[idOfKey(key)].text),
+    ).toEqual(["root", "middle", "deep"])
+  })
+
+  it("is true with a fold anywhere beneath a top-level row, however deep", () => {
+    const markdown = ["- root", "  - middle", "    - deep", "      - deeper", ""].join("\n")
+    const parsed = doc(markdown)
+    const rootId = parsed.rootBlockIds[0]
+    const middleId = parsed.blocks[rootId].children[0]
+    const deepId = parsed.blocks[middleId].children[0]
+    const deepKey = keyOf(keyOf(rootId, middleId), deepId)
+    expect(hasFoldedRow(parsed, new Set([deepKey]))).toBe(true)
+  })
+
+  it("is false with nothing folded", () => {
+    const parsed = doc(["- a", "  - b", "    - c", ""].join("\n"))
+    expect(hasFoldedRow(parsed, new Set())).toBe(false)
   })
 })

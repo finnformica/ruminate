@@ -15,6 +15,7 @@ import {
 import { FocusTrail } from "../components/focus-trail"
 import { IconButton } from "../components/ui/icon-button"
 import { Notice } from "../components/notice"
+import { hasFoldedRow, noteSubtreeKeysWithChildren } from "../blocks/default-collapsed"
 import { parse } from "../blocks/parse"
 import type { BlockDoc, ChangeHint } from "../blocks/types"
 import { BlockNoteEditor } from "../components/block-editor/block-note-editor"
@@ -573,6 +574,19 @@ function NotePage({
     sort,
     keep,
   })
+  // "Expand all" in the note menu (PR #342's block-menu action, run over
+  // every top-level row instead of one): shown only where the note holds a
+  // fold, and forces every folded row open through the same `setFold` a
+  // chevron click calls.
+  const expandAll = React.useMemo(
+    () => ({
+      show: hasFoldedRow(editorDoc, collapsed),
+      onSelect: () => {
+        for (const key of noteSubtreeKeysWithChildren(editorDoc)) setFold(key, true)
+      },
+    }),
+    [editorDoc, collapsed, setFold],
+  )
   const jotaiStore = useStore()
   // The folds of the view a move goes to, settled before it shows. A frame
   // popped back to is left as it was, and a new one starts from the
@@ -920,6 +934,7 @@ function NotePage({
                             onToggle: () => setPivot(null, viewRootId, rootUpstream ? null : "up"),
                           }
                         : undefined,
+                    expandAll,
                   }}
                 />
               )}

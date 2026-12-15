@@ -70,6 +70,15 @@ interface EditorActions {
    * way to switch. Absent where the view keeps no frame.
    */
   rootPivot?: { upstream: boolean; onToggle: () => void }
+  /**
+   * "Expand all": opens every folded row in the note, however deep — PR
+   * #342's block-menu action (`src/components/block-editor/block-actions.ts`),
+   * run over every top-level row instead of the one a block menu opens on
+   * (`noteSubtreeKeysWithChildren`). `show` is false with nothing folded,
+   * so the item is hidden; absent where the page keeps no fold state to
+   * open (a board, a tracker).
+   */
+  expandAll?: { show: boolean; onSelect: () => void }
 }
 
 /**
@@ -463,14 +472,19 @@ export function NoteActionsMenu({
             <DropdownMenu.Separator />
           </>
         ) : null}
-        {editor?.rootPivot ? (
+        {editor?.rootPivot || editor?.expandAll?.show ? (
           <>
-            <DropdownMenu.Item
-              icon={editor.rootPivot.upstream ? <ArrowDownIcon16 /> : <ArrowUpIcon16 />}
-              onClick={editor.rootPivot.onToggle}
-            >
-              {editor.rootPivot.upstream ? "Show downstream" : "Show upstream"}
-            </DropdownMenu.Item>
+            {editor?.rootPivot ? (
+              <DropdownMenu.Item
+                icon={editor.rootPivot.upstream ? <ArrowDownIcon16 /> : <ArrowUpIcon16 />}
+                onClick={editor.rootPivot.onToggle}
+              >
+                {editor.rootPivot.upstream ? "Show downstream" : "Show upstream"}
+              </DropdownMenu.Item>
+            ) : null}
+            {editor?.expandAll?.show ? (
+              <DropdownMenu.Item onClick={editor.expandAll.onSelect}>Expand all</DropdownMenu.Item>
+            ) : null}
             <DropdownMenu.Separator />
           </>
         ) : null}
