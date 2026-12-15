@@ -12,6 +12,7 @@ import { CORPUS_ROOT_ID, childIdsOf, isNoteType } from "../../data/graph"
 import { deleteBlockOps, deleteSubtreeOps, linkBlockOps, parentCount } from "../../data/ops"
 import { sharedOriginAtom } from "../../data/shared-mode"
 import { useApplyOps } from "../../data/store"
+import { demoteOps, isRootHeld, promoteOps } from "../../data/tenant-root"
 import { useFoldRule } from "../../data/view-state"
 import { collapsedKeysOf } from "../../blocks/default-collapsed"
 import { titlesFocus } from "../../blocks/markers"
@@ -290,6 +291,23 @@ export function BlockNoteEditor({
     (ids: string[]) => applyOps(deleteSubtreeOps(ids, jotaiStore.get(graphSnapshotAtom))),
     [applyOps, jotaiStore],
   )
+  // The tenant root (docs/tenant-root.md): Promote to note and Demote move
+  // a block to the top level and back — one link from the root, written
+  // straight to the graph, which the page then re-walks (not an undo step).
+  // Offered wherever the rows are the reader's own: a note, the Root frame,
+  // a basket — never a note someone shared, whose blocks are the owner's.
+  const rootHeldOf = useCallback(
+    (id: string) => isRootHeld(jotaiStore.get(graphSnapshotAtom), id),
+    [jotaiStore],
+  )
+  const promote = useCallback(
+    (id: string) => applyOps(promoteOps(jotaiStore.get(graphSnapshotAtom), id)),
+    [applyOps, jotaiStore],
+  )
+  const demote = useCallback(
+    (id: string) => applyOps(demoteOps(jotaiStore.get(graphSnapshotAtom), id)),
+    [applyOps, jotaiStore],
+  )
   // Undo needs to tell a block an edit created from one it linked in: only
   // the former is deleted when the edit is taken back.
   const knownBlock = useCallback(
@@ -308,6 +326,9 @@ export function BlockNoteEditor({
   // to be made in, and the corpus root is none.
   const ownNote =
     noteId !== undefined && noteId !== CORPUS_ROOT_ID && !readOnly && !sharedOrigin.has(noteId)
+  // The reader's own rows, the Root frame's included: where the top level
+  // is theirs to change.
+  const ownRows = noteId !== undefined && !readOnly && !sharedOrigin.has(noteId)
   const onRequestBoard = useCallback(
     (request: BoardRequest) => {
       if (noteId !== undefined) openBoardPicker({ noteId, ...request })
@@ -443,6 +464,9 @@ export function BlockNoteEditor({
       debug={debug}
       noteId={noteId}
       parentCountOf={noteId && rowRemoval === "unlink" ? parentCountOf : undefined}
+      rootHeldOf={ownRows ? rootHeldOf : undefined}
+      onPromote={ownRows ? promote : undefined}
+      onDemote={ownRows ? demote : undefined}
       onDeleteEverywhere={noteId && rowRemoval === "unlink" ? deleteEverywhere : undefined}
       onDeleteSubtree={noteId && rowRemoval === "delete" ? deleteSubtree : undefined}
       knownBlock={noteId ? knownBlock : undefined}

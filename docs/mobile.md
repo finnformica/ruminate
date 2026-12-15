@@ -49,8 +49,9 @@ setting)` in `src/data/root-frame.ts`, a pure function, so a later
   link to block; a link's or a figure's own actions, where the row has
   them; Move up, Move down and Duplicate; Add downstream link and Add
   upstream link (docs/graph-storage.md, "Linking by name" — the only way a
-  phone, with no select-mode paste, puts a block in a second place); Add to
-  Views and Share; Unlink and Delete. Editing is
+  phone, with no select-mode paste, puts a block in a second place); Pin,
+  Promote to note or Demote (docs/tenant-root.md) and Share; Unlink and
+  Delete. Editing is
   a tap, collapsing the chevron, and Indent, Outdent, Focus on and Turn into
   are the edit bar's (keys, on a desktop). Android's long press arrives as a
   `contextmenu` event and opens the same sheet. On a browsed list — the

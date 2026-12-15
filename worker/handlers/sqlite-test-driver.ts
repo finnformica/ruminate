@@ -26,6 +26,7 @@ import migration0029 from "../../migrations/0029_backfill_delta_mat_values.sql?r
 import migration0031 from "../../migrations/0031_drop_views.sql?raw"
 import migration0032 from "../../migrations/0032_events_log_cache.sql?raw"
 import migration0034 from "../../migrations/0034_cache_pinned_index.sql?raw"
+import migration0035 from "../../migrations/0035_tenant_root_links.sql?raw"
 import migration0003 from "../../migrations/0003_control_plane.sql?raw"
 import migration0010 from "../../migrations/0010_user_email.sql?raw"
 import migration0011 from "../../migrations/0011_user_email_required.sql?raw"
@@ -97,7 +98,7 @@ export function createTestSqlDriver(): SqlDriver {
  * first.
  */
 export async function createTenantTestDriver(
-  options: { views?: boolean } = {},
+  options: { views?: boolean; tenantRoot?: boolean } = {},
 ): Promise<SqlDriver> {
   const driver = createTestSqlDriver()
   await ensureCorpusSchema(
@@ -133,6 +134,10 @@ export async function createTenantTestDriver(
   // D1 only: the pinned-nodes index the first screen reads on; the local
   // ladder's v18 step made the browser's.
   await driver.execScript(migration0034)
+  // D1 only: a root link for every live note (docs/tenant-root.md, step 1),
+  // a data migration with no local step. `tenantRoot: false` keeps it for a
+  // suite that seeds notes first and runs it itself, as production did.
+  if (options.tenantRoot !== false) await driver.execScript(migration0035)
   return driver
 }
 

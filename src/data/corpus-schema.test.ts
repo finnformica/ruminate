@@ -104,6 +104,7 @@ describe("the migrations that have shipped", () => {
       "0032_events_log_cache.sql": "dd7b988ddbb72fe6",
       "0033_push_subscriptions.sql": "40e70c62994710dd",
       "0034_cache_pinned_index.sql": "efc94ca8aac4ef02",
+      "0035_tenant_root_links.sql": "c814b4846bda38ec",
     }
     const files = Object.fromEntries(
       Object.entries(MIGRATION_FILES).map(([path, sql]) => [path.split("/").pop()!, sql]),

@@ -77,17 +77,18 @@ export function isLegacyBoard(node: { type: string; props: string | null }): boo
 }
 
 /**
- * The **corpus root**: one node per corpus whose `child` links carry the
- * user's manual note order (`src/global-state.ts`, `noteOrderAtom`).
+ * The **corpus root** — the tenant root (docs/tenant-root.md): one node per
+ * corpus whose `child` links are the notes, in the user's order
+ * (`src/global-state.ts`, `noteOrderAtom`).
  *
  * Notes are graph roots — nothing links to them — so before this there was no
  * edge to hang a `sort_key` on, and a manual order had nowhere uniform to
- * live. The root supplies that edge and nothing else: a note is still a note
- * because its node is typed `note` (`noteIds`), never because the root holds
- * it. So the root is **ordering-only** — a note it does not hold is an
- * ordinary note that simply has no manual position yet, which is what lets
- * this arrive with no backfill and leaves the walk, the rollup, sharing, the
- * replica and the MCP server untouched.
+ * live. The root supplied that edge first, **ordering-only**: a note was a
+ * note because its node was typed `note` (`noteIds`), never because the root
+ * held it. Since migrations/0035 the root holds every note, and
+ * `src/data/tenant-root.ts` keeps it so (a root link for every note made,
+ * and the Promote and Demote gestures). This is step 1 of 3: the lists still
+ * read the type, and step 2 reads the root instead.
  *
  * It is not a block and not a note, so the handful of passes that sweep every
  * node looking for one or the other skip it explicitly — `isCorpusRoot` is

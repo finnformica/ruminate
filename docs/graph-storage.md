@@ -492,7 +492,13 @@ note-specific: the keys are the same fractional indices from the same
 `sortKeyBetween`, so moving a note rewrites one link row exactly as moving a
 block does (`src/data/note-order.ts`).
 
-The root is **ordering-only**, and that is the whole of its contract:
+**Since migrations/0035 the root holds every note** (docs/tenant-root.md,
+step 1 of three): a note is a position, a block the root holds, and the
+Promote and Demote gestures move a block to the top level and back. The
+lists still read the type until step 2. The record of the ordering-only
+root follows.
+
+The root was **ordering-only**, and that was the whole of its contract:
 
 - A note is still a note because its node is typed `note`. The root never
   decides what exists, only what sits where — so a note it does not hold is an

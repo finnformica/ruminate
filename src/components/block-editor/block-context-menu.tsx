@@ -37,6 +37,12 @@ import { Surface } from "../ui/surface"
  * (`src/data/pins.ts`), from where it opens focused on; on a pinned block
  * the item reads Unpin.
  *
+ * **Promote to note** and **Demote** move a block to the top level and back
+ * (docs/tenant-root.md): a note is a block the tenant root holds. Promote
+ * is offered on a row the root does not hold; Demote on a note it does. A
+ * board or a tracker is not offered Demote in this step: its type is its
+ * kind and the lists read the type until step 2 (`canDemote`).
+ *
  * The menu carries only what nothing else on the row does. Editing is a
  * click or a tap; collapsing is the chevron; indent, outdent, focus and the
  * block types are keys on a desktop and the edit bar's buttons on a phone
@@ -61,6 +67,9 @@ export interface BlockMenuTarget {
   places: number
   /** Pinned (`src/data/pins.ts`): listed in the sidebar's Pinned. */
   pinned: boolean
+  /** The tenant root holds the block — it is a top-level note
+   * (docs/tenant-root.md). Absent = it does not. */
+  rootHeld?: boolean
   /** A tap opens the row (`BlockEditor.tapOpens`), so the menu offers an
    * entry to edit its text in place: Rename on a note (a root row), Edit on
    * a block below one. */
@@ -325,6 +334,12 @@ function menuEntries(target: BlockMenuTarget, actions: BlockActions): MenuEntry[
       label: target.pinned ? "Unpin" : "Pin",
       onSelect: () => actions.pin?.(keys),
     })
+  // The top level (docs/tenant-root.md): one row at a time, as the links
+  // are. Demote only where it changes something in this step: a `note`.
+  if (keys.length === 1 && actions.promote && !target.rootHeld)
+    item({ label: "Promote to note", onSelect: () => actions.promote?.(keys) })
+  if (keys.length === 1 && actions.demote && target.rootHeld && target.type === "note")
+    item({ label: "Demote", onSelect: () => actions.demote?.(keys) })
   if (actions.share) item({ label: "Share", onSelect: () => actions.share?.(keys) })
 
   // Removing, last and apart.

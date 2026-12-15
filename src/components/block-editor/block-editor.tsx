@@ -468,6 +468,9 @@ export function BlockEditor({
   debug,
   noteId,
   parentCountOf,
+  rootHeldOf,
+  onPromote,
+  onDemote,
   onDeleteEverywhere,
   onDeleteSubtree,
   knownBlock,
@@ -528,6 +531,15 @@ export function BlockEditor({
   /** How many places a block appears across the corpus (whether the context
    * menu offers Unlink beside Delete). Absent = only here. */
   parentCountOf?: (id: string) => number
+  /** Does the tenant root hold a block — is it a top-level note
+   * (docs/tenant-root.md)? What decides between Promote to note and Demote
+   * in the menu. Absent = none is. */
+  rootHeldOf?: (id: string) => boolean
+  /** Promote a block to a note (`promoteOps`); absent where the editor has
+   * no corpus of the user's own behind it, and the menu offers neither. */
+  onPromote?: (id: string) => void
+  /** Demote a note (`demoteOps`); absent as `onPromote` is. */
+  onDemote?: (id: string) => void
   /** Delete blocks from every place they appear (the graph-level delete) —
    * the selected ones, when the menu is opened on a selection; absent
    * standalone, where the menu offers only the rows' removal. */
@@ -1727,6 +1739,7 @@ export function BlockEditor({
       keys: rowsFor(row.key),
       places: parentCountOf ? Math.max(1, parentCountOf(row.id)) : 1,
       pinned: pinnedAtOfProps(block.props) !== null,
+      rootHeld: rootHeldOf ? rootHeldOf(row.id) : false,
       opens: tapOpens ? (row.depth === 0 ? "rename" : "edit") : undefined,
       figure: isFigureType(block.type)
         ? { align: figureAlignOf(block), sized: figureLayoutOf(block).size !== undefined }
@@ -2456,6 +2469,8 @@ export function BlockEditor({
       ? (keys) => copy(`${window.location.origin}/notes/${noteId}?block=${firstId(keys)}`)
       : undefined,
     pin: canPin ? togglePins : undefined,
+    promote: onPromote ? (keys) => onPromote(firstId(keys)) : undefined,
+    demote: onDemote ? (keys) => onDemote(firstId(keys)) : undefined,
     editText: tapOpens && !readOnly ? (keys) => edit(keys[0]) : undefined,
     share: canShare ? (keys) => openShareDialog(firstId(keys)) : undefined,
     linkDownstream:

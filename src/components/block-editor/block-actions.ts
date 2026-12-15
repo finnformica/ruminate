@@ -64,6 +64,14 @@ export interface BlockActions {
    * (`src/data/pins.ts`). Absent where the editor has no note of the
    * user's own behind it. */
   pin?: (keys: string[]) => void
+  /** Promote the first row's block to a note (docs/tenant-root.md): the
+   * tenant root holds it, last in its order, and it keeps every other place
+   * it is held. Absent where the editor has no corpus of the user's own
+   * behind it. */
+  promote?: (keys: string[]) => void
+  /** Demote the first row's note: the root lets it go, and it stays where
+   * else it is held, or lands in Unassigned. Absent as `promote` is. */
+  demote?: (keys: string[]) => void
   /** Edit the row's text in place: a row that a tap opens
    * (`BlockEditor.tapOpens`), which has no tap left to edit it. */
   editText?: (keys: string[]) => void

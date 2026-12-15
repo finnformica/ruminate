@@ -1,7 +1,6 @@
 import { generateNKeysBetween } from "fractional-indexing"
 import {
   CORPUS_ROOT_ID,
-  ROOT_TYPE,
   isNoteType,
   noteOrderIds,
   sortKeyBetween,
@@ -9,6 +8,7 @@ import {
 } from "./graph"
 import { notePropsOps } from "./note-meta"
 import type { Op } from "./ops"
+import { ensureRootOps } from "./tenant-root"
 import type { NoteId } from "../schema"
 
 /**
@@ -24,9 +24,11 @@ import type { NoteId } from "../schema"
  * docs/removing-views.md): the notes the root holds lead, in its
  * order, then the rest by title, and a drag of a row there writes them.
  *
- * The root is **ordering-only**: a note it does not hold is an ordinary note
- * with no manual position. `orderedNoteIds` returns the placed notes;
- * everything else is the caller's fallback band.
+ * The root was **ordering-only**: a note it did not hold was an ordinary
+ * note with no manual position, and `orderedNoteIds` returned the placed
+ * notes with everything else in the caller's fallback band. Since
+ * migrations/0035 the root holds every note (docs/tenant-root.md): the
+ * fallback band stays until step 2 reads the root, and is empty in practice.
  */
 
 const isNote = (snapshot: GraphSnapshot, id: string) =>
@@ -42,14 +44,6 @@ const isNote = (snapshot: GraphSnapshot, id: string) =>
  */
 export function orderedNoteIds(snapshot: GraphSnapshot): NoteId[] {
   return noteOrderIds(snapshot).filter((id) => isNote(snapshot, id))
-}
-
-/** The ops that put the corpus root in the graph, or none when it is already
- * there. Made on the first drag rather than at boot, so a corpus nobody has
- * reordered carries no root row at all. */
-function ensureRootOps(snapshot: GraphSnapshot): Op[] {
-  if (snapshot.nodes.has(CORPUS_ROOT_ID)) return []
-  return [{ op: "create", id: CORPUS_ROOT_ID, type: ROOT_TYPE, text: "", props: null }]
 }
 
 /** The key the root's link to each placed note carries. */
