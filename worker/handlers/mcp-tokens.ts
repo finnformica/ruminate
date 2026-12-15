@@ -18,6 +18,7 @@
 // exist or is not theirs — the scope means something the moment it is stored,
 // not only when it is enforced.
 
+import { CORPUS_ROOT_ID } from "../../src/data/graph"
 import { featureAllows, featureRefusal } from "../features"
 import { corpusDriver, controlPlaneDriver, forTenant } from "../tenancy-db"
 import type { Env } from "../types"
@@ -102,16 +103,17 @@ function parseMintBody(raw: unknown, now: number): MintBody | string {
   return { name, permissions, noteIds, expiresAt }
 }
 
-/** Which of these ids are live pages in the caller's own corpus. */
+/** Which of these ids are notes in the caller's own corpus: live blocks the
+ * corpus root holds with a live link (docs/tenant-root.md). */
 async function ownPageIds(env: Env, userId: number, ids: string[]): Promise<Set<string>> {
   const tenant = forTenant(corpusDriver(env), { id: userId, login: String(userId), name: null })
   const rows = await tenant.exec(
-    "SELECT t.entity_id AS id FROM json_each(?1) AS j " +
-      "CROSS JOIN events_log_cache t ON t.user_id = :tenant AND t.entity = 'block' " +
-      "AND t.entity_id = j.value AND t.key = 'type' AND t.value = '\"note\"' " +
+    "SELECT j.value AS id FROM json_each(?1) AS j " +
+      "CROSS JOIN events_log_cache r ON r.user_id = :tenant AND r.entity = 'link' " +
+      "AND r.entity_id = ?2 || j.value || '|child' AND r.key = 'deleted' AND r.value = 'null' " +
       "CROSS JOIN events_log_cache l ON l.user_id = :tenant AND l.entity = 'block' " +
-      "AND l.entity_id = t.entity_id AND l.key = 'deleted' AND l.value = 'null'",
-    [JSON.stringify(ids)],
+      "AND l.entity_id = j.value AND l.key = 'deleted' AND l.value = 'null'",
+    [JSON.stringify(ids), `${CORPUS_ROOT_ID}|`],
   )
   return new Set(rows.map((row) => String(row.id)))
 }

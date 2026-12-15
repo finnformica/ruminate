@@ -53,6 +53,7 @@ import { blockId } from "../../src/blocks/id"
 import { imagePropsOf } from "../../src/blocks/image"
 import {
   isNoteType,
+  isRootHeld,
   NOTE_TYPE,
   NOTE_TYPES,
   parseProps,
@@ -1847,7 +1848,7 @@ export const TOOLS: ToolDef[] = [
 
       const row = nodeOf(context.graph, blockId)
       if (!row) return { ok: false, message: BLOCK_OUT_OF_SCOPE }
-      if (isNoteType(row.type)) {
+      if (isNoteType(row.type) || isRootHeld(context.graph.snapshot, blockId)) {
         return { ok: false, message: `${blockId} is a note. Delete it with \`delete_note\`.` }
       }
       const refusal = sharedOutsideScope(context, blockId)

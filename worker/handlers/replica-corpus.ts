@@ -25,7 +25,7 @@
 // runs is the one a reader sees.
 
 import type { TenantDb } from "../tenancy-db"
-import { CORPUS_ROOT_ID, NOTE_TYPES } from "../../src/data/graph"
+import { CORPUS_ROOT_ID } from "../../src/data/graph"
 import { appendClientEvents, appendClientKeyEvents, writeRows } from "./event-log"
 import { cacheSeqOf, readCachePage, readFirstScreenRows } from "./cache-reads"
 import type { EventsPutPayload, EventsPutResult } from "../../src/data/events"
@@ -73,7 +73,7 @@ export async function corpusFirstScreen(
   tenant: TenantDb,
 ): Promise<Omit<FirstScreenBody, "replica_id">> {
   const seq = await cacheSeqOf(tenant)
-  const rows = await readFirstScreenRows(tenant, NOTE_TYPES, CORPUS_ROOT_ID)
+  const rows = await readFirstScreenRows(tenant, CORPUS_ROOT_ID)
   return { rows, seq }
 }
 
@@ -168,8 +168,8 @@ export async function corpusPutKeyEvents(
  * `null`; a live link is one whose own `deleted` row and both ends' say so
  * (read-time discard applies to counts too: a retained link into a
  * tombstoned node is not part of the graph anyone can see), four
- * primary-key seeks per link; a page is a live block whose `type` row names
- * a note type, on the `type` index.
+ * primary-key seeks per link; a page is a note — a live block the corpus
+ * root holds with a live link (docs/tenant-root.md), one hop down from it.
  */
 export async function corpusStatus(
   tenant: TenantDb,
@@ -189,17 +189,21 @@ export async function corpusStatus(
       "AND dl.entity_id = json_extract(d.value, '$') AND dl.key = 'deleted' AND dl.value = 'null' " +
       "WHERE ld.user_id = :tenant AND ld.entity = 'link' AND ld.key = 'deleted' " +
       "AND ld.value = 'null') AS links, " +
-      "(SELECT COUNT(*) FROM json_each(?1) AS j " +
-      "CROSS JOIN events_log_cache t ON t.user_id = :tenant AND t.key = 'type' " +
-      "AND t.value = json_quote(j.value) " +
+      "(SELECT COUNT(*) FROM events_log_cache s " +
+      "CROSS JOIN events_log_cache ld ON ld.user_id = :tenant AND ld.entity = 'link' " +
+      "AND ld.entity_id = s.entity_id AND ld.key = 'deleted' AND ld.value = 'null' " +
+      "CROSS JOIN events_log_cache d ON d.user_id = :tenant AND d.entity = 'link' " +
+      "AND d.entity_id = s.entity_id AND d.key = 'destination_id' " +
       "CROSS JOIN events_log_cache l ON l.user_id = :tenant AND l.entity = 'block' " +
-      "AND l.entity_id = t.entity_id AND l.key = 'deleted' AND l.value = 'null') AS pages, " +
+      "AND l.entity_id = json_extract(d.value, '$') AND l.key = 'deleted' AND l.value = 'null' " +
+      "WHERE s.user_id = :tenant AND s.key = 'source_id' AND s.value = json_quote(?1) " +
+      "AND s.entity_id GLOB '*|child') AS pages, " +
       "(SELECT value FROM meta WHERE user_id = :tenant AND key = 'schema_version') " +
       "AS schema_version, " +
       "(SELECT value FROM meta WHERE user_id = :tenant AND key = 'replica_cursor') " +
       "AS replica_cursor " +
       "/* reads-corpus: live counts over the whole cache, read once per session */",
-    [JSON.stringify([...NOTE_TYPES])],
+    [CORPUS_ROOT_ID],
   )
   const row = rows[0] as
     | {

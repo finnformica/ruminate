@@ -76,13 +76,15 @@
 
 import { basketRootIds } from "../../src/data/basket"
 import {
+  CORPUS_ROOT_ID,
   buildGraphSnapshot,
-  isNoteType,
+  isRootHeld,
   parseProps,
   type GraphSnapshot,
 } from "../../src/data/graph"
 import { noteFromNode } from "../../src/data/note-meta"
 import { opsToRows } from "../../src/data/ops-rows"
+import { withRootLinks } from "../../src/data/tenant-root"
 import { noteIds, parentsIndex, reachableFrom, type Op } from "../../src/data/ops"
 import type { Note } from "../../src/schema"
 import { rowsOfEntities } from "../../src/data/cache-rows"
@@ -94,7 +96,7 @@ import {
   linksAbove,
   linksBelow,
   linksFrom,
-  noteNodes,
+  notesFragment,
   nodesByIds,
   nodesWrittenIn,
   scopeNodeIds,
@@ -126,7 +128,7 @@ function visibleNodes(grant: Grant, snapshot: GraphSnapshot): Set<string> | null
 
   const granted = new Set<string>()
   for (const id of grant.noteIds) {
-    if (isNoteType(snapshot.nodes.get(id)?.type ?? "")) granted.add(id)
+    if (isRootHeld(snapshot, id)) granted.add(id)
   }
 
   // The seeds: the granted notes, and every block written in one. The second
@@ -293,13 +295,12 @@ export async function notesView(
   grant: Grant,
   pick: (notes: ScopedGraph) => string[],
 ): Promise<ScopedGraph> {
-  const visible = await visibleFor(tenant, grant)
-  const heads = await noteNodes(tenant)
-  const headsOnly = () => makeScopedGraph(buildGraphSnapshot(heads, []), visible)
+  const [visible, heads] = await Promise.all([visibleFor(tenant, grant), notesFragment(tenant)])
+  const headsOnly = () => makeScopedGraph(buildGraphSnapshot(heads.nodes, heads.links), visible)
   const wanted = pick(headsOnly())
   if (wanted.length === 0) return headsOnly()
 
-  const rows = new Rows().addNodes(heads)
+  const rows = new Rows().add(heads)
   rows.add(await linksBelow(tenant, wanted, null))
   return makeScopedGraph(await rows.complete(tenant), visible)
 }
@@ -313,6 +314,8 @@ export async function notesView(
  * ordinary outline nothing here is more than a couple of dozen rows.
  */
 export async function blockView(tenant: TenantDb, grant: Grant, id: string): Promise<ScopedGraph> {
+  // The upward closure climbs to the corpus root, so the root links of the
+  // notes above the block are in it: "is it a note" is the root's answer.
   const [visible, above, below] = await Promise.all([
     visibleFor(tenant, grant),
     linksAbove(tenant, [id]),
@@ -376,8 +379,14 @@ export async function parentsView(
     .map((link) => link.source_id)
   // The notes come off the closure's own node rows, so they are exactly the
   // notes that reach the block (plus the block itself when it IS a note, which
-  // is what `notesReaching` reports for one).
-  const notes = [...above.nodes, ...seed].filter((row) => isNoteType(row.type)).map((row) => row.id)
+  // is what `notesReaching` reports for one). A note is a root child, and the
+  // closure climbs to the root, so its links are here.
+  const held = new Set(
+    above.links
+      .filter((link) => link.source_id === CORPUS_ROOT_ID)
+      .map((link) => link.destination_id),
+  )
+  const notes = [...above.nodes, ...seed].filter((row) => held.has(row.id)).map((row) => row.id)
 
   const [children, subtrees] = await Promise.all([
     linksFrom(tenant, parents),
@@ -431,13 +440,16 @@ export async function noteView(
   include: readonly string[] = [],
 ): Promise<ScopedGraph> {
   const whole = include.length > 0
-  const [visible, outline] = await Promise.all([
+  const [visible, outline, held] = await Promise.all([
     visibleFor(tenant, grant),
     // `depth: 0` already means the whole note, so the bounded read and the
     // whole read are the same query there.
     linksBelow(tenant, [noteId], whole || depth === 0 ? null : depth),
+    // What holds the note: the root's link to it says it is a note
+    // (docs/tenant-root.md). One link for a note only the root holds.
+    linksAbove(tenant, [noteId]),
   ])
-  const rows = new Rows().add(outline)
+  const rows = new Rows().add(outline).add(held)
   if (!include.includes("unassigned")) {
     return makeScopedGraph(await rows.complete(tenant, noteId), visible)
   }
@@ -470,10 +482,11 @@ const sees = (graph: ScopedGraph, id: string): boolean =>
 export const nodeOf = (graph: ScopedGraph, id: string) =>
   sees(graph, id) ? (graph.snapshot.nodes.get(id) ?? null) : null
 
-/** A visible NOTE node, or null — what every note-addressed tool starts with. */
+/** A visible NOTE node — a block the corpus root holds (docs/tenant-root.md),
+ * whatever its type — or null: what every note-addressed tool starts with. */
 export function noteNodeOf(graph: ScopedGraph, id: string) {
   const row = nodeOf(graph, id)
-  return row !== null && isNoteType(row.type) ? row : null
+  return row !== null && isRootHeld(graph.snapshot, id) ? row : null
 }
 
 /** A note's `Note` — title, tasks, headings, preview text — exactly as
@@ -582,7 +595,9 @@ export async function applyOpsToReplica(
   now: number = Date.now(),
 ): Promise<{ nodes: number; links: number }> {
   if (ops.length === 0) return { nodes: 0, links: 0 }
-  const diff = opsToRows(snapshot, ops, now)
+  // The row door writes the root link for every note a batch creates, as the
+  // client's write seam does (`withRootLinks`, docs/tenant-root.md).
+  const diff = opsToRows(snapshot, withRootLinks(snapshot, ops), now)
   await writeRows(
     tenant,
     { nodes: diff.nodes, links: diff.links },

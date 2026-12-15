@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest"
+import { CORPUS_ROOT_ID, childIdsOf, isRootHeld } from "../../src/data/graph"
+import { corpusPut } from "../handlers/replica-corpus"
 import { loadSnapshot } from "./graph-access"
 import { grantFromRow, type Grant, type McpTokenRow } from "./grant"
 import { callTool, toolsFor, TOOLS, type ImageAssets } from "./tools"
@@ -151,6 +153,46 @@ describe("list_notes", () => {
     const data = await run(harness, grantOf({}), "list_notes")
     const alpha = data.notes.find((note: any) => note.id === ALPHA)
     expect(alpha.openTaskCount).toBe(1)
+  })
+
+  it("lists the blocks the root holds, whatever their type, and nothing else", async () => {
+    // A heading promoted to a note (docs/tenant-root.md): still an h1, still
+    // a row in Alpha, and held by the root. A note-typed block the root does
+    // not hold (a demoted note) is not a note.
+    await corpusPut(
+      harness.tenant(USER),
+      {
+        nodes: [
+          { id: "blk_folder", type: "h1", text: "Customers", props: null, updated_at: 4000 },
+          { id: "blk_loose", type: "note", text: "Loose", props: null, updated_at: 4000 },
+        ],
+        links: [
+          {
+            source_id: ALPHA,
+            destination_id: "blk_folder",
+            kind: "child",
+            sort_key: "a9",
+            updated_at: 4000,
+          },
+          {
+            source_id: CORPUS_ROOT_ID,
+            destination_id: "blk_folder",
+            kind: "child",
+            sort_key: "b0",
+            updated_at: 4000,
+          },
+        ],
+      },
+      4000,
+    )
+    const data = await run(harness, grantOf({}), "list_notes")
+    expect(data.notes.map((note: any) => note.id).sort()).toEqual(
+      [ALPHA, BETA, "blk_folder"].sort(),
+    )
+    expect(data.notes.find((note: any) => note.id === "blk_folder").title).toBe("Customers")
+    const read = await run(harness, grantOf({}), "read_note", { note_id: "blk_folder" })
+    expect(read.title).toBe("Customers")
+    expect(await refuse(harness, grantOf({}), "read_note", { note_id: "blk_loose" })).toBeTruthy()
   })
 
   it("filters by note type", async () => {
@@ -812,6 +854,13 @@ describe("create_note", () => {
     const found = notes.find((note: any) => note.id === data.noteId)
     expect(found).toBeDefined()
     expect(found.title).toBe("Gamma")
+  })
+
+  it("writes the root link for the note it creates, last in the root's order", async () => {
+    const data = await run(harness, grantOf({}), "create_note", { title: "Gamma" })
+    const snapshot = await loadSnapshot(harness.tenant(USER))
+    expect(isRootHeld(snapshot, data.noteId)).toBe(true)
+    expect(childIdsOf(snapshot, CORPUS_ROOT_ID)).toEqual([ALPHA, BETA, data.noteId])
   })
 
   it("defaults to a plain note", async () => {

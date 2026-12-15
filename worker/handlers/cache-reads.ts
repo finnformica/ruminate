@@ -98,24 +98,6 @@ export async function readRowsByIds(
   return rows.map(toRow)
 }
 
-/** The live notes: every block whose `type` is one of `types`, grouped. On
- * the `type` index. */
-export async function readLiveNotes(
-  tenant: TenantDb,
-  types: readonly string[],
-): Promise<CacheEntityState[]> {
-  const rows = await tenant.exec(
-    `SELECT * FROM (SELECT ${GROUPED} FROM json_each(?1) AS j ` +
-      "CROSS JOIN events_log_cache t ON t.user_id = :tenant AND t.key = 'type' " +
-      "AND t.value = json_quote(j.value) " +
-      "CROSS JOIN events_log_cache c ON c.user_id = :tenant AND c.entity = 'block' " +
-      "AND c.entity_id = t.entity_id WHERE c.value IS NOT NULL " +
-      "GROUP BY c.entity, c.entity_id) WHERE json_type(fields, '$.deleted') = 'null'",
-    [JSON.stringify([...types])],
-  )
-  return rows.map(groupedEntity)
-}
-
 /** The live blocks written in a note (`notes_id`), grouped. On the
  * `notes_id` index. */
 export async function readLiveWrittenIn(
@@ -155,31 +137,22 @@ const HOP_DOWN =
  * The rows of the first screen, not grouped: what a device whose cache is
  * empty takes before the snapshot (`GET /api/replica/first-screen`,
  * docs/events-log-cache.md, "Sync is the log"), the same read the device
- * makes of its own cache at boot (`LazyReads.rootView`,
- * src/data/sql-lazy-reads.ts) — the live notes (every block whose `type`
- * is one of `types`), the corpus root and its live child links (the notes'
- * order), one preview child per note (the first in sibling order, which an
+ * makes of its own cache at boot — the corpus root, its live child links
+ * (the notes' order) and the live blocks they hold (the notes,
+ * docs/tenant-root.md), one preview child per note (the first in sibling order, which an
  * untitled note is named by) with its link, and the pinned nodes. Every
  * row of each, tombstoned keys included, as the snapshot carries them: the
  * device imports them as rows. Cost: the notes, not the blocks.
  */
-export async function readFirstScreenRows(
-  tenant: TenantDb,
-  types: readonly string[],
-  rootId: string,
-): Promise<CacheRow[]> {
+export async function readFirstScreenRows(tenant: TenantDb, rootId: string): Promise<CacheRow[]> {
   const columns = "c.entity, c.entity_id, c.key, c.value, c.hlc, c.seq, c.updated_at"
   const rows = await tenant.includingDeleted().exec(
-    // The live notes, on the `type` index.
-    "WITH notes (id) AS (SELECT t.entity_id FROM json_each(?1) AS j " +
-      "CROSS JOIN events_log_cache t ON t.user_id = :tenant AND t.key = 'type' " +
-      "AND t.value = json_quote(j.value) " +
-      "CROSS JOIN events_log_cache l ON l.user_id = :tenant AND l.entity = 'block' " +
-      "AND l.entity_id = t.entity_id AND l.key = 'deleted' AND l.value = 'null'), " +
-      // The root and its order: one hop down from it.
-      "root (id) AS (SELECT ?2), " +
-      "root_edges (link_id) AS (SELECT s.entity_id " +
+    // The root, its order and the notes (docs/tenant-root.md): one hop down
+    // from it, the live blocks it holds with a live link.
+    "WITH root (id) AS (SELECT ?1), " +
+      "root_edges (link_id, far) AS (SELECT s.entity_id, json_extract(d.value, '$') " +
       `FROM root v ${HOP_DOWN}), ` +
+      "notes (id) AS (SELECT far FROM root_edges), " +
       // One preview child per note: the window picks the first by sort key.
       "hops (link_id, far, src, sort_key) AS (SELECT s.entity_id, " +
       "json_extract(d.value, '$'), v.id, json_extract(k.value, '$') " +
@@ -203,7 +176,7 @@ export async function readFirstScreenRows(
       "/* includes-deleted: the device imports the rows as the snapshot carries them; " +
       "the hops crossed live links to live nodes only, and a pinned tombstone is kept " +
       "out by the device ($.deleted) */",
-    [JSON.stringify([...types]), rootId],
+    [rootId],
   )
   return rows.map(toRow)
 }

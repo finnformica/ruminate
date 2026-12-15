@@ -38,6 +38,16 @@ const link: LinkRow = {
 
 const NOW = 1_700_000_000_000
 
+/** The tenant root's link to a note (docs/tenant-root.md): a note is a block
+ * the root holds. The root block itself need not be in the rows. */
+const rootLinkTo = (noteId: string, updated_at = 123): LinkRow => ({
+  source_id: "corpus_root",
+  destination_id: noteId,
+  kind: "child",
+  sort_key: "a0",
+  updated_at,
+})
+
 describe("parseReplicaPayload", () => {
   it("accepts a well-formed payload", () => {
     const payload = parseReplicaPayload({
@@ -255,6 +265,9 @@ describe("corpus operations over the real D1 schema", () => {
   it("status reports LIVE counts, schema version, and cursor", async () => {
     const tenant = await openTenant(1)
     await corpusPut(tenant, { nodes, links, cursor: "7" }, NOW)
+    // A page is a note the root holds; the root block itself is not pushed,
+    // so its link is not one of the live links.
+    await corpusPut(tenant, { nodes: [], links: [rootLinkTo("blk_noteaaaaaa")], cursor: "7" }, NOW)
     expect(await corpusStatus(tenant)).toEqual({
       counts: { nodes: 2, links: 1, pages: 1 },
       schema_version: "3",
@@ -322,7 +335,12 @@ describe("corpus operations over the real D1 schema", () => {
 
   it("replaying the same push is idempotent", async () => {
     const tenant = await openTenant(1)
-    const payload = { nodes, links, deleteNodes: ["blk_gone000000"], cursor: "c1" }
+    const payload = {
+      nodes,
+      links: [...links, rootLinkTo("blk_noteaaaaaa")],
+      deleteNodes: ["blk_gone000000"],
+      cursor: "c1",
+    }
     await corpusPut(tenant, payload, NOW)
     await corpusPut(tenant, payload, NOW)
     expect((await corpusStatus(tenant)).counts).toEqual({ nodes: 2, links: 1, pages: 1 })
@@ -365,6 +383,8 @@ describe("soft deletes at the replica", () => {
     // tombstoned node is not part of the graph anyone can see, so it stops
     // counting alongside the node.
     expect(pulled.links).toEqual([withSeq(rows.links[0], 13)])
+    // The note is a page while the root holds it.
+    await corpusPut(tenant, { nodes: [], links: [rootLinkTo("blk_noteaaaaaa")] }, NOW)
     expect((await corpusStatus(tenant)).counts).toEqual({ nodes: 1, links: 0, pages: 1 })
   })
 
@@ -1025,7 +1045,7 @@ describe("tenant scoping — the adversarial suite", () => {
         nodes: [
           { id: "blk_notebbbbbb", type: "note", text: "bob's note", props: null, updated_at: 100 },
         ],
-        links: [],
+        links: [rootLinkTo("blk_notebbbbbb", 100)],
       }
       expect(
         (await push(env, "bob-token", { events: keyEventsOf(bobRows), cursor: "c1" })).status,
@@ -1036,9 +1056,21 @@ describe("tenant scoping — the adversarial suite", () => {
           seq: number
           replica_id: string
         }
+      // A note is a block the root holds (docs/tenant-root.md).
+      const held = keyEventsOf(
+        { nodes: [], links: [rootLinkTo("blk_noteaaaaaa", 100)] },
+        "dev12345.tab001",
+        NOW - 1,
+      )
+      expect((await push(env, "alice-token", { events: held, cursor: "c1" })).status).toBe(200)
       const alice = await screen("alice-token")
       expect(alice.rows.map((row) => `${row.entity} ${row.entity_id} ${row.key}`).sort()).toEqual(
         [
+          "link corpus_root|blk_noteaaaaaa|child deleted",
+          "link corpus_root|blk_noteaaaaaa|child destination_id",
+          "link corpus_root|blk_noteaaaaaa|child kind",
+          "link corpus_root|blk_noteaaaaaa|child sort_key",
+          "link corpus_root|blk_noteaaaaaa|child source_id",
           "block blk_noteaaaaaa deleted",
           "block blk_noteaaaaaa notes_id",
           "block blk_noteaaaaaa text",
@@ -1054,7 +1086,7 @@ describe("tenant scoping — the adversarial suite", () => {
           "link blk_noteaaaaaa|blk_secret0001|child source_id",
         ].sort(),
       )
-      expect(alice).toMatchObject({ seq: 13, replica_id: "production" })
+      expect(alice).toMatchObject({ seq: 18, replica_id: "production" })
       // A deleted note leaves the screen, and so does its preview.
       const gone = keyEventsOf(
         {
@@ -1069,7 +1101,7 @@ describe("tenant scoping — the adversarial suite", () => {
       // Bob's screen is Bob's.
       const bob = await screen("bob-token")
       expect(new Set(bob.rows.map((row) => row.entity_id))).toEqual(
-        new Set(bobRows.nodes.map((node) => node.id)),
+        new Set(["blk_notebbbbbb", "corpus_root|blk_notebbbbbb|child"]),
       )
     })
 
