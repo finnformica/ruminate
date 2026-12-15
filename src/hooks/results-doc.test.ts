@@ -27,7 +27,7 @@ const link = (source: string, destination: string, sortKey = "a0"): LinkRow => (
   updated_at: 0,
 })
 
-// The root links Cherry; Apple and a board, Banana, are not placed.
+// The root holds Cherry, Apple and a board, Banana, in that order.
 const graph = buildGraphSnapshot(
   [
     node(CORPUS_ROOT_ID, "", "corpus_root"),
@@ -36,7 +36,12 @@ const graph = buildGraphSnapshot(
     node("b", "Banana", BOARD_TYPE),
     node("blk_seed", "Seed"),
   ],
-  [link(CORPUS_ROOT_ID, "c"), link("a", "blk_seed")],
+  [
+    link(CORPUS_ROOT_ID, "c", "a0"),
+    link(CORPUS_ROOT_ID, "a", "a1"),
+    link(CORPUS_ROOT_ID, "b", "a2"),
+    link("a", "blk_seed"),
+  ],
 )
 const shown = rootView(graph).doc
 
@@ -48,8 +53,9 @@ describe("rootToOps", () => {
   it("writes the root's link for a moved note row", () => {
     const next = withBlocks(shown, { rootBlockIds: ["a", "c", "b"] })
     const ops = rootToOps(next, shown, graph, { movable: true })
-    // The first move keys the rows in the order on screen (`moveNoteOps`).
-    expect(rootLinks(ops).map((op) => op.op === "link" && op.destination)).toEqual(["a", "c", "b"])
+    // Every note has its key on the root, so a move is one link: the moved
+    // row's, between its new neighbours (`moveNoteOps`).
+    expect(rootLinks(ops).map((op) => op.op === "link" && op.destination)).toEqual(["a"])
   })
 
   it("writes no order when the rows may not move (a filter or a sort is on)", () => {

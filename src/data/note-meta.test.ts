@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest"
+import { rootRows } from "./root-test-support"
 import { parse } from "../blocks/parse"
 import { serialize } from "../blocks/serialize"
 import { BOARD_TYPE, buildGraphSnapshot, docToGraph, type GraphSnapshot } from "./graph"
@@ -18,7 +19,9 @@ function graphOf(notes: Record<string, Note>): GraphSnapshot {
     nodes.push(...g.nodes)
     links.push(...g.links)
   }
-  return buildGraphSnapshot(nodes, links)
+  // The tenant root holds the notes (docs/tenant-root.md).
+  const root = rootRows(Object.keys(notes))
+  return buildGraphSnapshot([...nodes, ...root.nodes], [...links, ...root.links])
 }
 
 const note = (id: string, markdown: string, props?: Record<string, unknown>) =>

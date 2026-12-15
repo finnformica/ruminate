@@ -8,6 +8,7 @@ import { serialize } from "../blocks/serialize"
 import { boardFeatures, DEFAULT_FEATURES, linkBoardOps } from "../data/boards"
 import { BOARD_TYPE, buildGraphSnapshot, childIdsOf, docToGraph } from "../data/graph"
 import { applyOps } from "../data/ops"
+import { rootRows } from "../data/root-test-support"
 import { graphSnapshotAtom, sampleGraphAtom } from "../global-state"
 import { BoardPicker, boardPickerAtom, RECENT_BOARDS } from "./board-picker"
 
@@ -49,7 +50,9 @@ function graphOf(boards: { id: string; title: string; updated?: string }[]) {
   }
   add("n", "- one\n  id:: blk_one0000000\n")
   for (const board of boards) add(board.id, "", board)
-  const snapshot = buildGraphSnapshot(nodes, links)
+  // The tenant root holds the note and the boards (docs/tenant-root.md).
+  const root = rootRows(["n", ...boards.map((board) => board.id)])
+  const snapshot = buildGraphSnapshot([...nodes, ...root.nodes], [...links, ...root.links])
   return applyOps(snapshot, linkBoardOps(snapshot, "n", "blk_hall000000"), 1)
 }
 

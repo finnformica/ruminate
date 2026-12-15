@@ -5,7 +5,7 @@ import {
   docFromGraph,
   docToParts,
   isCorpusRoot,
-  isNoteType,
+  isRootHeld,
   type GraphSnapshot,
 } from "./graph"
 import { noteIds, parentsIndex, partsToOps, reachableFrom, reservedNoteIds, type Op } from "./ops"
@@ -29,20 +29,25 @@ import { noteIds, parentsIndex, partsToOps, reachableFrom, reservedNoteIds, type
  *
  * **The root's basket** (docs/tenant-root.md, 3.4): a block whose `notes_id`
  * names no live note — a demoted note, which never had one; a block whose
- * home note is gone — has no note page to show in. It shows beneath the
+ * home note is gone or demoted — has no note page to show in. It shows beneath the
  * notes page instead, in the basket of the corpus root: the first slice of
  * the one basket step 3 ends with.
  */
 
-/** Ids of the live blocks no note reaches. */
+/** Ids of the live blocks no note reaches. A note is a root child
+ * (docs/tenant-root.md): a block of a note kind the root does not hold (a
+ * demoted note) is a block like any other, and unassigned when nothing
+ * reaches it. */
 export function unassignedIds(snapshot: GraphSnapshot): Set<string> {
-  const reached = reachableFrom(snapshot, noteIds(snapshot))
+  const notes = noteIds(snapshot)
+  const reached = reachableFrom(snapshot, notes)
+  for (const id of notes) reached.add(id)
   const out = new Set<string>()
   for (const node of snapshot.nodes.values()) {
     // The corpus root is reached by nothing — it holds notes rather than
     // being held (see ROOT_TYPE) — so the basket would otherwise claim it.
     if (isCorpusRoot(node)) continue
-    if (!isNoteType(node.type) && !reached.has(node.id)) out.add(node.id)
+    if (!reached.has(node.id)) out.add(node.id)
   }
   return out
 }
@@ -79,7 +84,7 @@ export function basketRootIds(noteId: NoteId, snapshot: GraphSnapshot): string[]
 function belongsTo(snapshot: GraphSnapshot, id: string, noteId: NoteId): boolean {
   const home = snapshot.nodes.get(id)?.notes_id ?? null
   if (noteId !== CORPUS_ROOT_ID) return home === noteId
-  return home === null || !isNoteType(snapshot.nodes.get(home)?.type ?? "")
+  return home === null || !isRootHeld(snapshot, home)
 }
 
 /** A note's basket as a doc: its roots and what they hold. */

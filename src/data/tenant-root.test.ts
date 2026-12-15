@@ -6,13 +6,15 @@ import {
   ROOT_TYPE,
   buildGraphSnapshot,
   childIdsOf,
+  isRootHeld,
+  noteView,
   rootChildIds,
   type GraphSnapshot,
 } from "./graph"
 import { noteFromNode } from "./note-meta"
 import { orderedNoteIds } from "./note-order"
 import { applyOps, deleteNoteOps, docToOps, noteIds, type Op } from "./ops"
-import { canDemote, demoteOps, isRootHeld, promoteOps, withRootLinks } from "./tenant-root"
+import { demoteOps, promoteOps, withRootLinks } from "./tenant-root"
 
 const NOW = 1000
 
@@ -46,12 +48,11 @@ const A =
   "- Customers\n  id:: blk_customers0\n  - Acme\n    id:: blk_acme000000\n    - call notes\n      id:: blk_call000000\n- two\n  id:: blk_two0000000\n"
 
 describe("promoteOps", () => {
-  it("links the block under the root, last, and gives it the note type the lists read", () => {
+  it("links the block under the root, last, and writes nothing else", () => {
     const snapshot = rooted(graphOf({ a: A, b: "- b\n  id:: blk_b000000000\n" }), ["b", "a"])
     const ops = promoteOps(snapshot, "blk_customers0")
     expect(ops).toEqual([
       { op: "link", source: CORPUS_ROOT_ID, destination: "blk_customers0", sortKey: "a2" },
-      { op: "setType", id: "blk_customers0", type: "note" },
     ])
     const next = applyOps(snapshot, ops, NOW + 2)
     // A note now: listed after the others, with its children as its blocks.
@@ -65,6 +66,23 @@ describe("promoteOps", () => {
     expect(childIdsOf(next, "blk_customers0")).toEqual(["blk_acme000000"])
     expect(next.nodes.get("blk_customers0")?.notes_id).toBe("a")
     expect(unassignedIds(next).size).toBe(0)
+  })
+
+  it("a promoted h1 stays an h1: it opens as a page, and is still a heading in its note", () => {
+    const snapshot = rooted(
+      graphOf({ a: "# Calls\n  id:: blk_calls00000\n  - Monday\n    id:: blk_monday0000\n" }),
+      ["a"],
+    )
+    const next = applyOps(snapshot, promoteOps(snapshot, "blk_calls00000"), NOW + 2)
+    expect(next.nodes.get("blk_calls00000")?.type).toBe("h1")
+    expect(rootChildIds(next)).toEqual(["a", "blk_calls00000"])
+    // The page: its title is the heading's text, its rows the heading's.
+    const page = noteView("blk_calls00000", next)
+    expect(page?.doc.props?.title).toBe("Calls")
+    expect(page?.doc.rootBlockIds).toEqual(["blk_monday0000"])
+    expect(noteFromNode("blk_calls00000", next)?.type).toBe("note")
+    // Its row in a: still a heading.
+    expect(noteView("a", next)?.doc.blocks.blk_calls00000?.type).toBe("h1")
   })
 
   it("keeps a board's kind, and does nothing for a block the root holds, the root, or an unknown id", () => {
@@ -85,7 +103,7 @@ describe("promoteOps", () => {
   it("makes the root first where a corpus has none (the sample graph)", () => {
     const snapshot = graphOf({ a: A })
     const ops = promoteOps(snapshot, "blk_two0000000")
-    expect(ops.map((op) => op.op)).toEqual(["create", "link", "setType"])
+    expect(ops.map((op) => op.op)).toEqual(["create", "link"])
     expect(ops[0]).toEqual({
       op: "create",
       id: CORPUS_ROOT_ID,
@@ -98,19 +116,17 @@ describe("promoteOps", () => {
 })
 
 describe("demoteOps", () => {
-  it("unlinks the note from the root and makes it a plain block where it is still held", () => {
+  it("unlinks the note from the root and leaves its type, where it is still held", () => {
     const promoted = applyOps(
       rooted(graphOf({ a: A }), ["a"]),
       promoteOps(rooted(graphOf({ a: A }), ["a"]), "blk_customers0"),
       NOW + 2,
     )
-    expect(canDemote(promoted, "blk_customers0")).toBe(true)
+    const type = promoted.nodes.get("blk_customers0")?.type
     const ops = demoteOps(promoted, "blk_customers0")
-    expect(ops).toEqual([
-      { op: "unlink", source: CORPUS_ROOT_ID, destination: "blk_customers0" },
-      { op: "setType", id: "blk_customers0", type: "text" },
-    ])
+    expect(ops).toEqual([{ op: "unlink", source: CORPUS_ROOT_ID, destination: "blk_customers0" }])
     const next = applyOps(promoted, ops, NOW + 3)
+    expect(next.nodes.get("blk_customers0")?.type).toBe(type)
     expect(rootChildIds(next)).toEqual(["a"])
     expect(noteIds(next)).toEqual(["a"])
     // Still a's row, with everything beneath it.
@@ -123,7 +139,8 @@ describe("demoteOps", () => {
     const snapshot = rooted(graphOf({ a: A, b: "- b\n  id:: blk_b000000000\n" }), ["a", "b"])
     const next = applyOps(snapshot, demoteOps(snapshot, "b"), NOW + 2)
     expect(rootChildIds(next)).toEqual(["a"])
-    expect(next.nodes.get("b")?.type).toBe("text")
+    // Its type stays `note`: the root, not the type, says what a note is.
+    expect(next.nodes.get("b")?.type).toBe("note")
     // No note reaches b or its block now; the basket shows b, with the block
     // beneath it.
     expect([...unassignedIds(next)].sort()).toEqual(["b", "blk_b000000000"])
@@ -136,14 +153,23 @@ describe("demoteOps", () => {
     expect(basketRootIds(CORPUS_ROOT_ID, back)).toEqual([])
   })
 
-  it("is not offered on a board or a tracker, or on a note the root does not hold", () => {
+  it("demotes a board or a tracker as any note: the root lets it go, its kind stays", () => {
+    const snapshot = rooted(graphOf({ a: A, b: "- b\n" }), ["a", "b"])
+    const withBoard = applyOps(snapshot, [{ op: "setType", id: "b", type: "board" }], NOW + 2)
+    expect(demoteOps(withBoard, "b")).toEqual([
+      { op: "unlink", source: CORPUS_ROOT_ID, destination: "b" },
+    ])
+    const next = applyOps(withBoard, demoteOps(withBoard, "b"), NOW + 3)
+    expect(rootChildIds(next)).toEqual(["a"])
+    expect(next.nodes.get("b")?.type).toBe("board")
+    expect(isRootHeld(next, "b")).toBe(false)
+  })
+
+  it("does nothing for a block the root does not hold", () => {
     const snapshot = rooted(graphOf({ a: A, b: "- b\n" }), ["a"])
-    const withBoard = applyOps(snapshot, [{ op: "setType", id: "a", type: "board" }], NOW + 2)
-    expect(canDemote(withBoard, "a")).toBe(false)
-    expect(demoteOps(withBoard, "a")).toEqual([])
-    expect(canDemote(snapshot, "b")).toBe(false)
     expect(demoteOps(snapshot, "b")).toEqual([])
-    expect(canDemote(snapshot, "blk_two0000000")).toBe(false)
+    expect(demoteOps(snapshot, "blk_two0000000")).toEqual([])
+    expect(demoteOps(snapshot, "blk_nowhere000")).toEqual([])
   })
 })
 

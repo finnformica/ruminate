@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest"
+import { rootRows } from "./root-test-support"
 import { moveBlocks, updateText } from "../blocks/ops"
 import { parse } from "../blocks/parse"
 import { serialize } from "../blocks/serialize"
@@ -70,7 +71,9 @@ function graphOf(notes: Record<string, string>): GraphSnapshot {
     nodes.push(...g.nodes.map((n) => (n.id === id ? { ...n, type: BOARD_TYPE } : n)))
     links.push(...g.links)
   }
-  return buildGraphSnapshot(nodes, links)
+  // The tenant root holds the boards (docs/tenant-root.md).
+  const root = rootRows(Object.keys(notes))
+  return buildGraphSnapshot([...nodes, ...root.nodes], [...links, ...root.links])
 }
 
 const walk = (snapshot: GraphSnapshot, id: string) => {

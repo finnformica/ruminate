@@ -8,8 +8,10 @@ import {
   isLegacyBoard,
   isNoteType,
   noteDoc,
+  opensAsNote,
   parseProps,
   propsJson,
+  rootChildIds,
   type GraphSnapshot,
 } from "./graph"
 import type { Op } from "./ops"
@@ -48,7 +50,7 @@ export function notePropsOps(
   snapshot: GraphSnapshot,
 ): Op[] {
   const note = snapshot.nodes.get(noteId)
-  if (!note || !isNoteType(note.type)) return []
+  if (!note || !opensAsNote(snapshot, noteId)) return []
   const entries = notePropsEntries(note.props)
   for (const [key, value] of Object.entries(patch)) {
     if (value === null || value === undefined) delete entries[key]
@@ -95,7 +97,7 @@ const PREVIEW_WORDS = 8
  */
 export function noteFromNode(id: NoteId, snapshot: GraphSnapshot): Note | null {
   const note = snapshot.nodes.get(id)
-  if (!note || !isNoteType(note.type)) return null
+  if (!note || !opensAsNote(snapshot, id)) return null
   const doc = noteDoc(id, snapshot) as BlockDoc
   const blocks = blocksInOrder(doc)
   const props = notePropsEntries(note.props)
@@ -215,23 +217,34 @@ const sameRows = (a: object[], b: object[]) =>
  * notes whose reachable rows changed are re-derived; the rest keep their
  * `Note` object (so downstream memos and React keys stay stable). Notes that
  * disappear are evicted.
+ *
+ * The notes are the root's children (docs/tenant-root.md), whatever their
+ * type, in its order. `shared` adds the notes other people shared: a slice
+ * carries no root, so its notes are its nodes of a note kind.
  */
 export function createNotesBuilder() {
   const cache = new Map<NoteId, { rows: object[]; note: Note }>()
-  return function buildNotes(snapshot: GraphSnapshot): Map<NoteId, Note> {
+  return function buildNotes(
+    snapshot: GraphSnapshot,
+    shared: Iterable<string> = [],
+  ): Map<NoteId, Note> {
     const notes = new Map<NoteId, Note>()
-    for (const node of snapshot.nodes.values()) {
-      if (!isNoteType(node.type)) continue
-      const rows = noteFingerprint(node.id, snapshot)
-      const cached = cache.get(node.id)
+    const ids = [...rootChildIds(snapshot)]
+    for (const id of shared) {
+      if (isNoteType(snapshot.nodes.get(id)?.type ?? "")) ids.push(id)
+    }
+    for (const id of ids) {
+      if (notes.has(id)) continue
+      const rows = noteFingerprint(id, snapshot)
+      const cached = cache.get(id)
       if (cached && sameRows(cached.rows, rows)) {
-        notes.set(node.id, cached.note)
+        notes.set(id, cached.note)
         continue
       }
-      const note = noteFromNode(node.id, snapshot)
+      const note = noteFromNode(id, snapshot)
       if (!note) continue
-      cache.set(node.id, { rows, note })
-      notes.set(node.id, note)
+      cache.set(id, { rows, note })
+      notes.set(id, note)
     }
     for (const id of cache.keys()) if (!notes.has(id)) cache.delete(id)
     return notes

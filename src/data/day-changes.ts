@@ -2,7 +2,15 @@ import { parseISO } from "date-fns"
 import type { Block, BlockDoc } from "../blocks/types"
 import { isValidDateString, isValidWeekString, toDateStringUtc, toWeekString } from "../utils/date"
 import { projectRows, type LogState } from "./events"
-import { buildGraphSnapshot, isNoteType, noteDoc, type GraphSnapshot } from "./graph"
+import {
+  CORPUS_ROOT_ID,
+  buildGraphSnapshot,
+  isNoteType,
+  isRootHeld,
+  noteDoc,
+  parentIdsOf,
+  type GraphSnapshot,
+} from "./graph"
 import { assembleLogState, canonicalJson, foldKeys, type LoggedKeyEvent } from "./key-events"
 import { emittedNoteTitle } from "./note-identity"
 import { keyOf } from "../blocks/view"
@@ -333,27 +341,39 @@ function graphOf(state: LogState): GraphSnapshot {
 }
 
 /**
- * The notes a block is in: the block itself when it is a note, else every
- * note reached by walking up its parents — and, for a block nothing holds
- * (one in a note's Unassigned basket), the note it was written in.
+ * Is this block a note in the state a day folds to: a block the root holds
+ * (docs/tenant-root.md) — or, in a state from before migrations/0035, when
+ * the root held only the notes dragged into an order, a node of a note kind
+ * that nothing holds, the shape every note had then.
+ */
+function isNoteIn(graph: GraphSnapshot, id: string): boolean {
+  if (isRootHeld(graph, id)) return true
+  const node = graph.nodes.get(id)
+  return node !== undefined && isNoteType(node.type) && parentIdsOf(graph, id).length === 0
+}
+
+/**
+ * The notes a block is in: the block itself when it is a note, and every
+ * note reached by walking up its parents — a note can be a row in another
+ * note too (a promoted heading) — and, for a block nothing holds (one in a
+ * note's Unassigned basket), the note it was written in.
  */
 function notesHolding(graph: GraphSnapshot, blockId: string): string[] {
   const node = graph.nodes.get(blockId)
   if (!node) return []
-  if (isNoteType(node.type)) return [blockId]
   const notes = new Set<string>()
+  if (isNoteIn(graph, blockId)) notes.add(blockId)
   const seen = new Set<string>([blockId])
   const queue = [blockId]
   while (queue.length > 0) {
     const id = queue.shift() as string
     for (const link of graph.parentLinks.get(id) ?? []) {
       const parent = link.source_id
-      if (seen.has(parent)) continue
+      if (seen.has(parent) || parent === CORPUS_ROOT_ID) continue
       seen.add(parent)
-      const row = graph.nodes.get(parent)
-      if (!row) continue
-      if (isNoteType(row.type)) notes.add(parent)
-      else queue.push(parent)
+      if (!graph.nodes.has(parent)) continue
+      if (isNoteIn(graph, parent)) notes.add(parent)
+      queue.push(parent)
     }
   }
   if (notes.size === 0 && node.notes_id && graph.nodes.has(node.notes_id)) notes.add(node.notes_id)

@@ -12,7 +12,7 @@ import {
   type KeyEvent,
   type LoggedKeyEvent,
 } from "./key-events"
-import { buildGraphSnapshot, isNoteType, type GraphSnapshot } from "./graph"
+import { buildGraphSnapshot, rootChildIds, type GraphSnapshot } from "./graph"
 import { patchSnapshot } from "./graph-patch"
 import { decodeHlc, encodeHlc, receiveHlc, tickHlc, type Hlc } from "./hlc"
 import { applyOps, notesTouchedBy, type Op } from "./ops"
@@ -395,11 +395,10 @@ async function defaultOpenReplicaSync(store: ReplicaStoreAccess) {
   })
 }
 
-/** How many notes the graph holds (the diagnostics' note count). */
+/** How many notes the graph holds (the diagnostics' note count): the root's
+ * children (docs/tenant-root.md). */
 function noteCount(graph: GraphSnapshot): number {
-  let count = 0
-  for (const node of graph.nodes.values()) if (isNoteType(node.type)) count += 1
-  return count
+  return rootChildIds(graph).length
 }
 
 /** Start the database runtime. Idempotent per activation. */

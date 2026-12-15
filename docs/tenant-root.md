@@ -1,6 +1,6 @@
 # The tenant root: a note is a position
 
-Status: **step 1 of 3, 2026-12-13.** Finn asked for the notion of a note as
+Status: **step 2 of 3, 2026-12-15** (step 1 on 2026-12-13). Finn asked for the notion of a note as
 a special block type to go. A note is a **position**: a block is top level
 when the tenant root holds it with a `child` link. This document is the
 model, the root id rule, what step 1 ships, what steps 2 and 3 will do, and
@@ -75,7 +75,7 @@ all the same, and the lists fell back to the type for the rest
 (`rootChildIds`). Step 1 keeps the id and the type and gives the root its
 full meaning: it holds every note.
 
-## 3. Step 1: the root holds every note (this PR)
+## 3. Step 1: the root holds every note
 
 Nothing reads the root as the truth yet. Every list, search, the calendar,
 the MCP server and sharing still read the type. What changes:
@@ -161,6 +161,11 @@ is no longer that note's to take. `deleteNoteOps` leaves notes alone.
 
 ## 4. Step 2: the read side
 
+Shipped 2026-12-15, with migration 0036. A note is a root child: the
+lists, the first screen, search, the calendar, the MCP server, token
+scopes and the share dialog read the root, and `isRootHeld`
+(`src/data/graph.ts`) is the one question. What it took:
+
 - `rootChildIds` is the root's live children, with no fallback to the type.
   `noteIds`, `notesAtom`, `sortedNotesAtom`, `reservedNoteIds`, the first
   screen (`readFirstScreenRows`), the MCP server's list of notes and the
@@ -177,6 +182,30 @@ is no longer that note's to take. `deleteNoteOps` leaves notes alone.
   Migration 0036 runs the backfill of 3.1 again first.
 - `deleteNoteOps` becomes the delete of a root child: the block, every block
   only it reaches, and nothing by `notes_id`.
+
+Where the code made step 2 differ from the plan:
+
+- **Shared notes keep the type.** A shared slice carries no root, so the
+  reader's notes map adds the nodes of a note kind in its slices
+  (`createNotesBuilder`). `opensAsNote` opens a node as a page when the root
+  holds it or its type is a note kind, so a shared note and a note held as a
+  row in another note open as before. Step 3 removes the type half.
+- **`reservedNoteIds`** holds only the root's children of a note kind. A
+  promoted heading is a block as well, and is a row in its old note under
+  its own id: reserving it would make `docToParts` re-mint that row.
+- **The calendar** reads a note as a root child, or, in a state from
+  before 0035, a node of a note kind that nothing holds. Before 0035 the
+  root held only dragged notes, so the root alone would empty every day
+  before 2026-12-15.
+- **An edit in an up-pivot view** no longer unlinks a note from the root.
+  The walk never shows the root upstream, and the diff took its absence for
+  a removal (`partsToOps`).
+- **A demoted note keeps its type**, so it still draws as a note row where
+  another block holds it, and opens as a page. Held by nothing, it is in
+  the root's basket. Step 3 makes it a plain row.
+- **Migration 0036 must not run again later.** After step 2, a demoted
+  `note` is a live note-typed block the root does not hold; the backfill
+  would promote it again. The ledger runs 0036 once.
 
 ## 5. Step 3: one kind of block
 
@@ -201,7 +230,7 @@ is no longer that note's to take. `deleteNoteOps` leaves notes alone.
 | 3   | The type Promote writes in step 1.                             | `note`, only when the type is not a note kind. Temporary: step 2 stops it.                                                                            |
 | 4   | The type Demote writes in step 1.                              | `text`, only on a `note`. The block's old type is not remembered: a remembered type is a special case for a transition.                               |
 | 5   | A demoted note that nothing else holds.                        | It lands in the root's Unassigned basket (3.4), not deleted and not invisible.                                                                        |
-| 6   | Demote on a board or a tracker in step 1.                      | Not offered: without the root on the read side it changes nothing. Step 2 offers it on every top-level row.                                           |
+| 6   | Demote on a board or a tracker in step 1.                      | Not offered: without the root on the read side it changes nothing. Step 2 offers it on every top-level row (done).                                    |
 | 7   | Notes the MCP server makes between step 1 and step 2.          | Step 2's migration runs the backfill again; the Worker's row door writes the root link from then on.                                                  |
 | 8   | A note held by a block and by the root.                        | Both links stay. The block is in two places, as any multi-parent block is. The notes page lists it once.                                              |
 | 9   | The order the migration gives the notes the root did not hold. | Title order, after the held ones: the order the notes page shows today, so the page does not change on the day.                                       |

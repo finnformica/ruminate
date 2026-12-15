@@ -71,7 +71,9 @@ function testNoteFilter(filter: Filter, note: Note) {
       })
       break
     case "type":
-      value = filter.values.includes(note.type)
+      // `note` is every note — every block the root holds, a board and a
+      // tracker too (docs/tenant-root.md); `board` and `tracker` are kinds.
+      value = filter.values.some((type) => type === "note" || type === note.type)
       break
     case "in":
       // The scope qualifier at note granularity: the note itself, by id or

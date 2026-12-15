@@ -14,6 +14,8 @@ import type { NoteStore } from "./note-store"
 import { deleteBlockOps, deleteNoteOps, docToOps, type Op } from "./ops"
 import { createNodeSqlDriver } from "./sql-node-test-driver"
 import { openSqlNoteStore } from "./sql-note-store"
+import { promoteOps } from "./tenant-root"
+import { CORPUS_ROOT_ID } from "./graph"
 import { applyOpsToStore, keyed, testEventContext } from "./store-test-support"
 
 /** What step v18 takes away, put back as v17 left them — `nodes`, `link`,
@@ -72,6 +74,14 @@ async function seed(
   props: BlockProps | null = null,
 ) {
   return applyOpsToStore(store, docToOps(id, { ...parse(markdown), props }, await store.getGraph()))
+}
+
+/** The tenant root's link to a note (docs/tenant-root.md): what makes it a
+ * note `deleteNoteOps` deletes. Rows of their own, kept out of `seed` so the
+ * row counts here stay the note's. */
+async function holdByRoot(store: NoteStore, id: string) {
+  const graph = await store.getGraph()
+  return applyOpsToStore(store, promoteOps(graph, id))
 }
 
 /** Ops as the runtime would hand them over. */
@@ -220,6 +230,7 @@ describe("openSqlNoteStore", () => {
   it("tombstones a note's rows on delete and reports the diff", async () => {
     const { store } = await makeStoreWithDriver()
     await seed(store, "a", "# A note\n  id:: blk_aaaaaaaaaa\n")
+    await holdByRoot(store, "a")
     const events = await applyOps(store, deleteNoteOps("a", await store.getGraph()))
 
     const deletes = events.filter((event) => event.entity === "block")
@@ -229,14 +240,17 @@ describe("openSqlNoteStore", () => {
     // stamped at T".
     expect(new Set(deletes.map((event) => event.at)).size).toBe(1)
     const { nodes, links } = await store.getAllRows()
-    expect(new Set(nodes.map((node) => node.deleted_at))).toEqual(new Set([deletes[0].at]))
+    // Every row but the root's, which holds the notes and stays.
+    const retired = nodes.filter((node) => node.id !== CORPUS_ROOT_ID)
+    expect(new Set(retired.map((node) => node.deleted_at))).toEqual(new Set([deletes[0].at]))
     expect(await noteOf(store, "a")).toBeNull()
-    expect((await store.getGraph()).nodes.size).toBe(0)
-    // The rows — and the link that positions the block under the note — are
-    // still there, which is what makes a restore possible at all.
-    expect(nodes).toHaveLength(2)
-    expect(links).toHaveLength(1)
-    expect(links[0].deleted_at).toBeUndefined()
+    expect([...(await store.getGraph()).nodes.keys()]).toEqual([CORPUS_ROOT_ID])
+    // The rows — and the links that position the block under the note and
+    // the note under the root — are still there, which is what makes a
+    // restore possible at all.
+    expect(retired).toHaveLength(2)
+    expect(links).toHaveLength(2)
+    expect(links.every((link) => link.deleted_at === undefined)).toBe(true)
   })
 
   it("retitling a note rewrites exactly one row — the note's", async () => {
@@ -838,10 +852,12 @@ describe("soft deletes", () => {
   it("stamps every row one delete retires with ONE timestamp", async () => {
     const { store } = await makeStoreWithDriver()
     await seed(store, "a", OUTLINE)
+    await holdByRoot(store, "a")
     await applyOps(store, deleteNoteOps("a", await store.getGraph()))
 
     const { nodes, links } = await store.getAllRows()
-    expect(nodes.length + links.length).toBe(5) // note + 2 blocks + 2 retained links
+    // The root and its link to the note, then note + 2 blocks + 2 retained links.
+    expect(nodes.length + links.length).toBe(7)
     const tombstones = [...nodes, ...links]
       .map((row) => row.deleted_at)
       .filter((value) => value !== undefined)

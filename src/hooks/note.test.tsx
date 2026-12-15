@@ -5,6 +5,7 @@ import type { ReactNode } from "react"
 import { describe, expect, it, vi } from "vitest"
 import { parse } from "../blocks/parse"
 import { serialize } from "../blocks/serialize"
+import { rootRows } from "../data/root-test-support"
 import { buildGraphSnapshot, docToGraph, noteDoc } from "../data/graph"
 import { notePropsEntries } from "../data/note-meta"
 import {
@@ -39,7 +40,12 @@ async function signedOutStore(notes: Record<string, Note>) {
     nodes.push(...g.nodes)
     links.push(...g.links)
   }
-  store.set(sampleGraphAtom, buildGraphSnapshot(nodes, links))
+  // The tenant root holds the notes (docs/tenant-root.md).
+  const root = rootRows(Object.keys(notes))
+  store.set(
+    sampleGraphAtom,
+    buildGraphSnapshot([...nodes, ...root.nodes], [...links, ...root.links]),
+  )
   const wrapper = ({ children }: { children: ReactNode }) => (
     <Provider store={store}>{children}</Provider>
   )

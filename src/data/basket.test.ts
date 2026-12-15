@@ -6,6 +6,7 @@ import { serialize } from "../blocks/serialize"
 import { buildGraphSnapshot, noteDoc, type GraphSnapshot } from "./graph"
 import { basketDoc, basketRootIds, basketToOps, unassignedIds } from "./basket"
 import { applyOps, deleteBlockOps, docToOps } from "./ops"
+import { withRootLinks } from "./tenant-root"
 
 const NOW = 1000
 
@@ -14,7 +15,13 @@ const NOW = 1000
 function graphOf(notes: Record<string, string>): GraphSnapshot {
   let snapshot = buildGraphSnapshot([], [])
   for (const [id, markdown] of Object.entries(notes)) {
-    snapshot = applyOps(snapshot, docToOps(id, parse(markdown), snapshot), NOW)
+    // Through the write seam's root links (`withRootLinks`): a note is a
+    // block the tenant root holds (docs/tenant-root.md).
+    snapshot = applyOps(
+      snapshot,
+      withRootLinks(snapshot, docToOps(id, parse(markdown), snapshot)),
+      NOW,
+    )
   }
   return snapshot
 }

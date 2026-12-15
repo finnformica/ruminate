@@ -3,14 +3,19 @@ import { emptyBlock, indentBlock, insertAfter, removeBlock, updateText } from ".
 import { parse } from "../blocks/parse"
 import { serialize } from "../blocks/serialize"
 import type { BlockDoc } from "../blocks/types"
+import type { LinkRow, NodeRow } from "../../worker/handlers/replica-payload"
 import {
   BOARD_TYPE,
+  CHILD_KIND,
+  CORPUS_ROOT_ID,
+  ROOT_TYPE,
   blockView,
   buildGraphSnapshot,
   docToGraph,
   noteDoc,
   noteView,
   parentIdsOf,
+  sortKeyBetween,
   type GraphSnapshot,
 } from "./graph"
 import {
@@ -28,14 +33,26 @@ import { unassignedIds } from "./basket"
 
 const NOW = 1000
 
-/** A graph holding these notes, from canonical markdown. */
+/** A graph holding these notes, from canonical markdown, each a block the
+ * tenant root holds (docs/tenant-root.md), in the order given. */
 function graphOf(notes: Record<string, string>): GraphSnapshot {
-  const nodes = []
-  const links = []
+  const nodes: NodeRow[] = [
+    { id: CORPUS_ROOT_ID, type: ROOT_TYPE, text: "", props: null, updated_at: 1 },
+  ]
+  const links: LinkRow[] = []
+  let key: string | null = null
   for (const [id, markdown] of Object.entries(notes)) {
     const g = docToGraph(id, serialize(parse(markdown)), 1)
     nodes.push(...g.nodes)
     links.push(...g.links)
+    key = sortKeyBetween(key, null)
+    links.push({
+      source_id: CORPUS_ROOT_ID,
+      destination_id: id,
+      kind: CHILD_KIND,
+      sort_key: key,
+      updated_at: 1,
+    })
   }
   return buildGraphSnapshot(nodes, links)
 }
@@ -836,7 +853,7 @@ describe("deleteSubtreeOps", () => {
 })
 
 describe("deleteNoteOps", () => {
-  it("deletes the note, its exclusive content and its basket; a shared block survives", () => {
+  it("deletes the note and its exclusive content; a shared block and the basket survive", () => {
     const snapshot0 = graphOf({
       a: "- mine\n  id:: blk_mine000000\n  - deep\n    id:: blk_deep000000\n- shared\n  id:: blk_shared0000\n",
       b: "- b\n  id:: blk_b000000000\n",
@@ -860,9 +877,41 @@ describe("deleteNoteOps", () => {
     const ids = deleteNoteOps("a", snapshot)
       .map((op) => (op as { id: string }).id)
       .sort()
-    expect(ids).toEqual(["a", "blk_deep000000", "blk_mine000000", "blk_stray00000"])
+    // Nothing by `notes_id` (docs/tenant-root.md): `stray` stays, in the
+    // root's Unassigned basket.
+    expect(ids).toEqual(["a", "blk_deep000000", "blk_mine000000"])
     const next = applyOps(snapshot, deleteNoteOps("a", snapshot), NOW)
     expect(next.nodes.has("blk_shared0000")).toBe(true)
+    expect(next.nodes.has("blk_stray00000")).toBe(true)
     expect(walk(next, "b")).toContain("- shared")
+  })
+
+  it("deletes a root child of any type: the block and what only it reaches", () => {
+    // A heading promoted to a note: still a row in a, and held by the root.
+    // Its sub-block `shared` is held by b too.
+    const snapshot0 = graphOf({
+      a: "- before\n  id:: blk_before0000\n# Customers\n  id:: blk_folder0000\n  - acme\n    id:: blk_acme000000\n    - call\n      id:: blk_call000000\n  - shared\n    id:: blk_shared0000\n",
+      b: "- b\n  id:: blk_b000000000\n",
+    })
+    const snapshot = applyOps(
+      snapshot0,
+      [
+        { op: "link", source: CORPUS_ROOT_ID, destination: "blk_folder0000", sortKey: "b0" },
+        { op: "link", source: "b", destination: "blk_shared0000", sortKey: "a1" },
+      ],
+      NOW,
+    )
+    expect(snapshot.nodes.get("blk_folder0000")?.type).toBe("h1")
+    const ops = deleteNoteOps("blk_folder0000", snapshot)
+    expect(ops.map((op) => (op as { id: string }).id).sort()).toEqual([
+      "blk_acme000000",
+      "blk_call000000",
+      "blk_folder0000",
+    ])
+    const next = applyOps(snapshot, ops, NOW + 1)
+    expect(walk(next, "b")).toContain("- shared")
+    expect(walk(next, "a")).toBe("- before\n  id:: blk_before0000\n")
+    // A block the root does not hold is not a note to delete.
+    expect(deleteNoteOps("blk_acme000000", snapshot)).toEqual([])
   })
 })

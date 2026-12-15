@@ -7,6 +7,9 @@ import { serialize } from "./blocks/serialize"
 import { applyOps } from "./data/ops"
 import { receivedSharesAtom, sharedGraphAtom, sharedOriginAtom } from "./data/shared-mode"
 import { pinOps } from "./data/pins"
+import { rootRows } from "./data/root-test-support"
+import { parseQuery } from "./utils/search"
+import { filterNotes } from "./utils/search-notes"
 import {
   blockIndexAtom,
   githubUserAtom,
@@ -45,7 +48,14 @@ function graphOf(files: Record<string, string>) {
     nodes.push(...g.nodes)
     links.push(...g.links)
   }
-  return buildGraphSnapshot(nodes, links)
+  // The tenant root holds the notes (docs/tenant-root.md), by name, as
+  // migration 0035 placed the notes no drag had.
+  const root = rootRows(
+    Object.keys(files)
+      .map((path) => path.replace(/\.md$/, ""))
+      .sort(),
+  )
+  return buildGraphSnapshot([...nodes, ...root.nodes], [...links, ...root.links])
 }
 
 /** Markdown from lines, with a trailing newline (the canonical file shape). */
@@ -223,15 +233,12 @@ describe("rootNotesAtom", () => {
     // of 2026-10-29, "the sidebar with the notes doesn't load").
     expect(store.get(pinnedEntriesAtom)).toEqual([])
     expect(store.get(rootNotesAtom).map((note) => note.id)).toEqual(["misc", "tasks"])
-    // The root's own order leads, as on the notes page (`rootChildIds`).
+    // The root's own order, as on the notes page (`rootChildIds`).
     store.set(
       databaseGraphAtom,
       applyOps(
         store.get(databaseGraphAtom),
-        [
-          { op: "create", id: "corpus_root", type: "corpus_root", text: "", props: null },
-          { op: "link", source: "corpus_root", destination: "tasks", sortKey: "a0" },
-        ],
+        [{ op: "link", source: "corpus_root", destination: "tasks", sortKey: "Zz" }],
         2,
       ),
     )
@@ -244,21 +251,29 @@ describe("rootNotesAtom", () => {
 })
 
 describe("sortedNotesAtom order", () => {
-  it("is the notes page's order: the root's notes in its order, then the rest by name", async () => {
+  it("is the notes page's order: the root's notes in its order, and nothing else", async () => {
     const { store, unsubscribe } = await signedInStore(FILES)
     expect(store.get(ownSortedNotesAtom).map((note) => note.id)).toEqual(["misc", "tasks"])
+    // A drag puts tasks first: one key on its root link.
     store.set(
       databaseGraphAtom,
       applyOps(
         store.get(databaseGraphAtom),
-        [
-          { op: "create", id: "corpus_root", type: "corpus_root", text: "", props: null },
-          { op: "link", source: "corpus_root", destination: "tasks", sortKey: "a0" },
-        ],
+        [{ op: "link", source: "corpus_root", destination: "tasks", sortKey: "Zz" }],
         2,
       ),
     )
     expect(store.get(ownSortedNotesAtom).map((note) => note.id)).toEqual(["tasks", "misc"])
+    // Demoted, misc is not a note: the root, not its type, says so.
+    store.set(
+      databaseGraphAtom,
+      applyOps(
+        store.get(databaseGraphAtom),
+        [{ op: "unlink", source: "corpus_root", destination: "misc" }],
+        3,
+      ),
+    )
+    expect(store.get(ownSortedNotesAtom).map((note) => note.id)).toEqual(["tasks"])
     unsubscribe()
   })
 })
@@ -278,6 +293,37 @@ describe("sharedNotesAtom", () => {
     store.set(sharedOriginAtom, new Map([["misc", "share-1"]]))
     expect(store.get(sharedNotesAtom)).toMatchObject([{ note: { id: "misc" }, share }])
     expect(store.get(ownSortedNotesAtom).map((note) => note.id)).toEqual(["tasks"])
+    unsubscribe()
+  })
+})
+
+describe("search and the tenant root (docs/tenant-root.md)", () => {
+  it("finds a promoted to-do by type:todo, and type:note is every block the root holds", async () => {
+    const { store, unsubscribe } = await signedInStore(FILES)
+    // Promote `water plants` and take it out of misc: a to-do the root holds.
+    store.set(
+      databaseGraphAtom,
+      applyOps(
+        store.get(databaseGraphAtom),
+        [
+          { op: "link", source: "corpus_root", destination: "blk_plants", sortKey: "b0" },
+          { op: "unlink", source: "misc", destination: "blk_plants" },
+        ],
+        2,
+      ),
+    )
+    // Its stored type is still `todo`: the block search finds it, as a note.
+    const todos = store.get(searchBlocksAtom)("type:todo")
+    expect(todos.map((hit) => [hit.blockId, hit.noteId])).toEqual([
+      ["blk_milk", "tasks"],
+      ["blk_plants", "blk_plants"],
+    ])
+    // `type:note` reads the root: every note, the promoted to-do too.
+    const notes = [...store.get(notesAtom).values()]
+    expect(filterNotes(notes, parseQuery("type:note").filters).map((note) => note.id)).toEqual(
+      expect.arrayContaining(["misc", "tasks", "blk_plants"]),
+    )
+    expect(filterNotes(notes, parseQuery("type:board").filters)).toEqual([])
     unsubscribe()
   })
 })

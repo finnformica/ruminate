@@ -6,7 +6,8 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { parse } from "../../blocks/parse"
 import { serialize } from "../../blocks/serialize"
 import type { BlockDoc } from "../../blocks/types"
-import { buildGraphSnapshot, docToGraph } from "../../data/graph"
+import { CORPUS_ROOT_ID, buildGraphSnapshot, docToGraph } from "../../data/graph"
+import { rootRows } from "../../data/root-test-support"
 import {
   githubUserAtom,
   graphSnapshotAtom,
@@ -38,7 +39,12 @@ async function signedOutStore(markdown: string) {
     expect(store.get(isSignedOutAtom)).toBe(true)
   })
   const { nodes, links } = docToGraph(NOTE_ID, serialize(parse(markdown)), 1, { title: "Note" })
-  store.set(sampleGraphAtom, buildGraphSnapshot(nodes, links))
+  // The tenant root holds the note (docs/tenant-root.md).
+  const root = rootRows([NOTE_ID])
+  store.set(
+    sampleGraphAtom,
+    buildGraphSnapshot([...nodes, ...root.nodes], [...links, ...root.links]),
+  )
   return { store, unsubscribe }
 }
 
@@ -71,7 +77,7 @@ const bodies = (container: HTMLElement) =>
 const noteLines = (store: ReturnType<typeof createStore>) => {
   const graph = store.get(graphSnapshotAtom)
   return Array.from(graph.nodes.values())
-    .filter((node) => node.id !== NOTE_ID)
+    .filter((node) => node.id !== NOTE_ID && node.id !== CORPUS_ROOT_ID)
     .map((node) => `${node.type}:${node.text}`)
     .sort()
 }

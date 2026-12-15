@@ -45,6 +45,7 @@ import { createNodeSqlDriver } from "./sql-node-test-driver"
 import type { NoteStore } from "./note-store"
 import { openSqlNoteStore } from "./sql-note-store"
 import { applyOpsToStore } from "./store-test-support"
+import { rootRows } from "./root-test-support"
 import { linkEntityId, rowsToEvents, type LoggedEvent } from "./events"
 import type { KeyEvent, LoggedKeyEvent } from "./key-events"
 import { keyed } from "./store-test-support"
@@ -574,7 +575,12 @@ describe("database mode saves", () => {
   })
 
   it("a delete tombstones the note's rows and pushes the tombstones", async () => {
-    const { source } = stubSource({ rows: remoteCorpus({ "note-a": NOTE_A }) })
+    // A note is a block the tenant root holds (docs/tenant-root.md).
+    const corpus = remoteCorpus({ "note-a": NOTE_A })
+    const root = rootRows(["note-a"])
+    corpus.nodes.push(...root.nodes)
+    corpus.links.push(...root.links)
+    const { source } = stubSource({ rows: corpus })
     const { handle, calls } = stubReplica()
     const store = await boot({ source, replica: handle })
 
@@ -591,7 +597,7 @@ describe("database mode saves", () => {
     )
     expect(deletes.map((event) => event.entity_id).sort()).toEqual(["blk_a000000000", "note-a"])
     expect(new Set(deletes.map((event) => event.at)).size).toBe(1)
-    const rows = (await store.getAllRows()).nodes
+    const rows = (await store.getAllRows()).nodes.filter((node) => node.id !== CORPUS_ROOT_ID)
     expect(new Set(rows.map((node) => node.deleted_at)).size).toBe(1)
   })
 

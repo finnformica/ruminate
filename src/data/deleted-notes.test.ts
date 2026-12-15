@@ -9,14 +9,17 @@ import { deleteBlockOps, deleteNoteOps, docToOps, type Op } from "./ops"
 import { createNodeSqlDriver } from "./sql-node-test-driver"
 import { openSqlNoteStore } from "./sql-note-store"
 import { applyOpsToStore } from "./store-test-support"
+import { withRootLinks } from "./tenant-root"
 
 async function makeStore() {
   return openSqlNoteStore(createNodeSqlDriver())
 }
 
-/** Save a note as the app does: diff the doc against the live graph into ops. */
+/** Save a note as the app does: diff the doc against the live graph into
+ * ops, with the root link the write seam adds (`withRootLinks`). */
 async function seed(store: NoteStore, id: string, markdown: string) {
-  return applyOpsToStore(store, docToOps(id, parse(markdown), await store.getGraph()))
+  const graph = await store.getGraph()
+  return applyOpsToStore(store, withRootLinks(graph, docToOps(id, parse(markdown), graph)))
 }
 
 const noteOf = async (store: NoteStore, id: string) => rollup(id, await store.getGraph())
@@ -56,10 +59,13 @@ describe("deletedNotesOf", () => {
 
   it("names a note by its title, or by its id when it has none", async () => {
     const store = await makeStore()
-    await applyOpsToStore(store, [
-      { op: "create", id: "titled", type: "note", text: "A title", props: null },
-      { op: "create", id: "untitled", type: "note", text: "untitled", props: null },
-    ])
+    await applyOpsToStore(
+      store,
+      withRootLinks(await store.getGraph(), [
+        { op: "create", id: "titled", type: "note", text: "A title", props: null },
+        { op: "create", id: "untitled", type: "note", text: "untitled", props: null },
+      ]),
+    )
     await deleteNote(store, "titled")
     await deleteNote(store, "untitled")
     const titles = deletedNotesOf(await store.getAllRows()).map((note) => note.title)
@@ -113,7 +119,7 @@ describe("restoreNoteOps", () => {
     expect(await noteOf(store, "b")).toBe(before)
   })
 
-  it("brings the basket back, and not a block deleted on its own earlier", async () => {
+  it("leaves the basket where it is, and does not bring back a block deleted on its own earlier", async () => {
     const store = await makeStore()
     await seed(store, "a", A)
     // `stray` was written in a but nothing reaches it: the Unassigned basket.
@@ -132,8 +138,11 @@ describe("restoreNoteOps", () => {
     await new Promise((resolve) => setTimeout(resolve, 2))
     await deleteNote(store, "a")
 
+    // The delete takes nothing by `notes_id` (docs/tenant-root.md): `stray`
+    // stays live, in the root's basket, and comes back with nothing.
+    expect((await store.getGraph()).nodes.has("blk_stray00000")).toBe(true)
     const listed = deletedNotesOf(await store.getAllRows())
-    expect(listed.map((note) => [note.id, note.blocks])).toEqual([["a", 3]])
+    expect(listed.map((note) => [note.id, note.blocks])).toEqual([["a", 2]])
 
     await restore(store, "a")
     expect(await noteOf(store, "a")).toBe(
@@ -167,7 +176,9 @@ describe("restoreNoteOps", () => {
     // One flush lands both deletes: one writer, one `deleted_at`.
     await applyOpsToStore(store, [...deleteNoteOps("a", graph), ...deleteNoteOps("b", graph)])
     const rows = await store.getAllRows()
-    const stamps = new Set(rows.nodes.map((node) => node.deleted_at))
+    const stamps = new Set(
+      rows.nodes.filter((node) => node.id !== CORPUS_ROOT_ID).map((node) => node.deleted_at),
+    )
     expect(stamps.size).toBe(1)
 
     await restore(store, "a")

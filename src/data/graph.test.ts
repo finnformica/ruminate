@@ -15,11 +15,13 @@ import {
   docToGraph,
   docToParts,
   isLegacyBoard,
+  isRootHeld,
   isNoteType,
   NOTE_TYPE,
   NOTE_TYPES,
   noteDoc,
   noteView,
+  opensAsNote,
   parentIdsOf,
   pathToBlock,
   reconcileSortKeys,
@@ -1606,7 +1608,9 @@ describe("the Root frame's walk (docs/graph-walk.md, decision 5)", () => {
     sort_key: sortKey,
     updated_at: 0,
   })
-  // The root links Cherry; Apple and a board, Banana, are not placed.
+  // The root holds Cherry, Apple, a board (Banana) and a heading promoted
+  // to a note (Customers), in that order. Loose is a note-typed block the
+  // root does not hold: a demoted note (docs/tenant-root.md).
   const graph = buildGraphSnapshot(
     [
       node(CORPUS_ROOT_ID, "", "corpus_root"),
@@ -1614,32 +1618,63 @@ describe("the Root frame's walk (docs/graph-walk.md, decision 5)", () => {
       node("a", "Apple", NOTE_TYPE),
       node("b", "Banana", BOARD_TYPE),
       node("blk_seed", "Seed"),
+      node("blk_folder", "Customers", "h1"),
+      node("loose", "Loose", NOTE_TYPE),
     ],
-    [link(CORPUS_ROOT_ID, "c"), link("a", "blk_seed")],
+    [
+      link(CORPUS_ROOT_ID, "c", "a0"),
+      link(CORPUS_ROOT_ID, "a", "a1"),
+      link(CORPUS_ROOT_ID, "b", "a2"),
+      link(CORPUS_ROOT_ID, "blk_folder", "a3"),
+      link("a", "blk_seed"),
+      link("a", "blk_folder", "a1"),
+    ],
   )
 
-  it("lists the notes the root links first, then every other note by title", () => {
-    expect(rootChildIds(graph)).toEqual(["c", "a", "b"])
-    // A block is never a row of Root.
+  it("lists the root's live children in its order, whatever their type", () => {
+    expect(rootChildIds(graph)).toEqual(["c", "a", "b", "blk_folder"])
+    // A block the root does not hold is never a row of Root, of a note type
+    // or not: there is no fallback to the type.
     expect(rootChildIds(graph)).not.toContain("blk_seed")
+    expect(rootChildIds(graph)).not.toContain("loose")
   })
 
   it("leaves out the notes it is told to (the shared ones)", () => {
-    expect(rootChildIds(graph, new Set(["a"]))).toEqual(["c", "b"])
+    expect(rootChildIds(graph, new Set(["a"]))).toEqual(["c", "b", "blk_folder"])
   })
 
-  it("needs no root node: a corpus nobody has reordered still has its rows", () => {
+  it("has no rows without the root's links, whatever the types say", () => {
     const bare = buildGraphSnapshot([node("a", "Apple", NOTE_TYPE)], [])
-    expect(rootChildIds(bare)).toEqual(["a"])
+    expect(rootChildIds(bare)).toEqual([])
+  })
+
+  it("drops a root child that is deleted", () => {
+    const gone = buildGraphSnapshot(
+      [node("c", "Cherry", NOTE_TYPE), { ...node("a", "Apple", NOTE_TYPE), deleted_at: 1 }],
+      [link(CORPUS_ROOT_ID, "c", "a0"), link(CORPUS_ROOT_ID, "a", "a1")],
+    )
+    expect(rootChildIds(gone)).toEqual(["c"])
+  })
+
+  it("opens a promoted heading as a page, and keeps it a heading in its note", () => {
+    expect(isRootHeld(graph, "blk_folder")).toBe(true)
+    expect(opensAsNote(graph, "blk_folder")).toBe(true)
+    const view = noteView("blk_folder", graph)
+    expect(view?.doc.props?.title).toBe("Customers")
+    expect(graph.nodes.get("blk_folder")?.type).toBe("h1")
+    expect(noteView("a", graph)?.doc.blocks.blk_folder?.type).toBe("h1")
+    // A block the root does not hold opens as a page only by a note type.
+    expect(opensAsNote(graph, "blk_seed")).toBe(false)
+    expect(noteView("blk_seed", graph)).toBeNull()
   })
 
   it("walks the corpus root as a note: its rows are the notes, as their own types", () => {
     const { doc, collapsed } = rootView(graph, () => false)
-    expect(doc.rootBlockIds).toEqual(["c", "a", "b"])
+    expect(doc.rootBlockIds).toEqual(["c", "a", "b", "blk_folder"])
     expect(doc.blocks.a.type).toBe(NOTE_TYPE)
     expect(doc.blocks.b.type).toBe(BOARD_TYPE)
     // Closed by the rule, a note row is a row with its blocks folded away.
-    expect(doc.blocks.a.children).toEqual(["blk_seed"])
+    expect(doc.blocks.a.children).toEqual(["blk_seed", "blk_folder"])
     expect(doc.blocks.blk_seed).toBeUndefined()
     expect(collapsed).toEqual(new Set(["a"]))
   })

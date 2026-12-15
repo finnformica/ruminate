@@ -1,6 +1,6 @@
 import { isTombstoned, type LinkRow, type NodeRow } from "../../worker/handlers/replica-payload"
 import type { NoteId } from "../schema"
-import { CHILD_KIND, isNoteType } from "./graph"
+import { CHILD_KIND, CORPUS_ROOT_ID, isNoteType } from "./graph"
 import { emittedNoteTitle } from "./note-identity"
 import type { Op } from "./ops"
 
@@ -41,11 +41,28 @@ export interface DeletedNote {
   blocks: number
 }
 
+/** The ids the corpus root holds with a live link. A delete keeps its
+ * links, so a deleted note keeps its root link (docs/tenant-root.md). */
+function rootHeldIn(rows: CorpusRows): Set<string> {
+  const held = new Set<string>()
+  for (const link of rows.links) {
+    if (link.source_id !== CORPUS_ROOT_ID || link.kind !== CHILD_KIND) continue
+    if (!isTombstoned(link)) held.add(link.destination_id)
+  }
+  return held
+}
+
+/** Was this node a note: of a note kind, or held by the root (a promoted
+ * block)? */
+const wasNote = (node: NodeRow, held: ReadonlySet<string>) =>
+  isNoteType(node.type) || held.has(node.id)
+
 /** The deleted notes the rows hold, newest deletion first. */
 export function deletedNotesOf(rows: CorpusRows): DeletedNote[] {
   const notes: DeletedNote[] = []
+  const held = rootHeldIn(rows)
   for (const node of rows.nodes) {
-    if (!isNoteType(node.type) || !isTombstoned(node)) continue
+    if (!wasNote(node, held) || !isTombstoned(node)) continue
     notes.push({
       id: node.id,
       title: emittedNoteTitle(node.id, node.text) ?? node.id,
@@ -68,7 +85,7 @@ export function deletedNotesOf(rows: CorpusRows): DeletedNote[] {
  */
 export function restoreNoteOps(noteId: NoteId, rows: CorpusRows): Op[] {
   const note = rows.nodes.find((node) => node.id === noteId)
-  if (!note || !isNoteType(note.type) || !isTombstoned(note)) return []
+  if (!note || !wasNote(note, rootHeldIn(rows)) || !isTombstoned(note)) return []
   const nodes = new Map(rows.nodes.map((node) => [node.id, node]))
   const revived = revivedIdsOf(note, rows)
   const alive = (id: string) => {
