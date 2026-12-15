@@ -1,5 +1,5 @@
 import type { BlockDoc } from "./types"
-import { keyOf, type ExpandedRule } from "./view"
+import { idOfKey, keyOf, type ExpandedRule } from "./view"
 
 /**
  * The depth rule (docs/graph-schema-v2.md, "Default expansion"): an
@@ -58,4 +58,27 @@ export function collapsedKeysOf(doc: BlockDoc, expanded: ExpandedRule, startLeve
   }
   walk(doc.rootBlockIds, null, startLevel)
   return collapsed
+}
+
+/**
+ * Every occurrence key in `key`'s own subtree whose block has children —
+ * `key` itself included, when it does — whatever is folded now or would be
+ * by default: what "Expand all" (the block menu) must force open so the
+ * whole subtree ends up visible, down through folds nested inside other
+ * folds. Children only; a key's upstream parents (a link pivot) are not
+ * part of its subtree. Pure; O(rows beneath `key`).
+ */
+export function subtreeKeysWithChildren(doc: BlockDoc, key: string): string[] {
+  const keys: string[] = []
+  const path = new Set<string>()
+  const walk = (id: string, atKey: string) => {
+    const block = doc.blocks[id]
+    if (!block || path.has(id) || block.children.length === 0) return
+    keys.push(atKey)
+    path.add(id)
+    for (const child of block.children) walk(child, keyOf(atKey, child))
+    path.delete(id)
+  }
+  walk(idOfKey(key), key)
+  return keys
 }

@@ -26,6 +26,10 @@ export interface BlockActions {
   outdent: (keys: string[]) => void
   moveUp: (keys: string[]) => void
   moveDown: (keys: string[]) => void
+  /** Open the rows' blocks and every folded block beneath them, however
+   * deep: "Expand all" (`block-context-menu.tsx`), shown only where the
+   * subtree holds a fold. */
+  expandAll: (keys: string[]) => void
   /** Copies below the rows; the copies are the selection then. */
   duplicate: (keys: string[]) => void
   /** Every row's block becomes `type` outright (a menu's pick, not a

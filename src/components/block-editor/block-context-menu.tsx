@@ -63,6 +63,9 @@ export interface BlockMenuTarget {
   /** The rows the block actions act on: the selected range's roots when
    * the row is one of them, else the row alone — a list of one. */
   keys: string[]
+  /** Whether any of `keys`' subtrees holds a folded block with children —
+   * what "Expand all" shows for. */
+  hasCollapsedDescendant: boolean
   /** How many places the block appears across the corpus (1 = only here). */
   places: number
   /** Pinned (`src/data/pins.ts`): listed in the sidebar's Pinned. */
@@ -304,6 +307,8 @@ function menuEntries(target: BlockMenuTarget, actions: BlockActions): MenuEntry[
     shortcut: ["⌥", "⇧", "↓"],
     onSelect: () => actions.duplicate(keys),
   })
+  if (target.hasCollapsedDescendant)
+    item({ label: "Expand all", onSelect: () => actions.expandAll(keys) })
 
   // Linking: a second place for the block, by name rather than by clipboard
   // — another block beneath this one (downstream), or this one beneath
