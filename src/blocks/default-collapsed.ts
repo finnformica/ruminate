@@ -82,3 +82,24 @@ export function subtreeKeysWithChildren(doc: BlockDoc, key: string): string[] {
   walk(idOfKey(key), key)
   return keys
 }
+
+/**
+ * Every occurrence key with children under any top-level row — the whole
+ * doc's form of `subtreeKeysWithChildren`, one call per root: what "Expand
+ * all" in the note menu (`note-actions-menu.tsx`) must force open to reveal
+ * the whole note, however deep, rather than the block menu's one row.
+ * Pure; O(rows).
+ */
+export function noteSubtreeKeysWithChildren(doc: BlockDoc): string[] {
+  return doc.rootBlockIds.flatMap((id) => subtreeKeysWithChildren(doc, id))
+}
+
+/**
+ * Whether any occurrence key with children, anywhere in the note, is folded
+ * now — what the note menu's "Expand all" shows for (hidden otherwise), the
+ * whole-note form of the block menu's `hasCollapsedDescendant`. Pure;
+ * O(rows).
+ */
+export function hasFoldedRow(doc: BlockDoc, collapsed: ReadonlySet<string>): boolean {
+  return noteSubtreeKeysWithChildren(doc).some((key) => collapsed.has(key))
+}
