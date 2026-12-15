@@ -46,6 +46,7 @@ import { MobileEditBar } from "./mobile-edit-bar"
 import { SelectionBar } from "./selection-bar"
 import type { BlockActions } from "./block-actions"
 import { rootKeys } from "../../blocks/view"
+import { subtreeKeysWithChildren } from "../../blocks/default-collapsed"
 import { NoteTitle } from "./note-title"
 import { useCoarsePointer } from "../../hooks/coarse-pointer"
 import { useSetPinned } from "../../hooks/pins"
@@ -1731,12 +1732,16 @@ export function BlockEditor({
     const row = key === undefined ? undefined : rows.find((r) => r.key === key)
     const block = row ? doc.blocks[row.id] : undefined
     if (!row || !block) return null
+    const keys = rowsFor(row.key)
     return {
       key: row.key,
       id: row.id,
       type: block.type,
       hasChildren: row.hasChildren,
-      keys: rowsFor(row.key),
+      keys,
+      hasCollapsedDescendant: keys.some((k) =>
+        subtreeKeysWithChildren(doc, k).some((ck) => collapsed.has(ck)),
+      ),
       places: parentCountOf ? Math.max(1, parentCountOf(row.id)) : 1,
       pinned: pinnedAtOfProps(block.props) !== null,
       rootHeld: rootHeldOf ? rootHeldOf(row.id) : false,
@@ -2443,6 +2448,10 @@ export function BlockEditor({
     outdent: (keys) => runOnRows("outdent", keys),
     moveUp: (keys) => runOnRows("moveBlockUp", keys),
     moveDown: (keys) => runOnRows("moveBlockDown", keys),
+    expandAll: (keys) => {
+      const reveal = rootKeys(keys).flatMap((key) => subtreeKeysWithChildren(doc, key))
+      if (reveal.length > 0) applyResult({ handled: true, reveal })
+    },
     duplicate: (keys) => runOnRows("duplicateBelow", keys),
     turnInto: (keys, type) => runOnRows("turnInto", keys, { blockType: type }),
     copy: (keys) => copyRows(rootKeys(keys)),

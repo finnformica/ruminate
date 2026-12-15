@@ -3215,6 +3215,28 @@ describe("BlockEditor context menu", () => {
     }
   })
 
+  it("Expand all shows only over a fold, and opens the whole subtree at once", async () => {
+    const { container } = render(<Harness initial={"A\nB\n  C\n    D\n      E"} />)
+    const root = editorRoot(container)
+    // A fully open tree: nothing for Expand all to do.
+    const openMenu = await openMenuOn(container, 0) // A
+    expect(openMenu.textContent).not.toContain("Expand all")
+    await act(async () => {
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" })
+    })
+    selectNth(root, 3) // D
+    fireEvent.keyDown(root, { key: " " }) // collapse D — E leaves the DOM
+    fireEvent.keyDown(root, { key: "ArrowUp" }) // C
+    fireEvent.keyDown(root, { key: " " }) // collapse C — D (and E) leave the DOM
+    expect(idsOf(container)).toHaveLength(3) // A, B, C
+    const menu = await openMenuOn(container, 1) // B, with both folds beneath it
+    expect(menu.textContent).toContain("Expand all")
+    await pick("Expand all")
+    // Both folds open in the one click, however deep: nothing left closed.
+    expect(idsOf(container)).toHaveLength(5) // A, B, C, D, E
+    expect(container.querySelectorAll('button[aria-label="Expand"]')).toHaveLength(0)
+  })
+
   it("runs in sections, ruled apart: copying first, removing last", async () => {
     /** The menu's items in order, "—" for each rule between sections. */
     const outline = (menu: HTMLElement) =>
