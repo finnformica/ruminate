@@ -149,9 +149,11 @@ export function restoreNoteOps(noteId: NoteId, rows: CorpusRows): Op[] {
 
 /** The note and every block its delete took with it (see the module note):
  * the nodes sharing its stamp that the retained links reach from it or from
- * the roots of its basket. */
+ * the roots of its basket — never another note (`wasNote`); a demoted note
+ * or board is a block, and comes back with the note that held it. */
 function revivedIdsOf(note: NodeRow, rows: CorpusRows): Set<string> {
   const stamp = note.deleted_at
+  const rootLinks = rootLinksIn(rows)
   const nodes = new Map(rows.nodes.map((node) => [node.id, node]))
   const children = new Map<string, string[]>()
   for (const link of rows.links) {
@@ -163,7 +165,7 @@ function revivedIdsOf(note: NodeRow, rows: CorpusRows): Set<string> {
   const revived = new Set<string>([note.id])
   const stack: string[] = [note.id]
   for (const node of rows.nodes) {
-    if (node.notes_id !== note.id || node.deleted_at !== stamp || isNoteType(node.type)) continue
+    if (node.notes_id !== note.id || node.deleted_at !== stamp || wasNote(node, rootLinks)) continue
     if (revived.has(node.id)) continue
     revived.add(node.id)
     stack.push(node.id)
@@ -173,7 +175,7 @@ function revivedIdsOf(note: NodeRow, rows: CorpusRows): Set<string> {
     for (const child of children.get(id) ?? []) {
       if (revived.has(child)) continue
       const node = nodes.get(child)
-      if (!node || isNoteType(node.type) || node.deleted_at !== stamp) continue
+      if (!node || wasNote(node, rootLinks) || node.deleted_at !== stamp) continue
       revived.add(child)
       stack.push(child)
     }

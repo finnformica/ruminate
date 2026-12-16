@@ -268,4 +268,26 @@ describe("a deleted note's root link decides (docs/tenant-root.md)", () => {
     expect(isRootHeld(graph, "old")).toBe(true)
     expect(await noteOf(store, "old")).toBe("kept\n  id:: blk_old0000000\n")
   })
+
+  it("brings back a demoted board the note held as a row, with the note", async () => {
+    const store = await makeStore()
+    await seed(store, "a", A)
+    await applyOpsToStore(store, [
+      { op: "create", id: "w", type: "board", text: "Wall", props: null, notesId: "a" },
+      { op: "link", source: "blk_one0000000", destination: "w", sortKey: "a0" },
+      { op: "link", source: CORPUS_ROOT_ID, destination: "w", sortKey: "b0" },
+    ])
+    await applyOpsToStore(store, demoteOps(await store.getGraph(), "w"))
+    // Only a reaches the demoted board: the note's delete takes it, as a block.
+    const ops = deleteNoteOps("a", await store.getGraph())
+    expect(ops.map((op) => (op as { id: string }).id)).toContain("w")
+    await applyOpsToStore(store, ops)
+    const listed = deletedNotesOf(await store.getAllRows())
+    expect(listed.map((note) => note.id)).toEqual(["a"])
+    await restore(store, "a")
+    const graph = await store.getGraph()
+    expect(graph.nodes.get("w")?.type).toBe("board")
+    expect(isRootHeld(graph, "w")).toBe(false)
+    expect(await noteOf(store, "a")).toContain("id:: blk_one0000000")
+  })
 })
