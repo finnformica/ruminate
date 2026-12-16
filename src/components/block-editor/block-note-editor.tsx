@@ -8,8 +8,14 @@ import type { Direction } from "../../blocks/view"
 import { imagesEnabled, uploadImage } from "../../data/images"
 import { fetchLinkPreview } from "../../data/link-previews"
 import { PageSkeleton } from "../ui/skeleton"
-import { CORPUS_ROOT_ID, childIdsOf, isNoteType, isRootHeld } from "../../data/graph"
-import { deleteBlockOps, deleteSubtreeOps, linkBlockOps, parentCount } from "../../data/ops"
+import { CORPUS_ROOT_ID, childIdsOf, isRootHeld } from "../../data/graph"
+import {
+  deleteBlockOps,
+  deleteSubtreeOps,
+  deleteTargets,
+  linkBlockOps,
+  parentCount,
+} from "../../data/ops"
 import { sharedOriginAtom } from "../../data/shared-mode"
 import { useApplyOps } from "../../data/store"
 import { demoteOps, promoteOps } from "../../data/tenant-root"
@@ -271,20 +277,16 @@ export function BlockNoteEditor({
     (id: string) => parentCount(jotaiStore.get(graphSnapshotAtom), id),
     [jotaiStore],
   )
-  // A board's row (docs/boards.md, "A board in a note") is the board's own
-  // node, which `deleteBlockOps` leaves alone, and a promoted block's row
-  // is a note (docs/tenant-root.md): its Delete is the note's
-  // own — asked first, in the dialog the sidebar's Delete opens, then
+  // A row the root holds is a note (docs/tenant-root.md) — a board in a
+  // note (docs/boards.md), a promoted block — which `deleteBlockOps` leaves
+  // alone: its Delete is the note's own — asked first, in the dialog the sidebar's Delete opens, then
   // `deleteNoteOps`, the note with everything only it held. Blocks in the
   // same selection go as they always have.
   const requestDeleteNote = useSetAtom(deleteNoteDialogAtom)
   const deleteEverywhere = useCallback(
     (ids: string[]) => {
       const snapshot = jotaiStore.get(graphSnapshotAtom)
-      const notes = ids.filter(
-        (id) => isNoteType(snapshot.nodes.get(id)?.type ?? "") || isRootHeld(snapshot, id),
-      )
-      const blocks = ids.filter((id) => !notes.includes(id))
+      const { notes, blocks } = deleteTargets(snapshot, ids)
       if (blocks.length > 0) applyOps(deleteBlockOps(blocks, snapshot))
       if (notes.length > 0) requestDeleteNote({ noteId: notes[0] })
     },

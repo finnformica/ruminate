@@ -46,6 +46,7 @@ import type { NoteStore } from "./note-store"
 import { openSqlNoteStore } from "./sql-note-store"
 import { applyOpsToStore } from "./store-test-support"
 import { rootRows } from "./root-test-support"
+import { promoteOps, withRootLinks } from "./tenant-root"
 import { linkEntityId, rowsToEvents, type LoggedEvent } from "./events"
 import type { KeyEvent, LoggedKeyEvent } from "./key-events"
 import { keyed } from "./store-test-support"
@@ -241,6 +242,16 @@ function remoteCorpus(notes: Record<string, string>, updatedAt = 1, cursor: stri
   return body
 }
 
+/** A remote corpus whose root holds its notes (docs/tenant-root.md), as
+ * every corpus has since migrations/0035. */
+function rootedCorpus(notes: Record<string, string>) {
+  const corpus = remoteCorpus(notes)
+  const root = rootRows(Object.keys(notes))
+  corpus.nodes.push(...root.nodes)
+  corpus.links.push(...root.links)
+  return corpus
+}
+
 /** Every row of these notes, tombstoned — how a remote delete travels. */
 function remoteDeletion(deleted: Record<string, string>, updatedAt: number) {
   const body = remoteCorpus(deleted, updatedAt)
@@ -283,8 +294,12 @@ const files = () => {
   return out
 }
 /** Write a note's markdown as the ops its doc derives to (the editor's path). */
-const writeNote = (id: string, markdown: string) =>
-  databaseApplyOps(docToOps(id, parse(markdown), jotai.get(databaseGraphAtom)))
+/** A note saved as the app saves one: through the write seam's root links
+ * (`withRootLinks`), so the root holds it (docs/tenant-root.md). */
+const writeNote = (id: string, markdown: string) => {
+  const graph = jotai.get(databaseGraphAtom)
+  return databaseApplyOps(withRootLinks(graph, docToOps(id, parse(markdown), graph)))
+}
 const graph = () => jotai.get(databaseGraphAtom)
 /** The note's doc as the graph atom holds it, as bytes (or null). */
 const walked = (id: string) => {
@@ -469,6 +484,8 @@ describe("database mode boot", () => {
     const whole = ["blk_c000000001", "blk_c000000002", "blk_c000000004"]
     // A reload: the device has its snapshot and the log.
     const seeded = await seededStore({ "note-c": outline }, "500")
+    // The root holds the note (docs/tenant-root.md).
+    await applyOpsToStore(seeded, promoteOps(await seeded.getGraph(), "note-c"))
     const { source } = stubSource({ events: [placed(501, "note-c", "note-c, edited")] })
     await boot({ store: seeded, source })
     expect(childIdsOf(graph(), "note-c")).toEqual(whole)
@@ -559,12 +576,17 @@ describe("database mode saves", () => {
     expect(await noteOf(store, "note-a")).toBe("- hello\n  id:: blk_a000000000\n")
     expect(calls.changes).toHaveLength(1)
     expect(calls.changes[0].noteIds).toEqual(["note-a"])
-    // The store's log holds what the editor did, as events the push loop sends.
-    expect(await queued(store)).toEqual([
-      ["block.create", "note-a"],
-      ["block.create", "blk_a000000000"],
-      ["link.create", "note-a|blk_a000000000|child"],
-    ])
+    // The store's log holds what the editor did, as events the push loop sends:
+    // the note, its block, and the root that holds the note.
+    expect((await queued(store)).sort()).toEqual(
+      [
+        ["block.create", "note-a"],
+        ["block.create", "blk_a000000000"],
+        ["link.create", "note-a|blk_a000000000|child"],
+        ["block.create", "corpus_root"],
+        ["link.create", "corpus_root|note-a|child"],
+      ].sort(),
+    )
     const [created] = await store.unpushedEvents()
     expect(created).toMatchObject({
       device: expect.stringMatching(/^[0-9a-z]+\.[0-9a-z]{6}$/),
@@ -575,12 +597,7 @@ describe("database mode saves", () => {
   })
 
   it("a delete tombstones the note's rows and pushes the tombstones", async () => {
-    // A note is a block the tenant root holds (docs/tenant-root.md).
-    const corpus = remoteCorpus({ "note-a": NOTE_A })
-    const root = rootRows(["note-a"])
-    corpus.nodes.push(...root.nodes)
-    corpus.links.push(...root.links)
-    const { source } = stubSource({ rows: corpus })
+    const { source } = stubSource({ rows: rootedCorpus({ "note-a": NOTE_A }) })
     const { handle, calls } = stubReplica()
     const store = await boot({ source, replica: handle })
 
@@ -602,7 +619,7 @@ describe("database mode saves", () => {
   })
 
   it("ops apply to the graph atom at once and land as rows after the coalescing window", async () => {
-    const { source } = stubSource({ rows: remoteCorpus({ "note-a": NOTE_A }) })
+    const { source } = stubSource({ rows: rootedCorpus({ "note-a": NOTE_A }) })
     const { handle, calls } = stubReplica()
     const store = await boot({ source, replica: handle })
     expect(walked("note-a")).toBe(NOTE_A)
@@ -635,7 +652,7 @@ describe("database mode saves", () => {
   })
 
   it("a run of ops is one store write, and a later batch never lands ahead of it", async () => {
-    const { source } = stubSource({ rows: remoteCorpus({ "note-a": NOTE_A }) })
+    const { source } = stubSource({ rows: rootedCorpus({ "note-a": NOTE_A }) })
     const { handle, calls } = stubReplica()
     const store = await boot({ source, replica: handle })
 

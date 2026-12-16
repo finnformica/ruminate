@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest"
+import { CORPUS_ROOT_ID } from "./graph"
 import type { Block, BlockDoc } from "../blocks/types"
 import {
   changedBeneath,
@@ -199,6 +200,51 @@ describe("changesIn", () => {
     })
     expect(rowsOf(changes.notes[0])).toEqual(["+ buy bread"])
     expect(changes.earliest).toBe("2026-10-09")
+  })
+
+  it("reads a day as the root held it: an old note without a root link, never a demoted one", () => {
+    const w = writer()
+    const third = (hour: string) => utc(`2026-10-11T${hour}:00Z`)
+    const log = [
+      // A note from before the root held every note: no root link row.
+      w.note(day("08:00"), "old", "Old"),
+      w.block(day("08:01"), "o1", "from before", "old"),
+      w.link(day("08:01"), "old", "o1", "a0"),
+      // A note the root holds, which holds a row that holds note d.
+      w.note(day("09:00"), "h", "Home"),
+      w.link(day("09:00"), CORPUS_ROOT_ID, "h", "a0"),
+      w.block(day("09:01"), "hold", "holder", "h"),
+      w.link(day("09:01"), "h", "hold", "a0"),
+      w.note(day("09:02"), "d", "Doomed"),
+      w.link(day("09:02"), CORPUS_ROOT_ID, "d", "a1"),
+      w.link(day("09:02"), "hold", "d", "a0"),
+      w.block(day("09:03"), "c", "inside", "d"),
+      w.link(day("09:03"), "d", "c", "a0"),
+      // Demoted the next day: the root lets d go; its type stays `note`.
+      w.unlink(nextDay("09:00"), CORPUS_ROOT_ID, "d"),
+      // Edited the day after: d is a block of Home's now.
+      w.edit(third("09:00"), "c", "inside, edited"),
+    ]
+    expect(changesIn(log, "2026-10-09", 0).notes.map((note) => note.id)).toEqual(["d", "h", "old"])
+    expect(changesIn(log, "2026-10-11", 0).notes.map((note) => note.id)).toEqual(["h"])
+    // Held by nothing as well, a demoted note is in no note: its type does
+    // not make it one (it shows in the root's basket, not on the calendar).
+    const v = writer()
+    const loose = [
+      v.note(day("09:00"), "h", "Home"),
+      v.link(day("09:00"), CORPUS_ROOT_ID, "h", "a0"),
+      v.block(day("09:01"), "hold", "holder", "h"),
+      v.link(day("09:01"), "h", "hold", "a0"),
+      v.note(day("09:02"), "d", "Doomed"),
+      v.link(day("09:02"), CORPUS_ROOT_ID, "d", "a1"),
+      v.link(day("09:02"), "hold", "d", "a0"),
+      v.block(day("09:03"), "c", "inside", "d"),
+      v.link(day("09:03"), "d", "c", "a0"),
+      v.unlink(nextDay("09:00"), CORPUS_ROOT_ID, "d"),
+      v.unlink(nextDay("09:01"), "hold", "d"),
+      v.edit(third("09:00"), "c", "inside, edited"),
+    ]
+    expect(changesIn(loose, "2026-10-11", 0).notes).toEqual([])
   })
 
   it("marks the day's rows added, removed or changed, a removed row back where it stood", () => {

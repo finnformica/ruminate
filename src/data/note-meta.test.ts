@@ -71,7 +71,11 @@ describe("noteFromNode", () => {
     const boardOf = (id: string, markdown: string) => {
       const { nodes, links } = docToGraph(id, serialize(parse(markdown)), 1)
       const retyped = nodes.map((n) => (n.id === id ? { ...n, type: BOARD_TYPE } : n))
-      return noteFromNode(id, buildGraphSnapshot(retyped, links))!
+      const root = rootRows([id])
+      return noteFromNode(
+        id,
+        buildGraphSnapshot([...retyped, ...root.nodes], [...links, ...root.links]),
+      )!
     }
     const board = boardOf("blk_b", "- x\n")
     expect(board.type).toBe("board")

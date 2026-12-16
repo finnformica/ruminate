@@ -8,7 +8,8 @@ import { parse } from "../blocks/parse"
 import { serialize } from "../blocks/serialize"
 import type { BlockDoc } from "../blocks/types"
 import type { ExpandedRule } from "../blocks/view"
-import { buildGraphSnapshot, childIdsOf, docToGraph } from "../data/graph"
+import { CORPUS_ROOT_ID, buildGraphSnapshot, childIdsOf, docToGraph } from "../data/graph"
+import { applyOps } from "../data/ops"
 import { rootRows } from "../data/root-test-support"
 import {
   githubUserAtom,
@@ -88,6 +89,33 @@ function renderNote(wrapper: Wrapper, filter = "", sort = "", keep?: ReadonlySet
     { wrapper, initialProps: { keep } },
   )
 }
+
+describe("useNoteDoc, a demoted note", () => {
+  it("opens nothing as a page, and an edit never writes a page over the block", async () => {
+    const { store, wrapper, unsubscribe } = await signedOutStore(NOTE)
+    store.set(
+      sampleGraphAtom,
+      applyOps(
+        store.get(sampleGraphAtom),
+        [{ op: "unlink", source: CORPUS_ROOT_ID, destination: NOTE_ID }],
+        2,
+      ),
+    )
+    const before = store.get(sampleGraphAtom)
+    const { result } = renderNote(wrapper)
+    expect(result.current.exists).toBe(false)
+    const first = emptyBlock("text", "typed over it")
+    act(() => {
+      result.current.setDoc({
+        props: null,
+        rootBlockIds: [first.id],
+        blocks: { [first.id]: first },
+      })
+    })
+    expect(store.get(sampleGraphAtom)).toBe(before)
+    unsubscribe()
+  })
+})
 
 describe("useNoteDoc, a note not in the graph yet", () => {
   it("a first edit creates the note, which the notes page lists at once", async () => {

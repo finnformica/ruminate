@@ -122,15 +122,14 @@ export function isRootHeld(graph: GraphSnapshot, id: string): boolean {
 }
 
 /**
- * Does this block open as a page of its own (`noteView`)? A note — a block
- * the root holds, a promoted heading as much as a note — or a node of a
- * note kind: a note someone shared (a slice carries no root) and a note
- * held as a row in another note open as they always have. Step 3 drops the
- * type half with `isNoteType`.
+ * Does this block open as a page of its own (`noteView`)? When it is a note:
+ * a block the root holds, whatever its type — or the root of a slice someone
+ * shared, which the merged graph names (`sharedRoots`): a slice carries no
+ * root of its own. Never by type: a demoted note is a block, and opens
+ * focused in a note (`blockView`).
  */
 export function opensAsNote(graph: GraphSnapshot, id: string): boolean {
-  const node = graph.nodes.get(id)
-  return node !== undefined && (isNoteType(node.type) || isRootHeld(graph, id))
+  return isRootHeld(graph, id) || (graph.sharedRoots?.has(id) ?? false)
 }
 
 interface GraphParts {
@@ -402,6 +401,13 @@ export interface GraphSnapshot {
    * basket's roots, the walk upstream) reads it in O(1).
    */
   parentLinks: Map<string, LinkRow[]>
+  /**
+   * The roots of the slices other people shared, in the graph the UI reads
+   * (`mergeSnapshots`, `publish` in src/data/shared-mode.ts): a slice carries
+   * no corpus root, so these are its notes (`opensAsNote`). Absent on the
+   * user's own graph.
+   */
+  sharedRoots?: ReadonlySet<string>
 }
 
 /** Parent order: by source id — unique per destination, so never a tie. */
@@ -897,17 +903,19 @@ export function docFromGraph(rootIds: string[], graph: GraphSnapshot): BlockDoc 
  * A note's doc — what the note page edits: the note's children as the roots,
  * and the note's props (with `title` put back from the note node's `text` —
  * `note-identity.ts`) as the doc's props, so `docToParts` of this doc is the
- * note's rows and `serialize` of it is the note's rollup. Null when the note
- * node does not exist.
+ * note's rows and `serialize` of it is the note's rollup. A projection of any
+ * node, as the markdown export is: whether the node is a note — opens as a
+ * page — is `noteView`'s question. Null when the node does not exist.
  */
 export function noteDoc(noteId: string, graph: GraphSnapshot): BlockDoc | null {
-  return noteView(noteId, graph)?.doc ?? null
+  return walkNoteView(noteId, graph)?.doc ?? null
 }
 
 /**
  * A note's view: `noteDoc`, walked lazily by the reader's fold rule — the
- * note page's doc, and the keys it folded. Null when the note node does not
- * exist. Without a rule, every occurrence is open (`noteDoc`).
+ * note page's doc, and the keys it folded. Null when the node does not
+ * exist or is not a note (`opensAsNote`): a demoted note opens focused in a
+ * note, never as a page. Without a rule, every occurrence is open.
  */
 export function noteView(
   noteId: string,
@@ -917,8 +925,21 @@ export function noteView(
   narrowing?: WalkNarrowing,
   withhold?: boolean,
 ): GraphView | null {
+  if (!opensAsNote(graph, noteId)) return null
+  return walkNoteView(noteId, graph, expanded, pivots, narrowing, withhold)
+}
+
+/** The walk of a node as a page (`noteView`, `noteDoc`), whatever it is. */
+function walkNoteView(
+  noteId: string,
+  graph: GraphSnapshot,
+  expanded?: ExpandedRule,
+  pivots?: LinkPivots,
+  narrowing?: WalkNarrowing,
+  withhold?: boolean,
+): GraphView | null {
   const note = graph.nodes.get(noteId)
-  if (!note || !opensAsNote(graph, noteId)) return null
+  if (!note) return null
   const entries = noteEntries(note.props)
   const title = emittedNoteTitle(note.id, note.text)
   const props = title !== null ? { title, ...(entries ?? {}) } : entries
@@ -990,8 +1011,9 @@ export function rootView(
  * A block's view — the focused page: the block as the doc's one root, at
  * level 0 (always open; the editor draws it as the view's title), its
  * children the rows at level 1, walked by the same rule as a note is. A view
- * from any root is the same walk. Null when the block does not exist, or is
- * a note (a note is opened as a note).
+ * from any root is the same walk. Null when the block does not exist. Any
+ * block focuses, whatever its type: a demoted note is a block like any
+ * other (docs/tenant-root.md), and a note held as a row focuses there too.
  */
 export function blockView(
   blockId: string,
@@ -1002,7 +1024,7 @@ export function blockView(
   withhold?: boolean,
 ): GraphView | null {
   const node = graph.nodes.get(blockId)
-  if (!node || isNoteType(node.type)) return null
+  if (!node) return null
   return walkGraph([blockId], graph, { expanded, startLevel: 0, pivots, narrowing, withhold })
 }
 
@@ -1071,11 +1093,10 @@ export function rollup(noteId: string, graph: GraphSnapshot): string | null {
  * block's own line, then everything beneath it, exactly the rows that view
  * shows. Focused in, this is what a note-level action works on, so what is
  * copied is what is on screen rather than the whole note it came from.
- * Returns null for a block the graph does not hold, or for a note node (a
- * note's rollup is `rollup`).
+ * Returns null for a block the graph does not hold.
  */
 export function blockRollup(blockId: string, graph: GraphSnapshot): string | null {
   const node = graph.nodes.get(blockId)
-  if (!node || isNoteType(node.type)) return null
+  if (!node) return null
   return serialize(docFromGraph([blockId], graph))
 }

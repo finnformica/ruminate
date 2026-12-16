@@ -2,13 +2,14 @@ import { parseISO } from "date-fns"
 import type { Block, BlockDoc } from "../blocks/types"
 import { isValidDateString, isValidWeekString, toDateStringUtc, toWeekString } from "../utils/date"
 import { projectRows, type LogState } from "./events"
+import type { LinkRow } from "../../worker/handlers/replica-payload"
 import {
+  CHILD_KIND,
   CORPUS_ROOT_ID,
   buildGraphSnapshot,
   isNoteType,
   isRootHeld,
   noteDoc,
-  parentIdsOf,
   type GraphSnapshot,
 } from "./graph"
 import { assembleLogState, canonicalJson, foldKeys, type LoggedKeyEvent } from "./key-events"
@@ -334,29 +335,47 @@ function changesOf(
   return notes
 }
 
-/** The live graph a state describes. */
+/**
+ * The live graph a state describes, with the root as migrations/0035 made
+ * it. A day before 2026-12-15 folds to a state where the root held only the
+ * notes dragged into an order: 0035's root links carry its own stamp, so the
+ * fold of an earlier day has none. A node of a note kind that no root link
+ * row names, live or deleted, is a note of that time, and is given the link
+ * 0035 wrote for it. A demoted note has a deleted root link row, so it is
+ * given none: the root, not the type, says what a note is
+ * (docs/tenant-root.md).
+ */
 function graphOf(state: LogState): GraphSnapshot {
   const rows = projectRows(state)
-  return buildGraphSnapshot(rows.nodes, rows.links)
+  const named = new Set<string>()
+  for (const link of rows.links) {
+    if (link.source_id === CORPUS_ROOT_ID) named.add(link.destination_id)
+  }
+  const before0035: LinkRow[] = []
+  for (const node of rows.nodes) {
+    if (node.deleted_at !== undefined || named.has(node.id) || !isNoteType(node.type)) continue
+    before0035.push({
+      source_id: CORPUS_ROOT_ID,
+      destination_id: node.id,
+      kind: CHILD_KIND,
+      sort_key: "a0",
+      updated_at: node.updated_at,
+    })
+  }
+  return buildGraphSnapshot(rows.nodes, [...rows.links, ...before0035])
 }
 
-/**
- * Is this block a note in the state a day folds to: a block the root holds
- * (docs/tenant-root.md) — or, in a state from before migrations/0035, when
- * the root held only the notes dragged into an order, a node of a note kind
- * that nothing holds, the shape every note had then.
- */
+/** Is this block a note in the state a day folds to: does the root hold it
+ * (docs/tenant-root.md)? */
 function isNoteIn(graph: GraphSnapshot, id: string): boolean {
-  if (isRootHeld(graph, id)) return true
-  const node = graph.nodes.get(id)
-  return node !== undefined && isNoteType(node.type) && parentIdsOf(graph, id).length === 0
+  return isRootHeld(graph, id)
 }
 
 /**
  * The notes a block is in: the block itself when it is a note, and every
  * note reached by walking up its parents — a note can be a row in another
- * note too (a promoted heading) — and, for a block nothing holds (one in a
- * note's Unassigned basket), the note it was written in.
+ * note too (a promoted heading). A block nothing holds is in no note's
+ * outline, so it is in no note's change.
  */
 function notesHolding(graph: GraphSnapshot, blockId: string): string[] {
   const node = graph.nodes.get(blockId)
@@ -376,7 +395,6 @@ function notesHolding(graph: GraphSnapshot, blockId: string): string[] {
       queue.push(parent)
     }
   }
-  if (notes.size === 0 && node.notes_id && graph.nodes.has(node.notes_id)) notes.add(node.notes_id)
   return [...notes]
 }
 

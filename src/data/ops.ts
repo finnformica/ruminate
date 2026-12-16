@@ -273,13 +273,26 @@ export function parentCount(snapshot: GraphSnapshot, id: string): number {
   return snapshot.parentLinks.get(id)?.length ?? 0
 }
 
-/** The blocks a delete names: one id or several, each once, notes and
- * unknown ids left out (a note is deleted by `deleteNoteOps`). */
+/** What a Delete of these rows deletes, and how (the block menu's Delete
+ * everywhere): the notes — the root's children (docs/tenant-root.md), a
+ * board in a note or a promoted block, deleted by `deleteNoteOps` after the
+ * note's own dialog — and the blocks, a demoted note or board among them,
+ * deleted by `deleteBlockOps`. */
+export function deleteTargets(
+  snapshot: GraphSnapshot,
+  ids: readonly string[],
+): { notes: string[]; blocks: string[] } {
+  const notes = ids.filter((id) => isRootHeld(snapshot, id))
+  return { notes, blocks: ids.filter((id) => !notes.includes(id)) }
+}
+
+/** The blocks a delete names: one id or several, each once, notes (the root's
+ * children, docs/tenant-root.md) and unknown ids left out (a note is deleted
+ * by `deleteNoteOps`). A demoted board is a block, and deletes as one. */
 function blockIdsOf(ids: string | string[], snapshot: GraphSnapshot): string[] {
   const out: string[] = []
   for (const id of typeof ids === "string" ? [ids] : ids) {
-    const node = snapshot.nodes.get(id)
-    if (node && !isNoteType(node.type) && !out.includes(id)) out.push(id)
+    if (snapshot.nodes.has(id) && !isRootHeld(snapshot, id) && !out.includes(id)) out.push(id)
   }
   return out
 }
@@ -359,7 +372,9 @@ export function deleteSubtreeOps(blockIds: string | string[], snapshot: GraphSna
   const parentsOf = parentsIndex(snapshot)
   const roots = noteIds(snapshot).filter((id) => !named.has(id))
   for (const other of snapshot.nodes.values()) {
-    if (named.has(other.id) || isNoteType(other.type)) continue
+    // The notes are in `roots` already; a demoted note is a block, and a
+    // basket root when nothing holds it.
+    if (named.has(other.id) || isRootHeld(snapshot, other.id)) continue
     // The corpus root is parentless by construction (see ROOT_TYPE), so it
     // would walk in here as a rescue root — and since it holds every note,
     // walking from it would rescue the entire corpus and delete nothing.

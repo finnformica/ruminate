@@ -4,16 +4,28 @@ import { basketRootIds, unassignedIds } from "./basket"
 import {
   CORPUS_ROOT_ID,
   ROOT_TYPE,
+  blockView,
   buildGraphSnapshot,
   childIdsOf,
   isRootHeld,
   noteView,
+  opensAsNote,
   rootChildIds,
   type GraphSnapshot,
 } from "./graph"
-import { noteFromNode } from "./note-meta"
+import { createNotesBuilder, noteFromNode } from "./note-meta"
 import { orderedNoteIds } from "./note-order"
-import { applyOps, deleteNoteOps, docToOps, noteIds, type Op } from "./ops"
+import {
+  applyOps,
+  deleteBlockOps,
+  deleteNoteOps,
+  deleteTargets,
+  docToOps,
+  noteIds,
+  notesTouchedBy,
+  type Op,
+} from "./ops"
+import { mergeSnapshots } from "./shared-mode"
 import { demoteOps, promoteOps, withRootLinks } from "./tenant-root"
 
 const NOW = 1000
@@ -223,5 +235,92 @@ describe("withRootLinks", () => {
     ])
     expect(out.map((op) => op.op)).toEqual(["create", "create", "link"])
     expect(rootChildIds(applyOps(snapshot, out, NOW))).toEqual(["n1"])
+  })
+})
+
+describe("a demoted note and a demoted board, nested as rows: every reader agrees", () => {
+  /** Note a holds `holder`, which holds an old note `d` (type note, with a
+   * child) and a board `w`. Both were promoted, then demoted: the root holds
+   * neither, and their types stay. */
+  function demoted(): GraphSnapshot {
+    const base = rooted(graphOf({ a: "- holder\n  id:: blk_holder000\n" }), ["a"])
+    const made = applyOps(
+      base,
+      [
+        { op: "create", id: "d", type: "note", text: "Old note", props: null, notesId: "a" },
+        { op: "create", id: "blk_dchild0000", type: "text", text: "kept", props: null },
+        { op: "create", id: "w", type: "board", text: "Wall", props: null, notesId: "a" },
+        { op: "link", source: "blk_holder000", destination: "d", sortKey: "a0" },
+        { op: "link", source: "blk_holder000", destination: "w", sortKey: "a1" },
+        { op: "link", source: "d", destination: "blk_dchild0000", sortKey: "a0" },
+        { op: "link", source: CORPUS_ROOT_ID, destination: "d", sortKey: "a1" },
+        { op: "link", source: CORPUS_ROOT_ID, destination: "w", sortKey: "a2" },
+      ],
+      NOW + 2,
+    )
+    return applyOps(made, [...demoteOps(made, "d"), ...demoteOps(made, "w")], NOW + 3)
+  }
+
+  it("lists: neither is a note", () => {
+    const graph = demoted()
+    expect(rootChildIds(graph)).toEqual(["a"])
+    expect(noteIds(graph)).toEqual(["a"])
+    expect([...createNotesBuilder()(graph).keys()]).toEqual(["a"])
+  })
+
+  it("page open: neither opens as a page; each focuses as a block where it sits", () => {
+    const graph = demoted()
+    for (const id of ["d", "w"]) {
+      expect(opensAsNote(graph, id)).toBe(false)
+      expect(noteView(id, graph)).toBeNull()
+      expect(noteFromNode(id, graph)).toBeNull()
+      expect(blockView(id, graph)?.doc.rootBlockIds).toEqual([id])
+    }
+    // Still rows of a, under their types.
+    expect(noteView("a", graph)?.doc.blocks.d?.type).toBe("note")
+    expect(noteView("a", graph)?.doc.blocks.w?.type).toBe("board")
+  })
+
+  it("touched-by: an edit under the demoted note touches the note that holds it", () => {
+    const graph = demoted()
+    const ops: Op[] = [{ op: "setText", id: "blk_dchild0000", text: "edited" }]
+    expect([...notesTouchedBy(graph, ops)]).toEqual(["a"])
+  })
+
+  it("delete: the demoted board deletes as a block; the note delete names nothing", () => {
+    const graph = demoted()
+    expect(deleteNoteOps("w", graph)).toEqual([])
+    expect(deleteBlockOps("w", graph)).toEqual([
+      { op: "unlink", source: "blk_holder000", destination: "w" },
+      { op: "delete", id: "w" },
+    ])
+    const next = applyOps(graph, deleteBlockOps(["d", "w"], graph), NOW + 4)
+    expect(next.nodes.has("d")).toBe(false)
+    expect(next.nodes.has("w")).toBe(false)
+    // A root child is never a block to delete: `deleteNoteOps` is its delete.
+    expect(deleteBlockOps("a", graph)).toEqual([])
+    // Delete everywhere on the rows: both are blocks, none asks the note dialog.
+    expect(deleteTargets(graph, ["d", "w", "blk_holder000"])).toEqual({
+      notes: [],
+      blocks: ["d", "w", "blk_holder000"],
+    })
+    expect(deleteTargets(graph, ["a", "w"])).toEqual({ notes: ["a"], blocks: ["w"] })
+  })
+
+  it("a shared slice's root opens as a page by the merged graph's list, not by its type", () => {
+    const own = demoted()
+    const slice = {
+      ...buildGraphSnapshot(
+        [{ id: "s", type: "note", text: "Shared", props: null, updated_at: 1 }],
+        [],
+      ),
+      sharedRoots: new Set(["s"]),
+    }
+    const merged = mergeSnapshots(own, slice)
+    expect(opensAsNote(merged, "s")).toBe(true)
+    expect(noteView("s", merged)).not.toBeNull()
+    // The demoted note is still not one, merged or not.
+    expect(opensAsNote(merged, "d")).toBe(false)
+    expect(createNotesBuilder()(merged, ["s"]).has("s")).toBe(true)
   })
 })

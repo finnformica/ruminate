@@ -1,6 +1,6 @@
 import { isTombstoned, type LinkRow, type NodeRow } from "../../worker/handlers/replica-payload"
 import type { NoteId } from "../schema"
-import { CHILD_KIND, CORPUS_ROOT_ID, isNoteType } from "./graph"
+import { CHILD_KIND, CORPUS_ROOT_ID, ROOT_TYPE, isNoteType, sortKeyBetween } from "./graph"
 import { emittedNoteTitle } from "./note-identity"
 import type { Op } from "./ops"
 
@@ -41,28 +41,33 @@ export interface DeletedNote {
   blocks: number
 }
 
-/** The ids the corpus root holds with a live link. A delete keeps its
- * links, so a deleted note keeps its root link (docs/tenant-root.md). */
-function rootHeldIn(rows: CorpusRows): Set<string> {
-  const held = new Set<string>()
+/** The corpus root's link rows, by the id each names: live (`true`) or
+ * deleted (`false`). A delete keeps its links, so a deleted note keeps a
+ * live root link (docs/tenant-root.md); Demote deletes it. */
+function rootLinksIn(rows: CorpusRows): Map<string, boolean> {
+  const links = new Map<string, boolean>()
   for (const link of rows.links) {
     if (link.source_id !== CORPUS_ROOT_ID || link.kind !== CHILD_KIND) continue
-    if (!isTombstoned(link)) held.add(link.destination_id)
+    links.set(link.destination_id, !isTombstoned(link))
   }
-  return held
+  return links
 }
 
-/** Was this node a note: of a note kind, or held by the root (a promoted
- * block)? */
-const wasNote = (node: NodeRow, held: ReadonlySet<string>) =>
-  isNoteType(node.type) || held.has(node.id)
+/**
+ * Was this node a note when it was deleted? Its root link row says so: a
+ * live one, yes; a deleted one (a demoted note), no. A node no root link row
+ * names was deleted before migration 0035, which links no deleted note:
+ * the type of that time decides, so an old delete can still be undone.
+ */
+const wasNote = (node: NodeRow, rootLinks: ReadonlyMap<string, boolean>) =>
+  rootLinks.get(node.id) ?? isNoteType(node.type)
 
 /** The deleted notes the rows hold, newest deletion first. */
 export function deletedNotesOf(rows: CorpusRows): DeletedNote[] {
   const notes: DeletedNote[] = []
-  const held = rootHeldIn(rows)
+  const rootLinks = rootLinksIn(rows)
   for (const node of rows.nodes) {
-    if (!wasNote(node, held) || !isTombstoned(node)) continue
+    if (!wasNote(node, rootLinks) || !isTombstoned(node)) continue
     notes.push({
       id: node.id,
       title: emittedNoteTitle(node.id, node.text) ?? node.id,
@@ -78,14 +83,16 @@ export function deletedNotesOf(rows: CorpusRows): DeletedNote[] {
  * block that went with it, and a `link` for every retained link between two
  * of them, or between one of them and a live node (the corpus root's link
  * to the note, so it keeps its place in the order; a block another note
- * also holds, so it hangs beneath both again). Empty for a note the rows do
+ * also holds, so it hangs beneath both again). A note no root link row names
+ * (deleted before migration 0035) gets one, last. Empty for a note the rows do
  * not hold, or hold live. Applying it to the graph the rows describe yields
  * the note as it was before its delete, less the links unlinked before then
  * — those were tombstoned in their own right and stay so.
  */
 export function restoreNoteOps(noteId: NoteId, rows: CorpusRows): Op[] {
   const note = rows.nodes.find((node) => node.id === noteId)
-  if (!note || !wasNote(note, rootHeldIn(rows)) || !isTombstoned(note)) return []
+  const rootLinks = rootLinksIn(rows)
+  if (!note || !wasNote(note, rootLinks) || !isTombstoned(note)) return []
   const nodes = new Map(rows.nodes.map((node) => [node.id, node]))
   const revived = revivedIdsOf(note, rows)
   const alive = (id: string) => {
@@ -114,6 +121,27 @@ export function restoreNoteOps(noteId: NoteId, rows: CorpusRows): Op[] {
       source: link.source_id,
       destination: link.destination_id,
       sortKey: link.sort_key,
+    })
+  }
+  // A note deleted before the root held every note comes back as a note:
+  // the root holds it, last in its order, as `withRootLinks` puts a new one.
+  if (!rootLinks.has(noteId)) {
+    const root = nodes.get(CORPUS_ROOT_ID)
+    if (!root || isTombstoned(root)) {
+      ops.push({ op: "create", id: CORPUS_ROOT_ID, type: ROOT_TYPE, text: "", props: null })
+    }
+    let last: string | null = null
+    for (const link of rows.links) {
+      if (link.source_id !== CORPUS_ROOT_ID || link.kind !== CHILD_KIND || isTombstoned(link)) {
+        continue
+      }
+      if (last === null || link.sort_key > last) last = link.sort_key
+    }
+    ops.push({
+      op: "link",
+      source: CORPUS_ROOT_ID,
+      destination: noteId,
+      sortKey: sortKeyBetween(last, null),
     })
   }
   return ops

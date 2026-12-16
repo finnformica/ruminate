@@ -6,6 +6,7 @@ import { parse } from "../../blocks/parse"
 import { serialize } from "../../blocks/serialize"
 import type { BlockDoc } from "../../blocks/types"
 import { buildGraphSnapshot, childIdsOf, docToGraph, noteDoc } from "../../data/graph"
+import { rootRows } from "../../data/root-test-support"
 import {
   githubUserAtom,
   graphSnapshotAtom,
@@ -47,7 +48,12 @@ async function signedOutStore() {
     nodes.push(...g.nodes)
     links.push(...g.links)
   }
-  store.set(sampleGraphAtom, buildGraphSnapshot(nodes, links))
+  // The tenant root holds the notes (docs/tenant-root.md).
+  const root = rootRows(Object.keys(NOTES))
+  store.set(
+    sampleGraphAtom,
+    buildGraphSnapshot([...nodes, ...root.nodes], [...links, ...root.links]),
+  )
   return { store, unsubscribe }
 }
 

@@ -234,6 +234,7 @@ export function createNotesBuilder() {
     const notes = new Map<NoteId, Note>()
     const ids = [...rootChildIds(snapshot)]
     for (const id of shared) {
+      // The type, for shared ids only: a slice carries no root (`asNotes` types its root a note).
       if (isNoteType(snapshot.nodes.get(id)?.type ?? "")) ids.push(id)
     }
     for (const id of ids) {

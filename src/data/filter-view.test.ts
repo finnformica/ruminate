@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest"
+import { rootRows } from "./root-test-support"
 import type { LinkRow, NodeRow } from "../../worker/handlers/replica-payload"
 import { buildRows } from "../blocks/view"
 import type { BlockDoc } from "../blocks/types"
@@ -24,7 +25,9 @@ import {
 /** A note's graph from markdown: the note `note`, its outline the rows. */
 function graphOf(markdown: string): GraphSnapshot {
   const { nodes, links } = docToGraph("note", markdown, 0)
-  return buildGraphSnapshot(nodes, links)
+  // The tenant root holds the note (docs/tenant-root.md).
+  const root = rootRows(["note"])
+  return buildGraphSnapshot([...nodes, ...root.nodes], [...links, ...root.links])
 }
 
 /** The note's doc, every row open — what a test names its rows from. */
@@ -228,6 +231,13 @@ describe("filteredView, lazy (docs/graph-walk.md, 4.5)", () => {
       ],
       [
         {
+          source_id: "corpus_root",
+          destination_id: "note",
+          kind: "child",
+          sort_key: "a0",
+          updated_at: 0,
+        },
+        {
           source_id: "note",
           destination_id: "blk_a",
           kind: "child",
@@ -304,7 +314,8 @@ describe("filteredRollup", () => {
       "- Shopping\n  - [ ] milk\n    - semi-skimmed\n  - [x] bread\n- Chores\n  - [ ] laundry\n",
       0,
     )
-    return buildGraphSnapshot(nodes, links)
+    const root = rootRows(["note"])
+    return buildGraphSnapshot([...nodes, ...root.nodes], [...links, ...root.links])
   }
   const ids = (snapshot: ReturnType<typeof graph>, texts: string[]) =>
     new Set(
@@ -365,6 +376,8 @@ describe("filteredView with pivots (docs/graph-walk.md, 3.9)", () => {
         row("blk_l", "ul", "l"),
       ],
       [
+        edge("corpus_root", "n", "a0"),
+        edge("corpus_root", "m", "a1"),
         edge("n", "blk_a", "a0"),
         edge("n", "blk_b", "a1"),
         edge("blk_a", "blk_x", "a0"),
@@ -437,6 +450,7 @@ describe("filteredView with pivots (docs/graph-walk.md, 3.9)", () => {
         row("blk_d", "ul", "d"),
       ],
       [
+        edge("corpus_root", "n", "a0"),
         edge("n", "blk_c", "a0"),
         edge("n", "blk_b", "a1"),
         edge("blk_c", "blk_d", "a0"),

@@ -175,6 +175,9 @@ export function useNoteDoc({
       if (note === null) {
         if (seenRef.current) return // deleted underneath: let it stay deleted
         if (isEmptyDoc(next)) return // nothing worth creating a note for
+        // A block that is not a note (a demoted one) is never written over
+        // as a page: it opens focused in a note (docs/tenant-root.md).
+        if (current.nodes.has(noteId)) return
       }
       // The diff is read as the edit to what the view SHOWED (`docToOps`,
       // `shown`): the whole note, or — narrowed — the rows that survived the

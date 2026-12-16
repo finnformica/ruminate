@@ -185,24 +185,32 @@ scopes and the share dialog read the root, and `isRootHeld`
 
 Where the code made step 2 differ from the plan:
 
-- **Shared notes keep the type.** A shared slice carries no root, so the
-  reader's notes map adds the nodes of a note kind in its slices
-  (`createNotesBuilder`). `opensAsNote` opens a node as a page when the root
-  holds it or its type is a note kind, so a shared note and a note held as a
-  row in another note open as before. Step 3 removes the type half.
+- **Shared notes: the merged graph names the slice roots.** A shared slice
+  carries no root, so `publish` (src/data/shared-mode.ts) puts each slice's
+  root in `GraphSnapshot.sharedRoots`, and `opensAsNote` is "the root holds
+  it, or it is a slice root" — never the type. The notes map still picks the
+  shared ids by type (`createNotesBuilder`): `asNotes` types a slice root as
+  a note.
 - **`reservedNoteIds`** holds only the root's children of a note kind. A
   promoted heading is a block as well, and is a row in its old note under
   its own id: reserving it would make `docToParts` re-mint that row.
-- **The calendar** reads a note as a root child, or, in a state from
-  before 0035, a node of a note kind that nothing holds. Before 0035 the
-  root held only dragged notes, so the root alone would empty every day
-  before 2026-12-15.
+- **The calendar** reads a note as a root child only. A day folds the log
+  as it stood then, and 0035's links carry its stamp, so a fold before
+  2026-12-15 has none. The fold gives each live node of a note kind that
+  no root link row names (live or deleted) the link 0035 wrote for it. A
+  demoted note has a deleted root link row, and gets none.
+- **Recently deleted** reads a deleted node's root link row: live, a note;
+  deleted (a demoted note), not one. A node no root link row names was
+  deleted before 0035, which links no deleted note: its type decides, and
+  its restore puts it under the root, last.
 - **An edit in an up-pivot view** no longer unlinks a note from the root.
   The walk never shows the root upstream, and the diff took its absence for
   a removal (`partsToOps`).
 - **A demoted note keeps its type**, so it still draws as a note row where
-  another block holds it, and opens as a page. Held by nothing, it is in
-  the root's basket. Step 3 makes it a plain row.
+  another block holds it. It does not open as a page: it focuses in its
+  note as any block does (`blockView` focuses any block), Delete removes it
+  as a block, and rename and the calendar do not count it. Held by nothing,
+  it is in the root's basket. Step 3 makes it a plain row.
 - **Migration 0036 must not run again later.** After step 2, a demoted
   `note` is a live note-typed block the root does not hold; the backfill
   would promote it again. The ledger runs 0036 once.

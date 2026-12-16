@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router"
 import { useAtomValue } from "jotai"
 import React from "react"
-import { isNoteType } from "../data/graph"
+import { opensAsNote } from "../data/graph"
 import {
   describeSharePermissions,
   listShares,
@@ -114,7 +114,7 @@ const LABEL_LENGTH = 60
  * rarely says where it lives. A root the graph does not hold yet (a shared
  * slice still loading) shows its id.
  */
-function useRootLabel() {
+export function useRootLabel() {
   const notes = useAtomValue(notesAtom)
   const graph = useAtomValue(graphSnapshotAtom)
   return React.useCallback(
@@ -123,7 +123,8 @@ function useRootLabel() {
       if (!node) return id
       const noteName = (noteId: string) =>
         notes.get(noteId)?.displayName || graph.nodes.get(noteId)?.text || ""
-      if (isNoteType(node.type)) return noteName(id) || "Untitled note"
+      // A note is a root child (docs/tenant-root.md), or a shared slice's root.
+      if (opensAsNote(graph, id)) return noteName(id) || "Untitled note"
       const text = node.text.trim() || "Untitled block"
       const clipped = text.length > LABEL_LENGTH ? `${text.slice(0, LABEL_LENGTH - 1)}…` : text
       const home = node.notes_id ? noteName(node.notes_id) : ""

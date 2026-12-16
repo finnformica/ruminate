@@ -3,13 +3,13 @@
 import { describe, expect, it } from "vitest"
 import { parse } from "../blocks/parse"
 import { deletedNotesOf, restoreNoteOps } from "./deleted-notes"
-import { CORPUS_ROOT_ID, ROOT_TYPE, rollup } from "./graph"
+import { CORPUS_ROOT_ID, ROOT_TYPE, isRootHeld, rollup } from "./graph"
 import type { NoteStore } from "./note-store"
 import { deleteBlockOps, deleteNoteOps, docToOps, type Op } from "./ops"
 import { createNodeSqlDriver } from "./sql-node-test-driver"
 import { openSqlNoteStore } from "./sql-note-store"
 import { applyOpsToStore } from "./store-test-support"
-import { withRootLinks } from "./tenant-root"
+import { demoteOps, promoteOps, withRootLinks } from "./tenant-root"
 
 async function makeStore() {
   return openSqlNoteStore(createNodeSqlDriver())
@@ -208,5 +208,64 @@ describe("restoreNoteOps", () => {
       .get(CORPUS_ROOT_ID)
       ?.map((l) => l.destination_id)
     expect(order).toEqual(["a", "b"])
+  })
+})
+
+describe("a deleted note's root link decides (docs/tenant-root.md)", () => {
+  it("does not list a demoted note that was deleted later: the root let it go first", async () => {
+    const store = await makeStore()
+    await seed(store, "a", A)
+    await seed(store, "b", "- b\n  id:: blk_b000000000\n")
+    await applyOpsToStore(store, demoteOps(await store.getGraph(), "b"))
+    // Demoted, b is a block: the block delete is its delete.
+    await applyOpsToStore(store, deleteBlockOps("b", await store.getGraph()))
+    const rows = await store.getAllRows()
+    expect(rows.nodes.find((node) => node.id === "b")?.deleted_at).toEqual(expect.any(Number))
+    expect(deletedNotesOf(rows)).toEqual([])
+    expect(restoreNoteOps("b", rows)).toEqual([])
+  })
+
+  it("lists a deleted promoted heading by its root link, whatever its type", async () => {
+    const store = await makeStore()
+    await seed(store, "a", "# Calls\n  id:: blk_calls00000\n  - Monday\n    id:: blk_monday0000\n")
+    await applyOpsToStore(store, promoteOps(await store.getGraph(), "blk_calls00000"))
+    await applyOpsToStore(store, deleteNoteOps("blk_calls00000", await store.getGraph()))
+    const listed = deletedNotesOf(await store.getAllRows())
+    expect(listed.map((note) => [note.id, note.blocks])).toEqual([["blk_calls00000", 1]])
+    await restore(store, "blk_calls00000")
+    const graph = await store.getGraph()
+    expect(isRootHeld(graph, "blk_calls00000")).toBe(true)
+    expect(graph.nodes.get("blk_calls00000")?.type).toBe("h1")
+  })
+
+  it("lists a note deleted before migration 0035 by its type, and restores it under the root", async () => {
+    const store = await makeStore()
+    await seed(store, "a", A)
+    // Deleted before the root held every note: no root link row names it.
+    await applyOpsToStore(store, [
+      { op: "create", id: "old", type: "note", text: "Old", props: null },
+      {
+        op: "create",
+        id: "blk_old0000000",
+        type: "text",
+        text: "kept",
+        props: null,
+        notesId: "old",
+      },
+      { op: "link", source: "old", destination: "blk_old0000000", sortKey: "a0" },
+    ])
+    await applyOpsToStore(store, [
+      { op: "delete", id: "old" },
+      { op: "delete", id: "blk_old0000000" },
+    ])
+    const rows = await store.getAllRows()
+    expect(deletedNotesOf(rows).map((note) => [note.id, note.blocks])).toEqual([["old", 1]])
+    const ops = restoreNoteOps("old", rows)
+    // The root holds it again, last: after a, the one note it holds.
+    expect(ops.at(-1)).toMatchObject({ op: "link", source: CORPUS_ROOT_ID, destination: "old" })
+    await applyOpsToStore(store, ops)
+    const graph = await store.getGraph()
+    expect(isRootHeld(graph, "old")).toBe(true)
+    expect(await noteOf(store, "old")).toBe("kept\n  id:: blk_old0000000\n")
   })
 })
