@@ -308,6 +308,25 @@ describe("replica sync queue", () => {
     expect(replicaDiagnostics().cursorConfirmed).toBe(true)
   })
 
+  it("cuts a run by bytes as well, and sends an oversize event alone", async () => {
+    const { handle, server, save } = createTestSync({ chunkBytes: 1_000 })
+    const events = [
+      create("a"),
+      create("b"),
+      edit("big", "x".repeat(3_000)),
+      create("c"),
+      create("d"),
+    ]
+    save(["a"], events)
+    await advance(handle, DEBOUNCE)
+
+    const puts = server.puts()
+    expect(puts.map((p) => p.events?.events.length)).toEqual([2, 1, 2])
+    expect(puts[1].events?.events[0].entity_id).toBe("big")
+    expect(puts.flatMap(sent)).toEqual(events.map((event) => event.id))
+    expect(puts.map((p) => p.events?.cursor !== undefined)).toEqual([false, false, true])
+  })
+
   it("refreshes the session and retries once on a 401", async () => {
     const { handle, server, auth, save } = createTestSync()
     server.failNext.push(401)

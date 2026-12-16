@@ -406,6 +406,40 @@ describe("opsToKeyEvents", () => {
     expect(typed).toHaveLength(1)
     expect(typed[0]).toMatchObject({ id: "e3", value: "xyz", base_seq: 4 })
   })
+
+  it("coalesces settled edits of a listed props key as it does text", () => {
+    const row = (key: string, value: unknown, at: number, base: number | null): KeyEvent => ({
+      id: `e${at}`,
+      entity: "block",
+      entity_id: "a",
+      action: "set",
+      key,
+      value,
+      batch: "b",
+      device: "d",
+      base_seq: base,
+      at,
+      v: KEY_EVENT_VERSION,
+    })
+    const scene = coalesceTypingKeys([
+      row("props.scene", { n: 1 }, 1, 4),
+      row("props.scene", { n: 2 }, 2, 5),
+      row("props.scene", { n: 3 }, 3, 5),
+    ])
+    expect(scene).toHaveLength(1)
+    expect(scene[0]).toMatchObject({ id: "e3", value: { n: 3 }, base_seq: 4 })
+
+    // A props key off the list keeps every event.
+    const align = coalesceTypingKeys([
+      row("props.align", "left", 1, 4),
+      row("props.align", "right", 2, 5),
+    ])
+    expect(align.map((event) => event.id)).toEqual(["e1", "e2"])
+
+    // A run is one key: text then scene does not merge.
+    const mixed = coalesceTypingKeys([row("text", "x", 1, 4), row("props.scene", {}, 2, 5)])
+    expect(mixed.map((event) => event.id)).toEqual(["e1", "e2"])
+  })
 })
 
 describe("validation", () => {

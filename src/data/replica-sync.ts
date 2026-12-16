@@ -53,6 +53,10 @@ import {
 
 const DEBOUNCE_MS = 2_000
 const CHUNK_EVENTS = 500
+/** How many bytes of events one request carries, as a target: well under the
+ * Worker's 16 MB body cap (`MAX_BODY_BYTES`), so a run of large props values
+ * (a diagram scene) never earns a 413 on every retry. */
+const CHUNK_BYTES = 4 * 1024 * 1024
 const BACKOFF_START_MS = 2_000
 const BACKOFF_MAX_MS = 60_000
 /** `fetch keepalive` bodies are capped around 64 KB; larger flushes go out as
@@ -91,6 +95,10 @@ export interface ReplicaSyncOptions {
   /** How many events one request carries, at most (`MAX_KEY_EVENTS_PER_PUT`
    * caps it; the replica cuts a run by bytes as well, `planKeyAppend`). */
   chunkEvents?: number
+  /** How many bytes of events one request carries, as a target: a run closes
+   * before the event that would pass it, and an event larger than this goes
+   * alone. */
+  chunkBytes?: number
   backoffStartMs?: number
   backoffMaxMs?: number
 }
@@ -123,6 +131,7 @@ export function startReplicaSync(options: ReplicaSyncOptions): ReplicaSyncHandle
   const auth: ReplicaAuth = options.auth ?? { ensureFreshToken, getAccessToken, withAuthRetry }
   const debounceMs = options.debounceMs ?? DEBOUNCE_MS
   const chunkEvents = Math.min(options.chunkEvents ?? CHUNK_EVENTS, MAX_KEY_EVENTS_PER_PUT)
+  const chunkBytes = options.chunkBytes ?? CHUNK_BYTES
   const backoffStartMs = options.backoffStartMs ?? BACKOFF_START_MS
   const backoffMaxMs = options.backoffMaxMs ?? BACKOFF_MAX_MS
 
@@ -256,8 +265,9 @@ export function startReplicaSync(options: ReplicaSyncOptions): ReplicaSyncHandle
     return String(lastCursorMs)
   }
 
-  /** The queue, through the events door, in runs of `chunkEvents`. Returns
-   * null when there was nothing to push. */
+  /** The queue, through the events door, in runs of at most `chunkEvents`
+   * and about `chunkBytes` (`chunkRuns`). Returns null when there was nothing
+   * to push. */
   async function pushEvents(
     events: KeyEvent[],
     keepalive: boolean,
@@ -266,9 +276,9 @@ export function startReplicaSync(options: ReplicaSyncOptions): ReplicaSyncHandle
     const cursor = nextCursor()
     const seqs: [string, number][] = []
     let committed: string | null = null
-    for (let index = 0; index < events.length; index += chunkEvents) {
-      const run = events.slice(index, index + chunkEvents)
-      const last = index + chunkEvents >= events.length
+    const runs = chunkRuns(events, chunkEvents, chunkBytes)
+    for (const [index, run] of runs.entries()) {
+      const last = index === runs.length - 1
       const result = await putEvents(run, last ? cursor : undefined, keepalive)
       seqs.push(...result.seqs)
       if (last) committed = result.cursor
@@ -390,4 +400,28 @@ export function startReplicaSync(options: ReplicaSyncOptions): ReplicaSyncHandle
       return queue
     },
   }
+}
+
+const encoder = new TextEncoder()
+
+/** Cut the queue into runs in order: a run closes at `maxEvents` events, or
+ * before the event that would take its JSON past `maxBytes`. An event larger
+ * than `maxBytes` on its own goes alone in its run. */
+function chunkRuns(events: KeyEvent[], maxEvents: number, maxBytes: number): KeyEvent[][] {
+  const runs: KeyEvent[][] = []
+  let run: KeyEvent[] = []
+  let bytes = 0
+  for (const event of events) {
+    // The event's JSON plus the comma between it and the next.
+    const size = encoder.encode(JSON.stringify(event)).length + 1
+    if (run.length > 0 && (run.length >= maxEvents || bytes + size > maxBytes)) {
+      runs.push(run)
+      run = []
+      bytes = 0
+    }
+    run.push(event)
+    bytes += size
+  }
+  if (run.length > 0) runs.push(run)
+  return runs
 }

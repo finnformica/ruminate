@@ -700,17 +700,24 @@ export function opsToKeyEvents(
   return events
 }
 
+/** The props keys whose settled edits coalesce like typing: large values
+ * (a diagram scene of 30 to 300 KB) that one session writes many times. Any
+ * other props key keeps every event. */
+const COALESCED_PROP_KEYS: readonly string[] = [`${PROPS_PREFIX}scene`]
+
 /**
- * Coalesce a typing run of key events (`coalesceTyping`): consecutive `set
- * text` rows on one block from one device, each within `windowMs` of the
- * last, become the final one, keeping the first's `base_seq`. Any other row
- * on the block ends the run.
+ * Coalesce a typing run of key events (`coalesceTyping`): consecutive `set`
+ * rows of one key (`text`, or one of `COALESCED_PROP_KEYS`) on one block from
+ * one device, each within `windowMs` of the last, become the final one,
+ * keeping the first's `base_seq`. Any other row on the block ends the run.
  */
 export function coalesceTypingKeys(events: readonly KeyEvent[], windowMs = 30_000): KeyEvent[] {
   const out: KeyEvent[] = []
   const open = new Map<string, number>()
   const typing = (event: KeyEvent) =>
-    event.entity === "block" && event.action === "set" && event.key === "text"
+    event.entity === "block" &&
+    event.action === "set" &&
+    (event.key === "text" || COALESCED_PROP_KEYS.includes(event.key))
   for (const event of events) {
     if (event.entity !== "block") {
       out.push(event)
@@ -719,7 +726,11 @@ export function coalesceTypingKeys(events: readonly KeyEvent[], windowMs = 30_00
     const at = open.get(event.entity_id)
     if (typing(event) && at !== undefined) {
       const previous = out[at]
-      if (previous.device === event.device && event.at - previous.at <= windowMs) {
+      if (
+        previous.key === event.key &&
+        previous.device === event.device &&
+        event.at - previous.at <= windowMs
+      ) {
         out[at] = { ...event, base_seq: previous.base_seq }
         continue
       }
