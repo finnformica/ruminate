@@ -654,6 +654,20 @@ write.
 - **Full pushes** read every row from the store and chunk them with all node
   rows before any link rows (the link table's foreign keys); the cursor rides
   only the final chunk.
+- **Byte cap (2026-12-16).** The events push cuts the queue into runs in
+  order. A run closes at 500 events, or before the event that takes its JSON
+  past 4 MB (`CHUNK_BYTES`, `chunkRuns`). The Worker refuses a body over
+  16 MB (`MAX_BODY_BYTES`), so a run of large props values (a diagram scene
+  of 30 to 300 KB) never earns a 413 on every retry. An event larger than
+  4 MB goes alone in its run. An event larger than 16 MB still gets a 413.
+- **Coalesced keys.** Before an event lands in the log, `coalesceTypingKeys`
+  merges a run from one device, each event within 30 s of the last, into the
+  last event with the first `base_seq`. `set text` has one run per block, and
+  any other row on the block ends it. A props key under
+  `COALESCED_PROP_PREFIXES` (now `props.xel.`, one key per diagram element)
+  has one run per (block, key), of `set` and `unset` rows: a row of another
+  `props.xel.` key leaves it open, and any other row on the block ends it.
+  Every other props key (`props.xel_meta` too) keeps each event.
 - **Every tab pushes its own edits.** Per-row last-writer-wins at the replica
   makes concurrent tab pushes safe.
 - **Auth.** Same-origin fetch (the `gh_refresh` cookie rides along) plus the
