@@ -169,8 +169,8 @@ export interface BlockEditorApi {
   requestImage?: (key: string) => void
   /** Expand an image block's picture (the lightbox). */
   openImage?: (id: string) => void
-  /** Open a diagram as its page (docs/diagrams.md): the row focused, its
-   * drawing above its children. */
+  /** Open a diagram in its editor (docs/diagrams.md): a modal over the
+   * note, the whole screen on a phone. The row is not selected. */
   openDiagram?: (key: string) => void
   /** Put a board at this row (the slash menu's "Board", docs/boards.md):
    * one that exists, or a new one, as the picker decides — with the row's

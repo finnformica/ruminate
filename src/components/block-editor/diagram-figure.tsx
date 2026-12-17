@@ -16,7 +16,9 @@ import { FigureFrame } from "./figure-frame"
  * frame every figure has, with its caption beneath. Never the live canvas:
  * that loads only when the diagram opens. Before there is a preview (a new,
  * empty diagram, or one whose preview has not been made yet) a placeholder
- * card stands in. A click opens the diagram as its page.
+ * card stands in. A click opens the diagram in its editor, over the note
+ * (`DiagramEditor`); the row is not selected. The preview follows the
+ * theme: in the dark it takes Excalidraw's own dark filter.
  */
 export function DiagramFigure({
   block,
@@ -47,13 +49,12 @@ export function DiagramFigure({
   const title = block.text.trim()
 
   const open = (event: React.MouseEvent) => {
+    // Not the row's click: the row is neither selected nor focused.
     event.stopPropagation()
-    if (api.openDiagram && !api.readOnly) {
-      api.select(occurrence.key)
-      api.openDiagram(occurrence.key)
-    } else {
-      api.activate?.(occurrence.key)
-    }
+    // A row that opens something (a search result) opens it; in a note the
+    // diagram opens in its editor.
+    if (api.activate) api.activate(occurrence.key)
+    else api.openDiagram?.(occurrence.key)
   }
 
   return (
@@ -84,7 +85,14 @@ export function DiagramFigure({
               fit={boxed ? "cover" : "natural"}
               detail="auto"
               lazy
-              className={cx("bg-[#ffffff]", boxed && "w-full")}
+              // One PNG, exported light. In the dark theme it takes the filter
+              // Excalidraw draws its own dark canvas with (`THEME_FILTER`,
+              // `.excalidraw.theme--dark canvas`), so the preview and the
+              // open canvas show the same colours.
+              className={cx(
+                "bg-[#ffffff] dark:[filter:invert(93%)_hue-rotate(180deg)]",
+                boxed && "w-full",
+              )}
               maxHeight={boxed ? undefined : FIGURE_MAX_HEIGHT}
               onState={setState}
             />

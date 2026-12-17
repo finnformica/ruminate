@@ -21,7 +21,10 @@ A diagram is one block of type `diagram` (`src/blocks/registry.ts`,
 
 - **Nested in a note**, a diagram is a figure (`src/blocks/figure.ts`): its
   preview in the figure frame, with its title as the caption. A click opens
-  it as its page (the focused view, `?block=<id>`).
+  it in its editor, over the note (below); so does Enter on its selected
+  row. The row is not selected by the click. It opens as its page (the
+  focused view, `?block=<id>`) from the row's focus action (`f`) and the
+  breadcrumb, never from a click.
 - **Held by the root**, a diagram is a note (docs/tenant-root.md): the notes
   page lists it, and `/notes/<id>` opens it. New menu > New diagram makes one
   this way (`src/data/new-diagram.ts`). Untitled, the lists name it "Empty
@@ -138,16 +141,33 @@ agent drew it, or the upload failed) gets one when its page opens. Signed
 out, offline or with images off, the row keeps its preview, or a placeholder
 card.
 
+The preview follows the theme with one PNG. It is exported light; in the dark
+theme the row draws it under the filter Excalidraw draws its own dark canvas
+with (`invert(93%) hue-rotate(180deg)`, its `THEME_FILTER`, applied as
+`.excalidraw.theme--dark canvas { filter: var(--theme-filter) }`). The live
+dark canvas is the light drawing under that filter, so the two match (Finn,
+2026-12-17: "the image or preview of the diagram does not (and should)").
+
 ## The page and the editor
+
+`DiagramEditor` (`src/components/diagram/diagram-editor.tsx`) is the canvas
+in edit mode over everything, with **Done**: a modal over the note from
+640 px up, the whole screen below that. A click on a diagram in a note opens
+it (Finn, 2026-12-17: "it should instead just open a modal to edit it").
+Escape with nothing selected, Done, or a click on the scrim closes it; the
+canvas settles, then the preview is made again.
 
 `DiagramPage` (`src/components/diagram/diagram-page.tsx`) draws the canvas in
 view mode (pan and zoom) between the title and the outline of the block's
-children. **Edit** opens edit mode: in place from 640 px up, and below that a
-full-screen editor with **Done**. An empty drawing opens in edit mode on a
-wide screen. Escape with nothing selected leaves edit mode.
+children. **Edit** opens edit mode: in place from 640 px up, and below that
+the same `DiagramEditor`. An empty drawing opens in edit mode on a wide
+screen. Escape with nothing selected leaves edit mode.
+
+Both share the writes (`use-diagram.ts`): the settle, the size rule and the
+preview.
 
 The canvas (`src/components/diagram/excalidraw-canvas.tsx`) is Excalidraw with
-its UI turned off by props alone — no CSS over it and no editor UI of our own:
+its UI turned off by props, and no editor UI of our own:
 
 ```tsx
 <Excalidraw
@@ -171,9 +191,21 @@ its UI turned off by props alone — no CSS over it and no editor UI of our own:
 </Excalidraw>
 ```
 
-No `WelcomeScreen` and no `Footer` child. What stays: the canvas, the shape
-toolbar, and the menu button, which no prop hides (its menu is empty). A
-pasted or dropped picture is refused.
+No `WelcomeScreen` and no `Footer` child. A pasted or dropped picture is
+refused.
+
+What no prop turns off is hidden by one small rule,
+`src/components/diagram/excalidraw-chrome.css` (Finn's call, 2026-12-17; flip
+it by deleting its import):
+
+- the menu button, whose menu is empty;
+- the bottom bar in view mode, which holds only the menu button there;
+- the extra-tools button (frame, web embed, laser pointer, Mermaid) and the
+  toolbar's divider.
+
+What stays: the canvas, the shape toolbar, the side bar (library, lock,
+hand), and in edit mode undo and redo, and for a selected element the
+palette, duplicate and delete. The tools' keyboard shortcuts still work.
 
 The canvas wrapper stops `keydown` from reaching the outline and the app's
 shortcuts, as the code language field does (`code-language.tsx`).

@@ -48,6 +48,7 @@ import type { BlockActions } from "./block-actions"
 import { rootKeys } from "../../blocks/view"
 import { subtreeKeysWithChildren } from "../../blocks/default-collapsed"
 import { NoteTitle } from "./note-title"
+import { DiagramEditor } from "../diagram/diagram-editor"
 import { DiagramPage } from "../diagram/diagram-page"
 import { useCoarsePointer } from "../../hooks/coarse-pointer"
 import { useSetPinned } from "../../hooks/pins"
@@ -1687,6 +1688,12 @@ export function BlockEditor({
       }
       if (!BROWSE_COMMANDS.has(name)) return false
     }
+    // Enter on a selected diagram opens its editor, as a click on it does
+    // (docs/diagrams.md); its title is edited from a click on the title.
+    if (name === "enterEdit" && mode === "select" && doc.blocks[idOfKey(key)]?.type === "diagram") {
+      setDiagramEditor(idOfKey(key))
+      return true
+    }
     const result = runCommand(name, input)
     applyResult(result)
     return result.handled
@@ -1947,6 +1954,8 @@ export function BlockEditor({
   // an empty paragraph/bullet, so "/image" on a blank line puts the picture
   // on that line. Several files arrive in order, each its own undo step.
   const [lightbox, setLightbox] = useState<string | null>(null)
+  // The diagram open in its editor (docs/diagrams.md), by block id.
+  const [diagramEditor, setDiagramEditor] = useState<string | null>(null)
   /**
    * Put pictures in, then send them up.
    *
@@ -2538,7 +2547,7 @@ export function BlockEditor({
       onImageUpload && !readOnly ? (key, files) => void insertImages(key, files) : undefined,
     requestImage: onImageUpload && !readOnly ? requestImage : undefined,
     openImage: (id) => setLightbox(id),
-    openDiagram: (key) => navigateFocus(idOfKey(key)),
+    openDiagram: (key) => setDiagramEditor(idOfKey(key)),
     requestBoard: onRequestBoard && !readOnly ? requestBoard : undefined,
     linkToBlock: readOnly ? undefined : linkToBlock,
     updateLink: readOnly ? undefined : updateLink,
@@ -3308,6 +3317,14 @@ export function BlockEditor({
         block={lightbox ? (doc.blocks[lightbox] ?? null) : null}
         onClose={() => setLightbox(null)}
       />
+      {diagramEditor ? (
+        <DiagramEditor
+          id={diagramEditor}
+          title={doc.blocks[diagramEditor]?.text ?? ""}
+          readOnly={readOnly}
+          onClose={() => setDiagramEditor(null)}
+        />
+      ) : null}
       {!coarse && !readOnly && navigable ? (
         <SelectionBar
           open={selectedKeys.length > 1 && keyboardActive}

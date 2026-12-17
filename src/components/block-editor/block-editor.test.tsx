@@ -22,6 +22,11 @@ import {
 // graph behind; the tests read what the menu asked for instead.
 const pins = vi.hoisted(() => ({ setPinned: vi.fn() }))
 vi.mock("../../hooks/pins", () => ({ useSetPinned: () => pins.setPinned }))
+// The diagram canvas is Excalidraw, lazily: a stub stands in (docs/diagrams.md).
+vi.mock("../diagram/diagram-canvas", () => ({
+  DiagramCanvas: () => <div data-testid="diagram-canvas-stub" />,
+  exportDiagramPng: async () => null,
+}))
 
 // The context menu (Base UI) measures its popup with a ResizeObserver and
 // scrolls the highlighted item into view; jsdom implements neither.
@@ -3921,6 +3926,51 @@ describe("BlockEditor images", () => {
     })
     const lightbox = screen.getByTestId("image-lightbox")
     expect(lightbox.querySelector("img")!.alt).toBe("Wide")
+  })
+})
+
+describe("BlockEditor diagrams", () => {
+  // The editor reads the diagram from the graph: an id the signed-out sample
+  // graph holds (src/data/sample-graph.ts).
+  const DIAGRAM = "blk_welcome001"
+  const doc: BlockDoc = {
+    props: null,
+    rootBlockIds: ["a", DIAGRAM],
+    blocks: {
+      a: { id: "a", type: "text", text: "Before", children: [] },
+      [DIAGRAM]: { id: DIAGRAM, type: "diagram", text: "Flow", children: [] },
+    },
+  }
+
+  it("a click on a diagram opens its editor, and leaves the selection alone", async () => {
+    const { container } = render(<Harness initialDoc={doc} />)
+    const before = highlightedText(container)
+    await act(async () => {
+      fireEvent.click(container.querySelector('[data-testid="diagram-placeholder"]')!)
+    })
+    const editor = screen.getByTestId("diagram-editor")
+    expect(editor.getAttribute("aria-label")).toBe("Flow")
+    expect(highlightedText(container)).toBe(before)
+    expect(highlightedText(container)).not.toBe("Flow")
+    // Done closes it.
+    await act(async () => {
+      fireEvent.click(within(editor).getByRole("button", { name: "Done" }))
+    })
+    expect(screen.queryByTestId("diagram-editor")).toBeNull()
+  })
+
+  it("Enter on a selected diagram opens its editor rather than editing its title", async () => {
+    const { container } = render(<Harness initialDoc={doc} />)
+    const root = editorRoot(container)
+    await act(async () => {
+      root.focus()
+      fireEvent.keyDown(root, { key: "ArrowDown" })
+    })
+    await act(async () => {
+      fireEvent.keyDown(root, { key: "Enter" })
+    })
+    expect(screen.getByTestId("diagram-editor")).toBeTruthy()
+    expect(container.querySelector("textarea")).toBeNull()
   })
 })
 
