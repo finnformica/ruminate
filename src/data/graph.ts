@@ -58,10 +58,20 @@ export const BOARD_TYPE = "board"
 export const TRACKER_TYPE = "tracker"
 
 /**
+ * When the root became complete: the start of 2026-12-15 (UTC), the day
+ * migration 0035 ran in production and gave every note its root link
+ * (docs/tenant-root.md). Before it, a note was its type; from it on, only a
+ * live root link makes a page. The two history reads (`wasNoteType`) ask
+ * only of a time before it.
+ */
+export const ROOT_LINKS_SINCE = Date.UTC(2026, 11, 15)
+
+/**
  * HISTORY: the types a note's node had before the tenant root was the truth
- * (docs/tenant-root.md). Read only where the log is folded as it stood then
- * (a calendar day before migration 0035) or a deletion from then is
- * restored. Nothing else asks a block's type whether it is a page.
+ * (docs/tenant-root.md). Read only for a time before `ROOT_LINKS_SINCE`:
+ * where the log is folded as it stood then (a calendar day) or a deletion
+ * from then is restored. Nothing else asks a block's type whether it is a
+ * page.
  */
 export function wasNoteType(type: string): boolean {
   return type === "note" || type === BOARD_TYPE || type === TRACKER_TYPE

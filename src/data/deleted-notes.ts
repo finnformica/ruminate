@@ -1,6 +1,16 @@
 import { isTombstoned, type LinkRow, type NodeRow } from "../../worker/handlers/replica-payload"
 import type { NoteId } from "../schema"
-import { CHILD_KIND, CORPUS_ROOT_ID, ROOT_TYPE, sortKeyBetween, wasNoteType } from "./graph"
+import {
+  BOARD_TYPE,
+  CHILD_KIND,
+  CORPUS_ROOT_ID,
+  PAGE_TYPE,
+  ROOT_LINKS_SINCE,
+  ROOT_TYPE,
+  isLegacyBoard,
+  sortKeyBetween,
+  wasNoteType,
+} from "./graph"
 import { emittedNoteTitle } from "./note-identity"
 import type { Op } from "./ops"
 
@@ -59,11 +69,21 @@ function rootLinksIn(rows: CorpusRows): Map<string, boolean> {
 /**
  * Was this node a note when it was deleted? Its root link row says so: a
  * live one, yes; a deleted one (a demoted note), no. A node no root link row
- * names was deleted before migration 0035, which links no deleted note:
- * the type of that time decides, so an old delete can still be undone.
+ * names, deleted before `ROOT_LINKS_SINCE` (migration 0035, which links no
+ * deleted note), is judged by the type of that time, so an old delete can
+ * still be undone. Deleted since, it was no page: only a root link made one.
  */
 const wasNote = (node: NodeRow, rootLinks: ReadonlyMap<string, boolean>) =>
-  rootLinks.get(node.id) ?? wasNoteType(node.type)
+  rootLinks.get(node.id) ??
+  (node.deleted_at !== undefined &&
+    node.deleted_at < ROOT_LINKS_SINCE &&
+    wasNoteType(node.type))
+
+/** The type a block comes back with: its own, except the old `note`, which
+ * is gone (docs/tenant-root.md, step 3) — a plain page, or a board for a
+ * board from before migrations/0020. */
+const restoredType = (node: NodeRow): string =>
+  node.type !== "note" ? node.type : isLegacyBoard(node) ? BOARD_TYPE : PAGE_TYPE
 
 /** The deleted notes the rows hold, newest deletion first. */
 export function deletedNotesOf(rows: CorpusRows): DeletedNote[] {
@@ -109,7 +129,7 @@ export function restoreNoteOps(noteId: NoteId, rows: CorpusRows): Op[] {
     ops.push({
       op: "create",
       id,
-      type: node.type,
+      type: restoredType(node),
       text: node.text,
       props: node.props,
     })

@@ -8,7 +8,7 @@ import type { NoteStore } from "./note-store"
 import { deleteBlockOps, deleteNoteOps, docToOps, type Op } from "./ops"
 import { createNodeSqlDriver } from "./sql-node-test-driver"
 import { openSqlNoteStore } from "./sql-note-store"
-import { applyOpsToStore } from "./store-test-support"
+import { applyOpsToStore, testEventContext } from "./store-test-support"
 import { demoteOps, promoteOps, rootLinkOps } from "./tenant-root"
 
 async function makeStore() {
@@ -35,6 +35,10 @@ async function restore(store: NoteStore, id: string): Promise<Op[]> {
   await applyOpsToStore(store, ops)
   return ops
 }
+
+/** A flush from before migration 0035 (docs/tenant-root.md): the only time
+ * a note-typed block that no root link names was a note. */
+const BEFORE_0035 = testEventContext({ at: Date.UTC(2026, 10, 1) })
 
 const A =
   "- one\n  id:: blk_one0000000\n- two\n  id:: blk_two0000000\n  - deep\n    id:: blk_deep000000\n"
@@ -234,25 +238,28 @@ describe("a deleted note's root link decides (docs/tenant-root.md)", () => {
     expect(graph.nodes.get("blk_calls00000")?.type).toBe("h1")
   })
 
-  it("lists a note deleted before migration 0035 by its type, and restores it under the root", async () => {
-    const store = await makeStore()
+  /** A note of type `note` with one block, deleted at `at`: no root link
+   * row names it, as before migration 0035. */
+  async function deletedUnlinkedNote(store: NoteStore, at: number) {
     await seed(store, "a", A)
-    // Deleted before the root held every note: no root link row names it.
     await applyOpsToStore(store, [
       { op: "create", id: "old", type: "note", text: "Old", props: null },
-      {
-        op: "create",
-        id: "blk_old0000000",
-        type: "text",
-        text: "kept",
-        props: null,
-      },
+      { op: "create", id: "blk_old0000000", type: "text", text: "kept", props: null },
       { op: "link", source: "old", destination: "blk_old0000000", sortKey: "a0" },
     ])
-    await applyOpsToStore(store, [
-      { op: "delete", id: "old" },
-      { op: "delete", id: "blk_old0000000" },
-    ])
+    await applyOpsToStore(
+      store,
+      [
+        { op: "delete", id: "old" },
+        { op: "delete", id: "blk_old0000000" },
+      ],
+      testEventContext({ at }),
+    )
+  }
+
+  it("lists a note deleted before migration 0035 by its type, and restores it under the root as text", async () => {
+    const store = await makeStore()
+    await deletedUnlinkedNote(store, Date.UTC(2026, 10, 1))
     const rows = await store.getAllRows()
     expect(deletedNotesOf(rows).map((note) => [note.id, note.blocks])).toEqual([["old", 1]])
     const ops = restoreNoteOps("old", rows)
@@ -261,7 +268,15 @@ describe("a deleted note's root link decides (docs/tenant-root.md)", () => {
     await applyOpsToStore(store, ops)
     const graph = await store.getGraph()
     expect(isRootHeld(graph, "old")).toBe(true)
+    // The `note` type is gone: it comes back a plain page.
+    expect(graph.nodes.get("old")?.type).toBe("text")
     expect(await noteOf(store, "old")).toBe("kept\n  id:: blk_old0000000\n")
+  })
+
+  it("lists no note for a note-typed block deleted since migration 0035 with no root link", async () => {
+    const store = await makeStore()
+    await deletedUnlinkedNote(store, Date.now())
+    expect(deletedNotesOf(await store.getAllRows())).toEqual([])
   })
 
   it("brings back a demoted board the note held as a row, with the note", async () => {
@@ -295,10 +310,14 @@ describe("a deleted note's root link decides (docs/tenant-root.md)", () => {
       { op: "create", id: "old", type: "note", text: "Old", props: null },
       { op: "create", id: "blk_basket0000", type: "text", text: "loose", props: null },
     ])
-    await applyOpsToStore(store, [
-      { op: "delete", id: "old" },
-      { op: "delete", id: "blk_basket0000" },
-    ])
+    await applyOpsToStore(
+      store,
+      [
+        { op: "delete", id: "old" },
+        { op: "delete", id: "blk_basket0000" },
+      ],
+      BEFORE_0035,
+    )
     const rows = await store.getAllRows()
     expect(deletedNotesOf(rows).map((note) => [note.id, note.blocks])).toEqual([["old", 1]])
     await applyOpsToStore(store, restoreNoteOps("old", rows))
@@ -316,11 +335,15 @@ describe("a deleted note's root link decides (docs/tenant-root.md)", () => {
     ])
     // One flush: the old note, its basket block, and `one` of a — deleted on
     // its own, its link from a kept as a delete keeps its links.
-    await applyOpsToStore(store, [
-      { op: "delete", id: "old" },
-      { op: "delete", id: "blk_basket0000" },
-      { op: "delete", id: "blk_one0000000" },
-    ])
+    await applyOpsToStore(
+      store,
+      [
+        { op: "delete", id: "old" },
+        { op: "delete", id: "blk_basket0000" },
+        { op: "delete", id: "blk_one0000000" },
+      ],
+      BEFORE_0035,
+    )
     const ops = restoreNoteOps("old", await store.getAllRows())
     const revived = ops.filter((op) => op.op === "create").map((op) => (op as { id: string }).id)
     expect(revived.sort()).toEqual(["blk_basket0000", "old"])
@@ -334,11 +357,11 @@ describe("a deleted note's root link decides (docs/tenant-root.md)", () => {
       { op: "create", id: "blk_basket0000", type: "text", text: "loose", props: null },
     ])
     const graph = await store.getGraph()
-    await applyOpsToStore(store, [
-      { op: "delete", id: "old" },
-      { op: "delete", id: "blk_basket0000" },
-      ...deleteNoteOps("a", graph),
-    ])
+    await applyOpsToStore(
+      store,
+      [{ op: "delete", id: "old" }, { op: "delete", id: "blk_basket0000" }, ...deleteNoteOps("a", graph)],
+      BEFORE_0035,
+    )
     const ops = restoreNoteOps("old", await store.getAllRows())
     expect(ops.filter((op) => op.op === "create").map((op) => (op as { id: string }).id)).toEqual([
       "old",

@@ -7,6 +7,7 @@ import {
   CHILD_KIND,
   CORPUS_ROOT_ID,
   buildGraphSnapshot,
+  ROOT_LINKS_SINCE,
   wasNoteType,
   isRootHeld,
   noteDoc,
@@ -312,8 +313,8 @@ function changesOf(
 ): NoteChange[] {
   const first = run[0]
   const before = sorted.filter((event) => place(event, first) < 0)
-  const graphBefore = graphOf(assembleLogState(foldKeys(before)))
-  const graphAfter = graphOf(assembleLogState(foldKeys([...before, ...run])))
+  const graphBefore = graphOf(assembleLogState(foldKeys(before)), first.at)
+  const graphAfter = graphOf(assembleLogState(foldKeys([...before, ...run])), first.at)
 
   const touched = new Set<string>()
   for (const event of run) {
@@ -336,23 +337,24 @@ function changesOf(
 }
 
 /**
- * The live graph a state describes, with the root as migrations/0035 made
- * it. A day before 2026-12-15 folds to a state where the root held only the
- * notes dragged into an order: 0035's root links carry its own stamp, so the
- * fold of an earlier day has none. A node of a note kind that no root link
- * row names, live or deleted, is a note of that time, and is given the link
- * 0035 wrote for it. A demoted note has a deleted root link row, so it is
- * given none: the root, not the type, says what a note is
- * (docs/tenant-root.md).
+ * The live graph a state describes, as at `at`, with the root as
+ * migrations/0035 made it. A time before `ROOT_LINKS_SINCE` folds to a
+ * state where the root held only the notes dragged into an order: 0035's
+ * root links carry its own stamp, so the fold of an earlier time has none.
+ * Then, and only then, a node of a note kind that no root link row names,
+ * live or deleted, is a note of that time, and is given the link 0035 wrote
+ * for it. A demoted note has a deleted root link row, so it is given none.
+ * From `ROOT_LINKS_SINCE` on only a live root link makes a page, as on the
+ * notes page and in the basket (docs/tenant-root.md).
  */
-function graphOf(state: LogState): GraphSnapshot {
+function graphOf(state: LogState, at: number): GraphSnapshot {
   const rows = projectRows(state)
   const named = new Set<string>()
   for (const link of rows.links) {
     if (link.source_id === CORPUS_ROOT_ID) named.add(link.destination_id)
   }
   const before0035: LinkRow[] = []
-  for (const node of rows.nodes) {
+  for (const node of at < ROOT_LINKS_SINCE ? rows.nodes : []) {
     if (node.deleted_at !== undefined || named.has(node.id) || !wasNoteType(node.type)) continue
     before0035.push({
       source_id: CORPUS_ROOT_ID,
