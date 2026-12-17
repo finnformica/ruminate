@@ -87,8 +87,8 @@ export function isLegacyBoard(node: { type: string; props: string | null }): boo
  * note because its node was typed `note` (`noteIds`), never because the root
  * held it. Since migrations/0035 the root holds every note, and
  * `src/data/tenant-root.ts` keeps it so (a root link for every note made,
- * and the Promote and Demote gestures). This is step 1 of 3: the lists still
- * read the type, and step 2 reads the root instead.
+ * and the Promote and Demote gestures). Since step 2 the root is the truth:
+ * a note is a block the root holds (`isRootHeld`), whatever its type.
  *
  * It is not a block and not a note, so the handful of passes that sweep every
  * node looking for one or the other skip it explicitly — `isCorpusRoot` is
@@ -111,15 +111,25 @@ export function isCorpusRoot(node: { id: string; type: string }): boolean {
   return node.type === ROOT_TYPE
 }
 
+/** Is this block a note: does the corpus root hold it with a live link
+ * (docs/tenant-root.md)? The one answer to "is it top level", whatever its
+ * type. */
+export function isRootHeld(graph: GraphSnapshot, id: string): boolean {
+  return (
+    graph.nodes.has(id) &&
+    (graph.parentLinks.get(id) ?? []).some((link) => link.source_id === CORPUS_ROOT_ID)
+  )
+}
+
 /**
- * The manual note order: the ids the corpus root holds, in sort-key order.
- * Empty when no order has been set (nothing has been dragged yet), and it may
- * name notes that no longer exist — a delete leaves its link row behind so a
- * restore comes back to the same place (see the module header), so callers
- * filter against the live nodes.
+ * Does this block open as a page of its own (`noteView`)? When it is a note:
+ * a block the root holds, whatever its type — or the root of a slice someone
+ * shared, which the merged graph names (`sharedRoots`): a slice carries no
+ * root of its own. Never by type: a demoted note is a block, and opens
+ * focused in a note (`blockView`).
  */
-export function noteOrderIds(graph: GraphSnapshot): string[] {
-  return childIdsOf(graph, CORPUS_ROOT_ID)
+export function opensAsNote(graph: GraphSnapshot, id: string): boolean {
+  return isRootHeld(graph, id) || (graph.sharedRoots?.has(id) ?? false)
 }
 
 interface GraphParts {
@@ -391,6 +401,13 @@ export interface GraphSnapshot {
    * basket's roots, the walk upstream) reads it in O(1).
    */
   parentLinks: Map<string, LinkRow[]>
+  /**
+   * The roots of the slices other people shared, in the graph the UI reads
+   * (`mergeSnapshots`, `publish` in src/data/shared-mode.ts): a slice carries
+   * no corpus root, so these are its notes (`opensAsNote`). Absent on the
+   * user's own graph.
+   */
+  sharedRoots?: ReadonlySet<string>
 }
 
 /** Parent order: by source id — unique per destination, so never a tie. */
@@ -886,17 +903,19 @@ export function docFromGraph(rootIds: string[], graph: GraphSnapshot): BlockDoc 
  * A note's doc — what the note page edits: the note's children as the roots,
  * and the note's props (with `title` put back from the note node's `text` —
  * `note-identity.ts`) as the doc's props, so `docToParts` of this doc is the
- * note's rows and `serialize` of it is the note's rollup. Null when the note
- * node does not exist.
+ * note's rows and `serialize` of it is the note's rollup. A projection of any
+ * node, as the markdown export is: whether the node is a note — opens as a
+ * page — is `noteView`'s question. Null when the node does not exist.
  */
 export function noteDoc(noteId: string, graph: GraphSnapshot): BlockDoc | null {
-  return noteView(noteId, graph)?.doc ?? null
+  return walkNoteView(noteId, graph)?.doc ?? null
 }
 
 /**
  * A note's view: `noteDoc`, walked lazily by the reader's fold rule — the
- * note page's doc, and the keys it folded. Null when the note node does not
- * exist. Without a rule, every occurrence is open (`noteDoc`).
+ * note page's doc, and the keys it folded. Null when the node does not
+ * exist or is not a note (`opensAsNote`): a demoted note opens focused in a
+ * note, never as a page. Without a rule, every occurrence is open.
  */
 export function noteView(
   noteId: string,
@@ -906,8 +925,21 @@ export function noteView(
   narrowing?: WalkNarrowing,
   withhold?: boolean,
 ): GraphView | null {
+  if (!opensAsNote(graph, noteId)) return null
+  return walkNoteView(noteId, graph, expanded, pivots, narrowing, withhold)
+}
+
+/** The walk of a node as a page (`noteView`, `noteDoc`), whatever it is. */
+function walkNoteView(
+  noteId: string,
+  graph: GraphSnapshot,
+  expanded?: ExpandedRule,
+  pivots?: LinkPivots,
+  narrowing?: WalkNarrowing,
+  withhold?: boolean,
+): GraphView | null {
   const note = graph.nodes.get(noteId)
-  if (!note || !isNoteType(note.type)) return null
+  if (!note) return null
   const entries = noteEntries(note.props)
   const title = emittedNoteTitle(note.id, note.text)
   const props = title !== null ? { title, ...(entries ?? {}) } : entries
@@ -931,37 +963,29 @@ export function noteView(
 }
 
 /**
- * **The Root frame's rows** (docs/graph-walk.md, decision 5): every live
- * note, first the notes the corpus root links, in `sort_key` order, then
- * all the others by title. The rows the root does not link are added from
- * the note type, so no backfill of root links is needed. `exclude` leaves
- * notes out by id: the notes other people shared, which are listed apart.
- * They are the doc roots of the Root frame's walk (`rootView`).
+ * **The Root frame's rows** (docs/graph-walk.md, decision 5): the notes —
+ * the live blocks the corpus root holds, in `sort_key` order, whatever
+ * their type (docs/tenant-root.md, step 2). There is no fallback to the
+ * type: a block the root does not hold is not a row, and the root holds
+ * every note since migrations/0035. `exclude` leaves notes out by id: the
+ * notes other people shared, which are listed apart. They are the doc roots
+ * of the Root frame's walk (`rootView`).
  */
 export function rootChildIds(graph: GraphSnapshot, exclude?: ReadonlySet<string>): string[] {
-  const isRow = (id: string) =>
-    isNoteType(graph.nodes.get(id)?.type ?? "") && !(exclude?.has(id) ?? false)
-  const lead: string[] = []
+  const rows: string[] = []
   const seen = new Set<string>()
   for (const id of childIdsOf(graph, CORPUS_ROOT_ID)) {
-    if (seen.has(id) || !isRow(id)) continue
+    if (seen.has(id) || !graph.nodes.has(id) || (exclude?.has(id) ?? false)) continue
     seen.add(id)
-    lead.push(id)
+    rows.push(id)
   }
-  const rest: { id: string; title: string }[] = []
-  for (const node of graph.nodes.values()) {
-    if (seen.has(node.id) || !isRow(node.id)) continue
-    rest.push({ id: node.id, title: node.text })
-  }
-  rest.sort((a, b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id))
-  return [...lead, ...rest.map((row) => row.id)]
+  return rows
 }
 
 /**
  * **The Root frame's view** (docs/graph-walk.md, decision 5): the walk of
  * the corpus root, as `noteView` walks a note. Its rows are `rootChildIds`,
- * so a note the root does not link is still a row, and each note row walks
- * to its blocks by the same rule as any row. The doc has no props: Root's
+ * and each note row walks to its blocks by the same rule as any row. The doc has no props: Root's
  * name is its label (`ROOT_LABEL`), not node text. The corpus root node
  * may not exist yet (it is made by the first move, `moveNoteOps`): the view
  * is there all the same.
@@ -987,8 +1011,9 @@ export function rootView(
  * A block's view — the focused page: the block as the doc's one root, at
  * level 0 (always open; the editor draws it as the view's title), its
  * children the rows at level 1, walked by the same rule as a note is. A view
- * from any root is the same walk. Null when the block does not exist, or is
- * a note (a note is opened as a note).
+ * from any root is the same walk. Null when the block does not exist. Any
+ * block focuses, whatever its type: a demoted note is a block like any
+ * other (docs/tenant-root.md), and a note held as a row focuses there too.
  */
 export function blockView(
   blockId: string,
@@ -999,7 +1024,7 @@ export function blockView(
   withhold?: boolean,
 ): GraphView | null {
   const node = graph.nodes.get(blockId)
-  if (!node || isNoteType(node.type)) return null
+  if (!node) return null
   return walkGraph([blockId], graph, { expanded, startLevel: 0, pivots, narrowing, withhold })
 }
 
@@ -1068,11 +1093,10 @@ export function rollup(noteId: string, graph: GraphSnapshot): string | null {
  * block's own line, then everything beneath it, exactly the rows that view
  * shows. Focused in, this is what a note-level action works on, so what is
  * copied is what is on screen rather than the whole note it came from.
- * Returns null for a block the graph does not hold, or for a note node (a
- * note's rollup is `rollup`).
+ * Returns null for a block the graph does not hold.
  */
 export function blockRollup(blockId: string, graph: GraphSnapshot): string | null {
   const node = graph.nodes.get(blockId)
-  if (!node || isNoteType(node.type)) return null
+  if (!node) return null
   return serialize(docFromGraph([blockId], graph))
 }

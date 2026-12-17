@@ -1,11 +1,5 @@
 import { generateNKeysBetween } from "fractional-indexing"
-import {
-  CORPUS_ROOT_ID,
-  isNoteType,
-  noteOrderIds,
-  sortKeyBetween,
-  type GraphSnapshot,
-} from "./graph"
+import { CORPUS_ROOT_ID, rootChildIds, sortKeyBetween, type GraphSnapshot } from "./graph"
 import { notePropsOps } from "./note-meta"
 import type { Op } from "./ops"
 import { ensureRootOps } from "./tenant-root"
@@ -24,15 +18,16 @@ import type { NoteId } from "../schema"
  * docs/removing-views.md): the notes the root holds lead, in its
  * order, then the rest by title, and a drag of a row there writes them.
  *
- * The root was **ordering-only**: a note it did not hold was an ordinary
- * note with no manual position, and `orderedNoteIds` returned the placed
- * notes with everything else in the caller's fallback band. Since
- * migrations/0035 the root holds every note (docs/tenant-root.md): the
- * fallback band stays until step 2 reads the root, and is empty in practice.
+ * The root was **ordering-only** once: a note it did not hold was an
+ * ordinary note with no manual position. Since migrations/0035 the root
+ * holds every note, and since step 2 of docs/tenant-root.md a note IS a
+ * block the root holds: the order is the root's live children, whatever
+ * their type (`rootChildIds`).
  */
 
+/** A row a drag may move: a live block, not the root. */
 const isNote = (snapshot: GraphSnapshot, id: string) =>
-  isNoteType(snapshot.nodes.get(id)?.type ?? "")
+  snapshot.nodes.has(id) && id !== CORPUS_ROOT_ID
 
 /**
  * The manually placed notes, in their order — live notes only.
@@ -43,7 +38,7 @@ const isNote = (snapshot: GraphSnapshot, id: string) =>
  * bookkeeping.
  */
 export function orderedNoteIds(snapshot: GraphSnapshot): NoteId[] {
-  return noteOrderIds(snapshot).filter((id) => isNote(snapshot, id))
+  return rootChildIds(snapshot)
 }
 
 /** The key the root's link to each placed note carries. */

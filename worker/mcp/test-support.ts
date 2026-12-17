@@ -12,7 +12,8 @@
 
 import migration0007 from "../../migrations/0007_mcp_tokens.sql?raw"
 import migration0009 from "../../migrations/0009_mcp_token_usage.sql?raw"
-import { docToGraph } from "../../src/data/graph"
+import { generateKeyBetween } from "fractional-indexing"
+import { CHILD_KIND, CORPUS_ROOT_ID, ROOT_TYPE, docToGraph } from "../../src/data/graph"
 import type { SqlDriver } from "../../src/data/sql-driver"
 import { corpusPut } from "../handlers/replica-corpus"
 import { applyControlPlane, asFakeD1, createTenantTestDriver } from "../handlers/sqlite-test-driver"
@@ -121,6 +122,9 @@ export async function createMcpTestEnv(): Promise<McpTestEnv> {
 
   let rows = 0
   let statements = 0
+  // The last root key each user's seeds took: a seeded note is a root
+  // child, last in the order, as a note the app makes is (`withRootLinks`).
+  const rootKeys = new Map<number, string>()
 
   const tenant = (userId: number) =>
     forTenant(
@@ -175,7 +179,22 @@ export async function createMcpTestEnv(): Promise<McpTestEnv> {
       // blocks with no note, which is exactly the state the Unassigned basket
       // is defined against.
       const stamped = nodes.map((row) => (row.id === note.id ? row : { ...row, notes_id: note.id }))
-      await corpusPut(tenant(userId), { nodes: stamped, links }, updatedAt)
+      // A note is a block the tenant root holds (docs/tenant-root.md).
+      const sortKey = generateKeyBetween(rootKeys.get(userId) ?? null, null)
+      rootKeys.set(userId, sortKey)
+      const root = { id: CORPUS_ROOT_ID, type: ROOT_TYPE, text: "", props: null, updated_at: 0 }
+      const rootLink = {
+        source_id: CORPUS_ROOT_ID,
+        destination_id: note.id,
+        kind: CHILD_KIND,
+        sort_key: sortKey,
+        updated_at: updatedAt,
+      }
+      await corpusPut(
+        tenant(userId),
+        { nodes: [root, ...stamped], links: [...links, rootLink] },
+        updatedAt,
+      )
       return note.id
     },
     async measure(run) {

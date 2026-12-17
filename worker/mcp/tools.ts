@@ -53,6 +53,7 @@ import { blockId } from "../../src/blocks/id"
 import { imagePropsOf } from "../../src/blocks/image"
 import {
   isNoteType,
+  isRootHeld,
   NOTE_TYPE,
   NOTE_TYPES,
   parseProps,
@@ -62,6 +63,7 @@ import {
 } from "../../src/data/graph"
 import { propsEqual, validateProps } from "../../src/data/key-events"
 import { newBoardOps } from "../../src/data/boards"
+import { withRootLinks } from "../../src/data/tenant-root"
 import { newTrackerOps } from "../../src/data/tracker"
 import { noteFromNode } from "../../src/data/note-meta"
 import { generateNoteId } from "../../src/utils/note-id"
@@ -1405,7 +1407,11 @@ export const TOOLS: ToolDef[] = [
       // The exact write a person's own "New note" / "New board" / "New
       // tracker" path makes (`useCreateNote`, `newBoardOps`, `newTrackerOps`)
       // — a board also gets its default features, as theirs does.
-      const noteOps: Op[] =
+      // With its root link (`withRootLinks`, docs/tenant-root.md): the note
+      // is a note in the graph the summary below is read from, not only in
+      // the rows the row door writes.
+      const noteOps: Op[] = withRootLinks(
+        graph.snapshot,
         type === "board"
           ? newBoardOps(graph.snapshot, id, title)
           : type === "tracker"
@@ -1418,7 +1424,8 @@ export const TOOLS: ToolDef[] = [
                   text: title,
                   props: propsJson({ updated_at: new Date().toISOString() }),
                 },
-              ]
+              ],
+      )
 
       // `blocks` is planned against the note AFTER its own creation —
       // AND, for a board, its default features — so a block this call
@@ -1432,7 +1439,7 @@ export const TOOLS: ToolDef[] = [
 
       const ops = [...noteOps, ...blockOps]
       const written = await applyOpsToReplica(context.tenant, graph.snapshot, ops, context.now)
-      // `ops` just created `id` as a note-typed node, so this is never null —
+      // `ops` just created `id` under the root, so this is never null —
       // derived the same way `list_notes` derives a summary, over the batch
       // applied locally rather than a second read of the replica.
       const note = noteFromNode(id, applyOps(afterCreate, blockOps, context.now))!
@@ -1847,7 +1854,7 @@ export const TOOLS: ToolDef[] = [
 
       const row = nodeOf(context.graph, blockId)
       if (!row) return { ok: false, message: BLOCK_OUT_OF_SCOPE }
-      if (isNoteType(row.type)) {
+      if (isNoteType(row.type) || isRootHeld(context.graph.snapshot, blockId)) {
         return { ok: false, message: `${blockId} is a note. Delete it with \`delete_note\`.` }
       }
       const refusal = sharedOutsideScope(context, blockId)

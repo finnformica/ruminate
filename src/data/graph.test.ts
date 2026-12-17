@@ -15,11 +15,13 @@ import {
   docToGraph,
   docToParts,
   isLegacyBoard,
+  isRootHeld,
   isNoteType,
   NOTE_TYPE,
   NOTE_TYPES,
   noteDoc,
   noteView,
+  opensAsNote,
   parentIdsOf,
   pathToBlock,
   reconcileSortKeys,
@@ -457,8 +459,7 @@ describe("blockRollup", () => {
     expect(blockRollup("blk_a", graph)).not.toContain("second")
   })
 
-  it("has nothing to say about a note node or a block the graph lost", () => {
-    expect(blockRollup("p", snapshot())).toBeNull()
+  it("has nothing to say about a block the graph lost", () => {
     expect(blockRollup("blk_gone", snapshot())).toBeNull()
   })
 })
@@ -518,10 +519,12 @@ describe("rollup (graph-side behavior)", () => {
     expect(rollup("p", snapshot)).toBe("```js\nconst x = 1\nconst y = 2\n```\n  id:: blk_c\n")
   })
 
-  it("returns null for a missing or non-note node", () => {
+  it("returns null for a missing node; any node projects, a note or not", () => {
     const snapshot = buildGraphSnapshot([row("blk_a", "text", "a")], [])
     expect(rollup("missing", snapshot)).toBeNull()
-    expect(rollup("blk_a", snapshot)).toBeNull()
+    // The markdown of what a node holds: whether it is a note is `noteView`'s question.
+    expect(rollup("blk_a", snapshot)).toBe("\n")
+    expect(noteView("blk_a", snapshot)).toBeNull()
   })
 
   it("tolerates malformed note props (renders its blocks, of which there are none)", () => {
@@ -738,7 +741,9 @@ describe("docFromGraph (the walk, N roots)", () => {
     expect(doc.rootBlockIds).toEqual(["blk_a"])
     expect(doc.props).toEqual({ title: "Titled", pinned: true })
     expect(serialize(doc)).toBe(rollup("p", snapshot))
-    expect(noteDoc("blk_a", snapshot)).toBeNull()
+    // A projection of any node; the page opens only a note (`noteView`).
+    expect(noteDoc("blk_a", snapshot)?.rootBlockIds).toEqual([])
+    expect(noteView("blk_a", snapshot)).toBeNull()
   })
 
   it("docToParts of a walked doc reproduces the rows it was walked from (no markdown between)", () => {
@@ -773,17 +778,18 @@ describe("the note types", () => {
     }
   })
 
-  it("a board is a note to the walk: its doc, its rollup, never a block view", () => {
+  it("a board the root holds is a note to the walk: its doc, its rollup, its page", () => {
     const markdown = canonical("- one\n")
     const { nodes, links } = docToGraph("b", markdown, 1)
     const graph = buildGraphSnapshot(
       nodes.map((n) => (n.id === "b" ? { ...n, type: BOARD_TYPE } : n)),
-      links,
+      [...links, edge(CORPUS_ROOT_ID, "b", "a0")],
     )
     expect(rollup("b", graph)).toBe(markdown)
     expect(noteView("b", graph)).not.toBeNull()
-    expect(blockView("b", graph)).toBeNull()
-    expect(blockRollup("b", graph)).toBeNull()
+    // A focus on a board opens its own page (`useFocusBlock`); the walk
+    // itself focuses any block.
+    expect(blockView("b", graph)).not.toBeNull()
     // Linked under a block, it walks as a `board` row — a type the registry
     // knows, so a save never reads it as an unknown type turned to text.
     const rows = buildGraphSnapshot(
@@ -860,6 +866,8 @@ describe("walkGraph (the lazy walk)", () => {
         row("blk_e", "text", "e"),
       ],
       [
+        edge(CORPUS_ROOT_ID, "home", "a0"),
+        edge(CORPUS_ROOT_ID, "other", "a1"),
         edge("home", "blk_a", "a0"),
         edge("home", "blk_e", "a1"),
         edge("blk_a", "blk_b", "a0"),
@@ -915,7 +923,12 @@ describe("walkGraph (the lazy walk)", () => {
   it("ends where a loop closes, whatever the rule says", () => {
     const snapshot = buildGraphSnapshot(
       [row("p", "note", "p"), row("blk_x", "text", "x"), row("blk_y", "text", "y")],
-      [edge("p", "blk_x", "a0"), edge("blk_x", "blk_y", "a0"), edge("blk_y", "blk_x", "a0")],
+      [
+        edge(CORPUS_ROOT_ID, "p", "a0"),
+        edge("p", "blk_x", "a0"),
+        edge("blk_x", "blk_y", "a0"),
+        edge("blk_y", "blk_x", "a0"),
+      ],
     )
     const { doc, collapsed } = noteView("p", snapshot, () => true)!
     expect(doc.blocks.blk_y.children).toEqual(["blk_x"])
@@ -929,8 +942,8 @@ describe("walkGraph (the lazy walk)", () => {
     // Level 0 (the title) and level 1 (b) open; c (level 2) folds.
     expect(Object.keys(doc.blocks).sort()).toEqual(["blk_a", "blk_b", "blk_c"])
     expect([...collapsed]).toEqual(["blk_a/blk_b/blk_c"])
-    // A note is opened as a note, and a missing block is nothing.
-    expect(blockView("home", graph())).toBe(null)
+    // Any block focuses, a note too; a missing block is nothing.
+    expect(blockView("home", graph())?.doc.rootBlockIds).toEqual(["home"])
     expect(blockView("blk_missing", graph())).toBe(null)
   })
 
@@ -957,6 +970,8 @@ describe("walkGraph upstream (the graph, not the tree)", () => {
         row("blk_link", "text", "see home"),
       ],
       [
+        edge(CORPUS_ROOT_ID, "home", "a0"),
+        edge(CORPUS_ROOT_ID, "other", "a1"),
         edge("home", "blk_a", "a0"),
         edge("blk_a", "blk_s", "a0"),
         edge("other", "blk_p", "a0"),
@@ -1014,7 +1029,12 @@ describe("walkGraph upstream (the graph, not the tree)", () => {
   it("a two-block loop shows once per path and ends where it closes", () => {
     const snapshot = buildGraphSnapshot(
       [row("p", "note", "p"), row("blk_x", "text", "x"), row("blk_y", "text", "y")],
-      [edge("p", "blk_x", "a0"), edge("blk_x", "blk_y", "a0"), edge("blk_y", "blk_x", "a0")],
+      [
+        edge(CORPUS_ROOT_ID, "p", "a0"),
+        edge("p", "blk_x", "a0"),
+        edge("blk_x", "blk_y", "a0"),
+        edge("blk_y", "blk_x", "a0"),
+      ],
     )
     const { doc, collapsed } = noteView("p", snapshot, open, up("blk_x"))!
     expect(doc.blocks.blk_x.upstream).toEqual(["blk_y", "p"])
@@ -1040,6 +1060,8 @@ describe("walkGraph pivots (docs/graph-walk.md, 3)", () => {
         row("blk_l", "ul", "l"),
       ],
       [
+        edge(CORPUS_ROOT_ID, "n", "a0"),
+        edge(CORPUS_ROOT_ID, "m", "a1"),
         edge("n", "blk_a", "a0"),
         edge("n", "blk_b", "a1"),
         edge("blk_a", "blk_x", "a0"),
@@ -1158,6 +1180,7 @@ describe("walkGraph: one guard in both directions (docs/graph-walk.md, 3.3)", ()
         row("blk_y", "ul", "y"),
       ],
       [
+        edge(CORPUS_ROOT_ID, "n", "a0"),
         edge("n", "blk_c", "a0"),
         edge("n", "blk_a", "a1"),
         edge("blk_c", "blk_d", "a0"),
@@ -1606,7 +1629,9 @@ describe("the Root frame's walk (docs/graph-walk.md, decision 5)", () => {
     sort_key: sortKey,
     updated_at: 0,
   })
-  // The root links Cherry; Apple and a board, Banana, are not placed.
+  // The root holds Cherry, Apple, a board (Banana) and a heading promoted
+  // to a note (Customers), in that order. Loose is a note-typed block the
+  // root does not hold: a demoted note (docs/tenant-root.md).
   const graph = buildGraphSnapshot(
     [
       node(CORPUS_ROOT_ID, "", "corpus_root"),
@@ -1614,32 +1639,63 @@ describe("the Root frame's walk (docs/graph-walk.md, decision 5)", () => {
       node("a", "Apple", NOTE_TYPE),
       node("b", "Banana", BOARD_TYPE),
       node("blk_seed", "Seed"),
+      node("blk_folder", "Customers", "h1"),
+      node("loose", "Loose", NOTE_TYPE),
     ],
-    [link(CORPUS_ROOT_ID, "c"), link("a", "blk_seed")],
+    [
+      link(CORPUS_ROOT_ID, "c", "a0"),
+      link(CORPUS_ROOT_ID, "a", "a1"),
+      link(CORPUS_ROOT_ID, "b", "a2"),
+      link(CORPUS_ROOT_ID, "blk_folder", "a3"),
+      link("a", "blk_seed"),
+      link("a", "blk_folder", "a1"),
+    ],
   )
 
-  it("lists the notes the root links first, then every other note by title", () => {
-    expect(rootChildIds(graph)).toEqual(["c", "a", "b"])
-    // A block is never a row of Root.
+  it("lists the root's live children in its order, whatever their type", () => {
+    expect(rootChildIds(graph)).toEqual(["c", "a", "b", "blk_folder"])
+    // A block the root does not hold is never a row of Root, of a note type
+    // or not: there is no fallback to the type.
     expect(rootChildIds(graph)).not.toContain("blk_seed")
+    expect(rootChildIds(graph)).not.toContain("loose")
   })
 
   it("leaves out the notes it is told to (the shared ones)", () => {
-    expect(rootChildIds(graph, new Set(["a"]))).toEqual(["c", "b"])
+    expect(rootChildIds(graph, new Set(["a"]))).toEqual(["c", "b", "blk_folder"])
   })
 
-  it("needs no root node: a corpus nobody has reordered still has its rows", () => {
+  it("has no rows without the root's links, whatever the types say", () => {
     const bare = buildGraphSnapshot([node("a", "Apple", NOTE_TYPE)], [])
-    expect(rootChildIds(bare)).toEqual(["a"])
+    expect(rootChildIds(bare)).toEqual([])
+  })
+
+  it("drops a root child that is deleted", () => {
+    const gone = buildGraphSnapshot(
+      [node("c", "Cherry", NOTE_TYPE), { ...node("a", "Apple", NOTE_TYPE), deleted_at: 1 }],
+      [link(CORPUS_ROOT_ID, "c", "a0"), link(CORPUS_ROOT_ID, "a", "a1")],
+    )
+    expect(rootChildIds(gone)).toEqual(["c"])
+  })
+
+  it("opens a promoted heading as a page, and keeps it a heading in its note", () => {
+    expect(isRootHeld(graph, "blk_folder")).toBe(true)
+    expect(opensAsNote(graph, "blk_folder")).toBe(true)
+    const view = noteView("blk_folder", graph)
+    expect(view?.doc.props?.title).toBe("Customers")
+    expect(graph.nodes.get("blk_folder")?.type).toBe("h1")
+    expect(noteView("a", graph)?.doc.blocks.blk_folder?.type).toBe("h1")
+    // A block the root does not hold opens as a page only by a note type.
+    expect(opensAsNote(graph, "blk_seed")).toBe(false)
+    expect(noteView("blk_seed", graph)).toBeNull()
   })
 
   it("walks the corpus root as a note: its rows are the notes, as their own types", () => {
     const { doc, collapsed } = rootView(graph, () => false)
-    expect(doc.rootBlockIds).toEqual(["c", "a", "b"])
+    expect(doc.rootBlockIds).toEqual(["c", "a", "b", "blk_folder"])
     expect(doc.blocks.a.type).toBe(NOTE_TYPE)
     expect(doc.blocks.b.type).toBe(BOARD_TYPE)
     // Closed by the rule, a note row is a row with its blocks folded away.
-    expect(doc.blocks.a.children).toEqual(["blk_seed"])
+    expect(doc.blocks.a.children).toEqual(["blk_seed", "blk_folder"])
     expect(doc.blocks.blk_seed).toBeUndefined()
     expect(collapsed).toEqual(new Set(["a"]))
   })

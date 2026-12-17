@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest"
+import { rootRows } from "./root-test-support"
 import { parse } from "../blocks/parse"
 import { serialize } from "../blocks/serialize"
 import { BOARD_TYPE, buildGraphSnapshot, docToGraph, type GraphSnapshot } from "./graph"
@@ -18,13 +19,23 @@ function graphOf(notes: Record<string, Note>): GraphSnapshot {
     nodes.push(...g.nodes)
     links.push(...g.links)
   }
-  return buildGraphSnapshot(nodes, links)
+  // The tenant root holds the notes (docs/tenant-root.md).
+  const root = rootRows(Object.keys(notes))
+  return buildGraphSnapshot([...nodes, ...root.nodes], [...links, ...root.links])
 }
 
 const note = (id: string, markdown: string, props?: Record<string, unknown>) =>
   noteFromNode(id, graphOf({ [id]: props ? { markdown, props } : markdown }))!
 
 describe("noteFromNode", () => {
+  it("names a note in one plain line: a promoted block's markdown marks go", () => {
+    const n = note("blk_p", "- under\n", {
+      title: "**Harvest**: access `notes` [anywhere](https://x.y)",
+    })
+    expect(n.title).toBe("**Harvest**: access `notes` [anywhere](https://x.y)")
+    expect(n.displayName).toBe("Harvest: access notes anywhere")
+  })
+
   it("reads title, props, dates, tasks, headings and text off the graph", () => {
     const n = note(
       "blk_p",
@@ -60,7 +71,11 @@ describe("noteFromNode", () => {
     const boardOf = (id: string, markdown: string) => {
       const { nodes, links } = docToGraph(id, serialize(parse(markdown)), 1)
       const retyped = nodes.map((n) => (n.id === id ? { ...n, type: BOARD_TYPE } : n))
-      return noteFromNode(id, buildGraphSnapshot(retyped, links))!
+      const root = rootRows([id])
+      return noteFromNode(
+        id,
+        buildGraphSnapshot([...retyped, ...root.nodes], [...links, ...root.links]),
+      )!
     }
     const board = boardOf("blk_b", "- x\n")
     expect(board.type).toBe("board")

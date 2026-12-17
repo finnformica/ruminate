@@ -5,7 +5,9 @@ import type { ReactNode } from "react"
 import { describe, expect, it, vi } from "vitest"
 import { parse } from "../blocks/parse"
 import { serialize } from "../blocks/serialize"
-import { buildGraphSnapshot, docToGraph, noteDoc } from "../data/graph"
+import { rootRows } from "../data/root-test-support"
+import { CORPUS_ROOT_ID, buildGraphSnapshot, docToGraph, noteDoc } from "../data/graph"
+import { applyOps } from "../data/ops"
 import { notePropsEntries } from "../data/note-meta"
 import {
   githubUserAtom,
@@ -39,7 +41,12 @@ async function signedOutStore(notes: Record<string, Note>) {
     nodes.push(...g.nodes)
     links.push(...g.links)
   }
-  store.set(sampleGraphAtom, buildGraphSnapshot(nodes, links))
+  // The tenant root holds the notes (docs/tenant-root.md).
+  const root = rootRows(Object.keys(notes))
+  store.set(
+    sampleGraphAtom,
+    buildGraphSnapshot([...nodes, ...root.nodes], [...links, ...root.links]),
+  )
   const wrapper = ({ children }: { children: ReactNode }) => (
     <Provider store={store}>{children}</Provider>
   )
@@ -49,6 +56,26 @@ async function signedOutStore(notes: Record<string, Note>) {
 const NOTE = { markdown: "- body\n  id:: blk_body000000\n", props: { title: "Old Name" } }
 
 describe("useRenameNote", () => {
+  it("refuses a demoted note: a block of type note the root does not hold", async () => {
+    const { store, wrapper, unsubscribe } = await signedOutStore({ blk_note00000: NOTE })
+    store.set(
+      sampleGraphAtom,
+      applyOps(
+        store.get(sampleGraphAtom),
+        [{ op: "unlink", source: CORPUS_ROOT_ID, destination: "blk_note00000" }],
+        2,
+      ),
+    )
+    const { result } = renderHook(() => useRenameNote(), { wrapper })
+    let changed = true
+    act(() => {
+      changed = result.current({ noteId: "blk_note00000", newTitle: "New Name" })
+    })
+    expect(changed).toBe(false)
+    expect(store.get(sampleGraphAtom).nodes.get("blk_note00000")?.text).toBe("Old Name")
+    unsubscribe()
+  })
+
   it("sets the note node's text — one row, same id, nothing deleted", async () => {
     const { store, wrapper, unsubscribe } = await signedOutStore({ blk_note00000: NOTE })
     const { result } = renderHook(() => useRenameNote(), { wrapper })

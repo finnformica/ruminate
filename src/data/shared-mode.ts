@@ -147,6 +147,7 @@ export function mergeSnapshots(a: GraphSnapshot, b: GraphSnapshot): GraphSnapsho
   if (b.nodes.size === 0 && b.childLinks.size === 0) return a
   if (a.nodes.size === 0 && a.childLinks.size === 0) return b
   const childLinks = new Map([...a.childLinks, ...b.childLinks])
+  const sharedRoots = new Set([...(a.sharedRoots ?? []), ...(b.sharedRoots ?? [])])
   // The reverse index is rebuilt from the merged lists rather than merged by
   // key: a node the user linked in from a slice is held by a source on each
   // side, and only a rebuild keeps both parents.
@@ -154,6 +155,7 @@ export function mergeSnapshots(a: GraphSnapshot, b: GraphSnapshot): GraphSnapsho
     nodes: new Map([...a.nodes, ...b.nodes]),
     childLinks,
     parentLinks: indexParents(childLinks),
+    ...(sharedRoots.size > 0 ? { sharedRoots } : {}),
   }
 }
 
@@ -267,10 +269,14 @@ function publish(activation: SharedRuntime) {
   if (runtime !== activation) return
   let graph = EMPTY
   const origin = new Map<string, string>()
+  const roots = new Set<string>()
   for (const [shareId, slice] of activation.slices) {
     graph = mergeSnapshots(graph, slice.graph)
     for (const id of slice.graph.nodes.keys()) origin.set(id, shareId)
+    if (slice.graph.nodes.has(slice.share.view.rootId)) roots.add(slice.share.view.rootId)
   }
+  // A slice carries no corpus root: its root is its note (`opensAsNote`).
+  if (roots.size > 0) graph = { ...graph, sharedRoots: roots }
   const store = jotai()
   store.set(sharedGraphAtom, graph)
   store.set(sharedOriginAtom, origin)

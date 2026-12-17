@@ -1,6 +1,6 @@
 import { Searcher, type FullOptions } from "fast-fuzzy"
 import { searchTypeValues } from "../blocks/registry"
-import type { BlockType } from "../blocks/types"
+import { asBlockType, type BlockType } from "../blocks/types"
 import { isCorpusRoot, isNoteType, noteDoc, parentIdsOf, type GraphSnapshot } from "../data/graph"
 import type { Note, NoteId } from "../schema"
 import type { Filter, Query, Sort } from "./search"
@@ -206,6 +206,22 @@ export function indexNoteBlocks(note: Note, snapshot: GraphSnapshot): NoteBlockI
       walk(block.children, [...ancestors, { id, text }])
       path.delete(id)
     }
+  }
+  // A note is a block the root holds, whatever its type (docs/tenant-root.md):
+  // one of a block type — a promoted to-do, a promoted heading — is a hit
+  // of its own, first, under its stored type, so `type:todo` finds it.
+  const self = snapshot.nodes.get(note.id)
+  if (self && !isNoteType(self.type) && !isCorpusRoot(self)) {
+    hits.push({
+      blockId: note.id,
+      noteId: note.id,
+      text: self.text,
+      type: hitType(asBlockType(self.type), self.text, false),
+      ancestors: [],
+      parents: parentsOf(note.id),
+      lineage: [],
+      note,
+    })
   }
   walk(doc.rootBlockIds, [])
 

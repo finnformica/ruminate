@@ -40,7 +40,7 @@ describe("folds in the Root frame, as in a note's (docs/graph-walk.md, section 5
   const NOTE = "blk_notea"
   const graph = buildGraphSnapshot(
     [node(NOTE, "Apple", NOTE_TYPE), node("blk_seed", "Seed")],
-    [link(NOTE, "blk_seed")],
+    [link(NOTE, "blk_seed"), link(CORPUS_ROOT_ID, NOTE)],
   )
 
   const foldsOf = (frame: FocusFrame): Folds => ({

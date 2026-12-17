@@ -371,6 +371,9 @@ describe("rows read pivots (docs/graph-walk.md, 3)", () => {
       ...["a", "b", "x", "y", "p", "z", "l"].map((id) => node(id, "ul")),
     ],
     [
+      // The tenant root holds both notes (docs/tenant-root.md).
+      link("corpus_root", "n", "a0"),
+      link("corpus_root", "m", "a1"),
       link("n", "a", "a0"),
       link("n", "b", "a1"),
       link("n", "p", "a2"),
@@ -512,6 +515,7 @@ describe("one guard in both directions (docs/graph-walk.md, 3.3)", () => {
   })
   // N > C, C > D and D > C (C and D hold each other); N > A > X > Y.
   const graph = buildGraphSnapshot(["n", "c", "d", "a", "x", "y"].map(node), [
+    link("corpus_root", "n", "a0"),
     link("n", "c", "a0"),
     link("n", "a", "a1"),
     link("c", "d", "a0"),

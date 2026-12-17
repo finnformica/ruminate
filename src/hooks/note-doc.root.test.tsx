@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import type { NodeRow } from "../../worker/handlers/replica-payload"
 import { parse } from "../blocks/parse"
 import { serialize } from "../blocks/serialize"
+import { rootRows } from "../data/root-test-support"
 import type { BlockDoc } from "../blocks/types"
 import { BlockNoteEditor } from "../components/block-editor/block-note-editor"
 import { CORPUS_ROOT_ID, buildGraphSnapshot, childIdsOf, docToGraph } from "../data/graph"
@@ -81,7 +82,12 @@ async function renderRoot() {
     nodes.push(...g.nodes)
     links.push(...g.links)
   }
-  store.set(sampleGraphAtom, buildGraphSnapshot(nodes, links))
+  // The tenant root holds the notes (docs/tenant-root.md), by name.
+  const root = rootRows(["journal", "kitchen", "research"])
+  store.set(
+    sampleGraphAtom,
+    buildGraphSnapshot([...nodes, ...root.nodes], [...links, ...root.links]),
+  )
   render(
     <Provider store={store}>
       <RootPage />

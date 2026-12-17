@@ -1,7 +1,15 @@
 import type { LinkRow, NodeRow } from "../../worker/handlers/replica-payload"
 import { generateNKeysBetween } from "fractional-indexing"
 import type { BlockType } from "../blocks/types"
-import { CHILD_KIND, NOTE_TYPE, buildGraphSnapshot, propsJson, type GraphSnapshot } from "./graph"
+import {
+  CHILD_KIND,
+  CORPUS_ROOT_ID,
+  NOTE_TYPE,
+  ROOT_TYPE,
+  buildGraphSnapshot,
+  propsJson,
+  type GraphSnapshot,
+} from "./graph"
 import { PINNED_PROP } from "./pins"
 
 /**
@@ -118,6 +126,21 @@ function sampleRows(now = 0): { nodes: NodeRow[]; links: LinkRow[] } {
     })
     walk(note.id, note.id, note.blocks)
   }
+  // The tenant root (docs/tenant-root.md) holds the notes, in title order.
+  nodes.push({ id: CORPUS_ROOT_ID, type: ROOT_TYPE, text: "", props: null, updated_at: now })
+  const byTitle = [...NOTES].sort(
+    (a, b) => a.title.localeCompare(b.title) || (a.id < b.id ? -1 : 1),
+  )
+  const keys = generateNKeysBetween(null, null, byTitle.length)
+  byTitle.forEach((note, i) => {
+    links.push({
+      source_id: CORPUS_ROOT_ID,
+      destination_id: note.id,
+      kind: CHILD_KIND,
+      sort_key: keys[i],
+      updated_at: now,
+    })
+  })
   return { nodes, links }
 }
 

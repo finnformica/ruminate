@@ -8,7 +8,7 @@ import { titlesFocus } from "../blocks/markers"
 import { basketDoc, basketToOps } from "../data/basket"
 import { filteredView, filterReach, type FilteredView } from "../data/filter-view"
 import { databaseModeStatusAtom } from "../data/database-mode"
-import { CORPUS_ROOT_ID, isNoteType } from "../data/graph"
+import { CORPUS_ROOT_ID, opensAsNote } from "../data/graph"
 import { notePropsOps } from "../data/note-meta"
 import { docToOps } from "../data/ops"
 import { sharedOriginAtom } from "../data/shared-mode"
@@ -149,9 +149,7 @@ export function useNoteDoc({
   // Whether the doc is rooted at the focused block (the note node is then not
   // this doc's to write).
   const rootId = focusBlockId && view?.doc.rootBlockIds[0] === focusBlockId ? focusBlockId : null
-  const exists =
-    noteId !== undefined &&
-    (rootId ? isNoteType(snapshot.nodes.get(noteId)?.type ?? "") : view !== null)
+  const exists = noteId !== undefined && (rootId ? opensAsNote(snapshot, noteId) : view !== null)
   // Once the note has been seen, its absence means "deleted", not "new".
   const seenRef = useRef(exists)
   if (exists) seenRef.current = true
@@ -173,10 +171,13 @@ export function useNoteDoc({
         apply(rootToOps(next, shown, current, { discard: hint?.discard, movable }))
         return
       }
-      const note = isNoteType(current.nodes.get(noteId)?.type ?? "") ? noteId : null
+      const note = opensAsNote(current, noteId) ? noteId : null
       if (note === null) {
         if (seenRef.current) return // deleted underneath: let it stay deleted
         if (isEmptyDoc(next)) return // nothing worth creating a note for
+        // A block that is not a note (a demoted one) is never written over
+        // as a page: it opens focused in a note (docs/tenant-root.md).
+        if (current.nodes.has(noteId)) return
       }
       // The diff is read as the edit to what the view SHOWED (`docToOps`,
       // `shown`): the whole note, or — narrowed — the rows that survived the

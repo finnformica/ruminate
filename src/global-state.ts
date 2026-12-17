@@ -12,7 +12,7 @@ import {
 import { DEFAULT_NEW_BLOCK_MARKER } from "./blocks/markers"
 import { DEFAULT_EXPANDED_LEVELS, clampExpandedLevels } from "./blocks/default-collapsed"
 import { databaseGraphAtom, databaseModeStatusAtom } from "./data/database-mode"
-import { isNoteType, rootChildIds, type GraphSnapshot } from "./data/graph"
+import { rootChildIds, type GraphSnapshot } from "./data/graph"
 import { asBlockType, type BlockType } from "./blocks/types"
 import { orderedNoteIds } from "./data/note-order"
 import {
@@ -199,8 +199,12 @@ export const isSignedOutAtom = atom((get) => get(githubUserStateAtom) === null)
 // keep their `Note` object.
 const buildNotes = createNotesBuilder()
 
-/** Every note node as a `Note` (src/data/note-meta.ts), read off the graph. */
-export const notesAtom = atom((get) => buildNotes(get(graphSnapshotAtom)))
+/** Every note as a `Note` (src/data/note-meta.ts), read off the graph: the
+ * blocks the tenant root holds (docs/tenant-root.md), and the notes other
+ * people shared. */
+export const notesAtom = atom((get) =>
+  buildNotes(get(graphSnapshotAtom), get(sharedOriginAtom).keys()),
+)
 
 /**
  * Date (or week) id → the notes that reference it via date-valued
@@ -279,9 +283,9 @@ const noteOrderAtom = atom((get) => orderedNoteIds(get(graphSnapshotAtom)))
 
 /**
  * Every note, in the notes page's order (docs/removing-views.md): the notes
- * the corpus root holds, in the order they were dragged into, then the notes
- * it does not, A–Z. The one order everything that lists notes uses (search,
- * the calendar, the block index), so no two surfaces disagree.
+ * the corpus root holds, in its order, then the notes other people shared,
+ * A–Z. The one order everything that lists notes uses (search, the
+ * calendar, the block index), so no two surfaces disagree.
  */
 export const sortedNotesAtom = atom((get) => {
   const notes = [...get(notesAtom).values()]
@@ -472,9 +476,9 @@ const NO_PINNED_BLOCKS: PinnedBlock[] = []
 const pinnedBlocksAtom = atom((get) => {
   const graph = get(graphSnapshotAtom)
   const pinnedIds = new Set<string>()
+  const notes = get(notesAtom)
   for (const id of pinnedIdsOf(graph)) {
-    const node = graph.nodes.get(id)
-    if (node && !isNoteType(node.type)) pinnedIds.add(id)
+    if (graph.nodes.has(id) && !notes.has(id)) pinnedIds.add(id)
   }
   if (pinnedIds.size === 0) return NO_PINNED_BLOCKS
 
@@ -498,7 +502,6 @@ const pinnedBlocksAtom = atom((get) => {
       note: hit.note,
     })
   }
-  const notes = get(notesAtom)
   for (const id of pinnedIds) {
     if (homes.has(id)) continue
     const node = graph.nodes.get(id)

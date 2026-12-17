@@ -4,15 +4,29 @@ import { basketRootIds, unassignedIds } from "./basket"
 import {
   CORPUS_ROOT_ID,
   ROOT_TYPE,
+  blockView,
   buildGraphSnapshot,
   childIdsOf,
+  isRootHeld,
+  noteView,
+  opensAsNote,
   rootChildIds,
   type GraphSnapshot,
 } from "./graph"
-import { noteFromNode } from "./note-meta"
+import { createNotesBuilder, noteFromNode } from "./note-meta"
 import { orderedNoteIds } from "./note-order"
-import { applyOps, deleteNoteOps, docToOps, noteIds, type Op } from "./ops"
-import { canDemote, demoteOps, isRootHeld, promoteOps, withRootLinks } from "./tenant-root"
+import {
+  applyOps,
+  deleteBlockOps,
+  deleteNoteOps,
+  deleteTargets,
+  docToOps,
+  noteIds,
+  notesTouchedBy,
+  type Op,
+} from "./ops"
+import { mergeSnapshots } from "./shared-mode"
+import { demoteOps, promoteOps, withRootLinks } from "./tenant-root"
 
 const NOW = 1000
 
@@ -46,12 +60,11 @@ const A =
   "- Customers\n  id:: blk_customers0\n  - Acme\n    id:: blk_acme000000\n    - call notes\n      id:: blk_call000000\n- two\n  id:: blk_two0000000\n"
 
 describe("promoteOps", () => {
-  it("links the block under the root, last, and gives it the note type the lists read", () => {
+  it("links the block under the root, last, and writes nothing else", () => {
     const snapshot = rooted(graphOf({ a: A, b: "- b\n  id:: blk_b000000000\n" }), ["b", "a"])
     const ops = promoteOps(snapshot, "blk_customers0")
     expect(ops).toEqual([
       { op: "link", source: CORPUS_ROOT_ID, destination: "blk_customers0", sortKey: "a2" },
-      { op: "setType", id: "blk_customers0", type: "note" },
     ])
     const next = applyOps(snapshot, ops, NOW + 2)
     // A note now: listed after the others, with its children as its blocks.
@@ -65,6 +78,23 @@ describe("promoteOps", () => {
     expect(childIdsOf(next, "blk_customers0")).toEqual(["blk_acme000000"])
     expect(next.nodes.get("blk_customers0")?.notes_id).toBe("a")
     expect(unassignedIds(next).size).toBe(0)
+  })
+
+  it("a promoted h1 stays an h1: it opens as a page, and is still a heading in its note", () => {
+    const snapshot = rooted(
+      graphOf({ a: "# Calls\n  id:: blk_calls00000\n  - Monday\n    id:: blk_monday0000\n" }),
+      ["a"],
+    )
+    const next = applyOps(snapshot, promoteOps(snapshot, "blk_calls00000"), NOW + 2)
+    expect(next.nodes.get("blk_calls00000")?.type).toBe("h1")
+    expect(rootChildIds(next)).toEqual(["a", "blk_calls00000"])
+    // The page: its title is the heading's text, its rows the heading's.
+    const page = noteView("blk_calls00000", next)
+    expect(page?.doc.props?.title).toBe("Calls")
+    expect(page?.doc.rootBlockIds).toEqual(["blk_monday0000"])
+    expect(noteFromNode("blk_calls00000", next)?.type).toBe("note")
+    // Its row in a: still a heading.
+    expect(noteView("a", next)?.doc.blocks.blk_calls00000?.type).toBe("h1")
   })
 
   it("keeps a board's kind, and does nothing for a block the root holds, the root, or an unknown id", () => {
@@ -85,7 +115,7 @@ describe("promoteOps", () => {
   it("makes the root first where a corpus has none (the sample graph)", () => {
     const snapshot = graphOf({ a: A })
     const ops = promoteOps(snapshot, "blk_two0000000")
-    expect(ops.map((op) => op.op)).toEqual(["create", "link", "setType"])
+    expect(ops.map((op) => op.op)).toEqual(["create", "link"])
     expect(ops[0]).toEqual({
       op: "create",
       id: CORPUS_ROOT_ID,
@@ -98,19 +128,17 @@ describe("promoteOps", () => {
 })
 
 describe("demoteOps", () => {
-  it("unlinks the note from the root and makes it a plain block where it is still held", () => {
+  it("unlinks the note from the root and leaves its type, where it is still held", () => {
     const promoted = applyOps(
       rooted(graphOf({ a: A }), ["a"]),
       promoteOps(rooted(graphOf({ a: A }), ["a"]), "blk_customers0"),
       NOW + 2,
     )
-    expect(canDemote(promoted, "blk_customers0")).toBe(true)
+    const type = promoted.nodes.get("blk_customers0")?.type
     const ops = demoteOps(promoted, "blk_customers0")
-    expect(ops).toEqual([
-      { op: "unlink", source: CORPUS_ROOT_ID, destination: "blk_customers0" },
-      { op: "setType", id: "blk_customers0", type: "text" },
-    ])
+    expect(ops).toEqual([{ op: "unlink", source: CORPUS_ROOT_ID, destination: "blk_customers0" }])
     const next = applyOps(promoted, ops, NOW + 3)
+    expect(next.nodes.get("blk_customers0")?.type).toBe(type)
     expect(rootChildIds(next)).toEqual(["a"])
     expect(noteIds(next)).toEqual(["a"])
     // Still a's row, with everything beneath it.
@@ -123,7 +151,8 @@ describe("demoteOps", () => {
     const snapshot = rooted(graphOf({ a: A, b: "- b\n  id:: blk_b000000000\n" }), ["a", "b"])
     const next = applyOps(snapshot, demoteOps(snapshot, "b"), NOW + 2)
     expect(rootChildIds(next)).toEqual(["a"])
-    expect(next.nodes.get("b")?.type).toBe("text")
+    // Its type stays `note`: the root, not the type, says what a note is.
+    expect(next.nodes.get("b")?.type).toBe("note")
     // No note reaches b or its block now; the basket shows b, with the block
     // beneath it.
     expect([...unassignedIds(next)].sort()).toEqual(["b", "blk_b000000000"])
@@ -136,14 +165,23 @@ describe("demoteOps", () => {
     expect(basketRootIds(CORPUS_ROOT_ID, back)).toEqual([])
   })
 
-  it("is not offered on a board or a tracker, or on a note the root does not hold", () => {
+  it("demotes a board or a tracker as any note: the root lets it go, its kind stays", () => {
+    const snapshot = rooted(graphOf({ a: A, b: "- b\n" }), ["a", "b"])
+    const withBoard = applyOps(snapshot, [{ op: "setType", id: "b", type: "board" }], NOW + 2)
+    expect(demoteOps(withBoard, "b")).toEqual([
+      { op: "unlink", source: CORPUS_ROOT_ID, destination: "b" },
+    ])
+    const next = applyOps(withBoard, demoteOps(withBoard, "b"), NOW + 3)
+    expect(rootChildIds(next)).toEqual(["a"])
+    expect(next.nodes.get("b")?.type).toBe("board")
+    expect(isRootHeld(next, "b")).toBe(false)
+  })
+
+  it("does nothing for a block the root does not hold", () => {
     const snapshot = rooted(graphOf({ a: A, b: "- b\n" }), ["a"])
-    const withBoard = applyOps(snapshot, [{ op: "setType", id: "a", type: "board" }], NOW + 2)
-    expect(canDemote(withBoard, "a")).toBe(false)
-    expect(demoteOps(withBoard, "a")).toEqual([])
-    expect(canDemote(snapshot, "b")).toBe(false)
     expect(demoteOps(snapshot, "b")).toEqual([])
-    expect(canDemote(snapshot, "blk_two0000000")).toBe(false)
+    expect(demoteOps(snapshot, "blk_two0000000")).toEqual([])
+    expect(demoteOps(snapshot, "blk_nowhere000")).toEqual([])
   })
 })
 
@@ -197,5 +235,92 @@ describe("withRootLinks", () => {
     ])
     expect(out.map((op) => op.op)).toEqual(["create", "create", "link"])
     expect(rootChildIds(applyOps(snapshot, out, NOW))).toEqual(["n1"])
+  })
+})
+
+describe("a demoted note and a demoted board, nested as rows: every reader agrees", () => {
+  /** Note a holds `holder`, which holds an old note `d` (type note, with a
+   * child) and a board `w`. Both were promoted, then demoted: the root holds
+   * neither, and their types stay. */
+  function demoted(): GraphSnapshot {
+    const base = rooted(graphOf({ a: "- holder\n  id:: blk_holder000\n" }), ["a"])
+    const made = applyOps(
+      base,
+      [
+        { op: "create", id: "d", type: "note", text: "Old note", props: null, notesId: "a" },
+        { op: "create", id: "blk_dchild0000", type: "text", text: "kept", props: null },
+        { op: "create", id: "w", type: "board", text: "Wall", props: null, notesId: "a" },
+        { op: "link", source: "blk_holder000", destination: "d", sortKey: "a0" },
+        { op: "link", source: "blk_holder000", destination: "w", sortKey: "a1" },
+        { op: "link", source: "d", destination: "blk_dchild0000", sortKey: "a0" },
+        { op: "link", source: CORPUS_ROOT_ID, destination: "d", sortKey: "a1" },
+        { op: "link", source: CORPUS_ROOT_ID, destination: "w", sortKey: "a2" },
+      ],
+      NOW + 2,
+    )
+    return applyOps(made, [...demoteOps(made, "d"), ...demoteOps(made, "w")], NOW + 3)
+  }
+
+  it("lists: neither is a note", () => {
+    const graph = demoted()
+    expect(rootChildIds(graph)).toEqual(["a"])
+    expect(noteIds(graph)).toEqual(["a"])
+    expect([...createNotesBuilder()(graph).keys()]).toEqual(["a"])
+  })
+
+  it("page open: neither opens as a page; each focuses as a block where it sits", () => {
+    const graph = demoted()
+    for (const id of ["d", "w"]) {
+      expect(opensAsNote(graph, id)).toBe(false)
+      expect(noteView(id, graph)).toBeNull()
+      expect(noteFromNode(id, graph)).toBeNull()
+      expect(blockView(id, graph)?.doc.rootBlockIds).toEqual([id])
+    }
+    // Still rows of a, under their types.
+    expect(noteView("a", graph)?.doc.blocks.d?.type).toBe("note")
+    expect(noteView("a", graph)?.doc.blocks.w?.type).toBe("board")
+  })
+
+  it("touched-by: an edit under the demoted note touches the note that holds it", () => {
+    const graph = demoted()
+    const ops: Op[] = [{ op: "setText", id: "blk_dchild0000", text: "edited" }]
+    expect([...notesTouchedBy(graph, ops)]).toEqual(["a"])
+  })
+
+  it("delete: the demoted board deletes as a block; the note delete names nothing", () => {
+    const graph = demoted()
+    expect(deleteNoteOps("w", graph)).toEqual([])
+    expect(deleteBlockOps("w", graph)).toEqual([
+      { op: "unlink", source: "blk_holder000", destination: "w" },
+      { op: "delete", id: "w" },
+    ])
+    const next = applyOps(graph, deleteBlockOps(["d", "w"], graph), NOW + 4)
+    expect(next.nodes.has("d")).toBe(false)
+    expect(next.nodes.has("w")).toBe(false)
+    // A root child is never a block to delete: `deleteNoteOps` is its delete.
+    expect(deleteBlockOps("a", graph)).toEqual([])
+    // Delete everywhere on the rows: both are blocks, none asks the note dialog.
+    expect(deleteTargets(graph, ["d", "w", "blk_holder000"])).toEqual({
+      notes: [],
+      blocks: ["d", "w", "blk_holder000"],
+    })
+    expect(deleteTargets(graph, ["a", "w"])).toEqual({ notes: ["a"], blocks: ["w"] })
+  })
+
+  it("a shared slice's root opens as a page by the merged graph's list, not by its type", () => {
+    const own = demoted()
+    const slice = {
+      ...buildGraphSnapshot(
+        [{ id: "s", type: "note", text: "Shared", props: null, updated_at: 1 }],
+        [],
+      ),
+      sharedRoots: new Set(["s"]),
+    }
+    const merged = mergeSnapshots(own, slice)
+    expect(opensAsNote(merged, "s")).toBe(true)
+    expect(noteView("s", merged)).not.toBeNull()
+    // The demoted note is still not one, merged or not.
+    expect(opensAsNote(merged, "d")).toBe(false)
+    expect(createNotesBuilder()(merged, ["s"]).has("s")).toBe(true)
   })
 })

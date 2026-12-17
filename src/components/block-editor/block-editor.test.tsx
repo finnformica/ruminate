@@ -3028,26 +3028,29 @@ describe("BlockEditor context menu", () => {
     expect(onDemote).toHaveBeenCalledWith("blk_b")
   })
 
-  it("offers Demote on a note the root holds only while its type is note", async () => {
-    // A board the root holds keeps its kind: the lists read the type until
-    // step 2, so Demote would change nothing (docs/tenant-root.md, 3.3).
+  it("offers Demote on every row the root holds, a board too", async () => {
+    // The root, not the type, says what a note is (docs/tenant-root.md,
+    // step 2): a board the root holds is demoted as any note is.
     const doc = parse("A\nB\n  id:: blk_b\nC")
     const withBoard: BlockDoc = {
       ...doc,
       blocks: { ...doc.blocks, blk_b: { ...doc.blocks.blk_b, type: "board" } },
     }
+    const onDemote = vi.fn()
     const { container } = render(
       <Harness
         initialDoc={withBoard}
         noteId="n"
         rootHeldOf={(id) => id === "blk_b"}
         onPromote={() => {}}
-        onDemote={() => {}}
+        onDemote={onDemote}
       />,
     )
     const menu = await openMenuOn(container, 1)
-    expect(menu.textContent).not.toContain("Demote")
+    expect(menu.textContent).toContain("Demote")
     expect(menu.textContent).not.toContain("Promote to note")
+    await pick("Demote")
+    expect(onDemote).toHaveBeenCalledWith("blk_b")
   })
 
   it("offers neither where the editor has no corpus of the user's own behind it", async () => {

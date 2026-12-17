@@ -1,7 +1,7 @@
 import { atom, useAtom, useAtomValue } from "jotai"
 import React from "react"
 import { toast } from "sonner"
-import { isNoteType } from "../data/graph"
+import { isRootHeld } from "../data/graph"
 import { requestDatabasePull } from "../data/database-mode"
 import { createShare, type SharePermission } from "../data/shares"
 import { sharedOriginAtom } from "../data/shared-mode"
@@ -63,7 +63,8 @@ export function ShareDialog() {
 
   if (!open) return <Dialog open={false} />
 
-  const isNote = isNoteType(node.type)
+  // A note is a block the root holds (docs/tenant-root.md), whatever its type.
+  const isNote = isRootHeld(graph, node.id)
   const text = isNote ? (notes.get(node.id)?.displayName ?? node.text) : node.text.trim()
   const label = text.length > LABEL_LENGTH ? `${text.slice(0, LABEL_LENGTH - 1)}…` : text
 

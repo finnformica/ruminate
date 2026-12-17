@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { LinkRow, NodeRow } from "../../worker/handlers/replica-payload"
 import type { ReceivedShareSummary, SliceBody } from "../../worker/shares/wire"
 import { clearSession, seedSession } from "../utils/github-session"
-import { buildGraphSnapshot, noteDoc } from "./graph"
+import { buildGraphSnapshot, noteDoc, noteView, opensAsNote } from "./graph"
 import type { Op } from "./ops"
 import {
   asNotes,
@@ -236,6 +236,15 @@ describe("shared mode", () => {
     expect(noteDoc("blk_note", graph)?.rootBlockIds).toEqual(["blk_a"])
     expect(store.get(sharedOriginAtom).get("blk_a")).toBe("shr_1")
     expect(store.get(sharedOriginAtom).get("blk_note")).toBe("shr_1")
+    // A slice carries no root: the published graph names its root, and the
+    // root opens as a page by that, not by its type (docs/tenant-root.md).
+    expect([...(graph.sharedRoots ?? [])]).toEqual(["blk_note"])
+    expect(opensAsNote(graph, "blk_note")).toBe(true)
+    expect(noteView("blk_note", graph)).not.toBeNull()
+    expect(opensAsNote(graph, "blk_a")).toBe(false)
+    // An edit publishes again: the root stays a page.
+    sharedApplyOps("shr_1", [{ op: "setText", id: "blk_a", text: "changed" }])
+    expect(opensAsNote(store.get(sharedGraphAtom), "blk_note")).toBe(true)
   })
 
   it("applies an edit at once and pushes the row diff after a moment", async () => {

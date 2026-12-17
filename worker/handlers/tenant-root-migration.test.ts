@@ -1,6 +1,7 @@
 // tenant-guard: exempt — the raw reads below prove what the migration wrote.
 import { describe, expect, it } from "vitest"
 import migration0035 from "../../migrations/0035_tenant_root_links.sql?raw"
+import migration0036 from "../../migrations/0036_tenant_root_links_again.sql?raw"
 import {
   CORPUS_ROOT_ID,
   ROOT_TYPE,
@@ -349,5 +350,55 @@ describe("migration 0035: the root holds every note", () => {
     // real ladder, which is what the production deploy does.
     expect(await migrationRows(driver, 555)).toEqual([])
     expect((await verifyLog(tenant)).ok).toBe(true)
+  })
+})
+
+describe("migration 0036: the backfill of 0035 again", () => {
+  const rowsOf = async (driver: SqlDriver, userId: number) =>
+    await driver.exec(
+      "SELECT id, hlc FROM events_log WHERE user_id = ?1 AND append = 'migration_0036'",
+      [userId],
+    )
+
+  it("links a note made after 0035 without a root link, and nothing else", async () => {
+    const { driver, tenantOf } = await open({ seeded: false })
+    const tenant = await tenantOf(111)
+    await seedOrdered(tenant)
+    await driver.execScript(migration0035)
+    // A note the MCP server made between step 1 and step 2: no root link.
+    await corpusPut(tenant, { nodes: [note("later", "Later")], links: [], views: [] }, THEN)
+    const before = await logCount(driver, 111)
+
+    await driver.execScript(migration0036)
+
+    const links = await rootLinks(driver, 111)
+    expect(links.map((row) => row.note)).toEqual([
+      "mango",
+      "zebra",
+      "apple",
+      "habits",
+      "nested",
+      "wall",
+      "later",
+    ])
+    expect(links[6].key > links[5].key).toBe(true)
+    // One link: five events, under this migration's own stamp and ids.
+    expect(await logCount(driver, 111)).toBe(before + 5)
+    const rows = await rowsOf(driver, 111)
+    expect(rows.every((row) => String(row.hlc).endsWith("-0000-migration:0036"))).toBe(true)
+    expect(rows.every((row) => /^evt_root_0036_\d+$/.test(String(row.id)))).toBe(true)
+    expect((await verifyLog(tenant)).ok).toBe(true)
+  })
+
+  it("writes nothing where the root holds every note, run once or twice", async () => {
+    const { driver, tenantOf } = await open({ seeded: false })
+    const tenant = await tenantOf(111)
+    await seedOrdered(tenant)
+    await driver.execScript(migration0035)
+    const before = await logCount(driver, 111)
+    await driver.execScript(migration0036)
+    await driver.execScript(migration0036)
+    expect(await logCount(driver, 111)).toBe(before)
+    expect(await rowsOf(driver, 111)).toEqual([])
   })
 })

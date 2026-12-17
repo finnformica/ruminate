@@ -8,7 +8,7 @@ import {
   linksFrom,
   nodesByIds,
   nodesWrittenIn,
-  noteNodes,
+  notesFragment,
   scopeNodeIds,
 } from "./mcp/graph-load"
 import { createMcpTestEnv, type McpTestEnv } from "./mcp/test-support"
@@ -194,37 +194,45 @@ describe("the MCP loaders", () => {
     expect(await scansOf(() => nodesByIds(tenant, [deep, "blk_n2"]))).toEqual([])
     expect(await scansOf(() => linksFrom(tenant, ["blk_n1", deep]))).toEqual([])
     expect(await scansOf(() => nodesWrittenIn(tenant, "blk_n1"))).toEqual([])
-    // Every note is a partition-wide question by nature; the index it is
-    // answered on narrows by type, which is what keeps it off the blocks.
-    expect(await scansOf(() => noteNodes(tenant))).toEqual([])
+    // Every note is one hop down from the root (docs/tenant-root.md), on the
+    // `source_id` index, which is what keeps it off the blocks.
+    expect(await scansOf(() => notesFragment(tenant))).toEqual([])
   })
 })
 
 describe("the first screen", () => {
   it("reads the notes, the root's order, the previews and the pins by index", async () => {
-    // What a fresh device takes before the snapshot: the notes by type, the
-    // root's child links and each note's first by source, the pinned nodes
-    // by their key — never a scan of the tenant's blocks.
+    // What a fresh device takes before the snapshot: the root's child links
+    // and the notes at their foot, each note's first by source, the pinned
+    // nodes by their key — never a scan of the tenant's blocks.
     const tenant = recordingTenant(USER)
-    const read = () => readFirstScreenRows(tenant, ["note", "board", "tracker"], "corpus_root")
+    const read = () => readFirstScreenRows(tenant, "corpus_root")
     expect(await scansOf(read)).toEqual([])
     const rows = await read()
-    // The three notes and one preview child each (the first row, "one"),
-    // not the outline beneath: six blocks, three of them notes.
+    // The root, the three notes it holds and one preview child each (the
+    // first row, "one"), not the outline beneath: seven blocks.
     const blocks = new Set(rows.filter((row) => row.entity === "block").map((row) => row.entity_id))
-    expect(blocks.size).toBe(6)
+    expect(blocks.size).toBe(7)
     expect(
       rows
         .filter((row) => row.entity === "block" && row.key === "text")
         .map((r) => r.value)
         .sort(),
-    ).toEqual(['"blk_n1"', '"blk_n2"', '"blk_n3"', '"one"', '"one"', '"one"'])
+    ).toEqual(['""', '"blk_n1"', '"blk_n2"', '"blk_n3"', '"one"', '"one"', '"one"'])
+    // The root's three links (the order) and one preview link per note.
     expect(
       rows
         .filter((row) => row.entity === "link" && row.key === "source_id")
         .map((r) => r.value)
         .sort(),
-    ).toEqual(['"blk_n1"', '"blk_n2"', '"blk_n3"'])
+    ).toEqual([
+      '"blk_n1"',
+      '"blk_n2"',
+      '"blk_n3"',
+      '"corpus_root"',
+      '"corpus_root"',
+      '"corpus_root"',
+    ])
   })
 })
 

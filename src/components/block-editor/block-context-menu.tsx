@@ -39,9 +39,8 @@ import { Surface } from "../ui/surface"
  *
  * **Promote to note** and **Demote** move a block to the top level and back
  * (docs/tenant-root.md): a note is a block the tenant root holds. Promote
- * is offered on a row the root does not hold; Demote on a note it does. A
- * board or a tracker is not offered Demote in this step: its type is its
- * kind and the lists read the type until step 2 (`canDemote`).
+ * is offered on a row the root does not hold; Demote on every row it does,
+ * a board and a tracker too.
  *
  * The menu carries only what nothing else on the row does. Editing is a
  * click or a tap; collapsing is the chevron; indent, outdent, focus and the
@@ -340,10 +339,10 @@ function menuEntries(target: BlockMenuTarget, actions: BlockActions): MenuEntry[
       onSelect: () => actions.pin?.(keys),
     })
   // The top level (docs/tenant-root.md): one row at a time, as the links
-  // are. Demote only where it changes something in this step: a `note`.
+  // are.
   if (keys.length === 1 && actions.promote && !target.rootHeld)
     item({ label: "Promote to note", onSelect: () => actions.promote?.(keys) })
-  if (keys.length === 1 && actions.demote && target.rootHeld && target.type === "note")
+  if (keys.length === 1 && actions.demote && target.rootHeld)
     item({ label: "Demote", onSelect: () => actions.demote?.(keys) })
   if (actions.share) item({ label: "Share", onSelect: () => actions.share?.(keys) })
 

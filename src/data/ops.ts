@@ -5,12 +5,16 @@ import { linkPropsOf } from "../blocks/link"
 import { imagePropsOf } from "../blocks/image"
 import {
   CHILD_KIND,
+  CORPUS_ROOT_ID,
   docToParts,
   isCorpusRoot,
   isNoteType,
+  isRootHeld,
   keyAtEnd,
+  opensAsNote,
   parseProps,
   reconcileSortKeys,
+  rootChildIds,
   sortKeyBetween,
   type GraphSnapshot,
 } from "./graph"
@@ -226,36 +230,39 @@ export function reachableFrom(
   return seen
 }
 
-/** Every note node's id. */
+/** Every note's id: the blocks the corpus root holds (docs/tenant-root.md),
+ * in its order. */
 export function noteIds(snapshot: GraphSnapshot): string[] {
-  const ids: string[] = []
-  for (const node of snapshot.nodes.values()) if (isNoteType(node.type)) ids.push(node.id)
-  return ids
+  return rootChildIds(snapshot)
 }
 
 /**
- * Delete a note: its node, and its content — every block the note reaches
- * that no other note reaches, plus the blocks written in it that nothing
- * reaches at all (its Unassigned basket). A block another note also holds
- * survives (the note's link to it is simply gone). So does a note: a block
- * promoted to a note (docs/tenant-root.md) was written in some note, and is
- * no longer that note's to take — only the root link to it goes, retained
- * as every link to a tombstone is.
+ * Delete a note — a root child (docs/tenant-root.md): the block, and every
+ * block only it reaches. A block another note also reaches survives (the
+ * note's link to it is simply gone), and so does a note it holds: only the
+ * link to it goes, retained as every link to a tombstone is. The walk of
+ * what the other notes reach goes around the deleted note, so a note that
+ * is also a row in another note (a promoted heading) takes its own content
+ * with it. Nothing is taken by `notes_id`: what was written in the note and
+ * nothing reaches stays, in the root's Unassigned basket.
  */
 export function deleteNoteOps(noteId: NoteId, snapshot: GraphSnapshot): Op[] {
-  const note = snapshot.nodes.get(noteId)
-  if (!note || !isNoteType(note.type)) return []
-  const others = reachableFrom(
-    snapshot,
-    noteIds(snapshot).filter((id) => id !== noteId),
-  )
-  const isNote = (id: string) => id !== noteId && isNoteType(snapshot.nodes.get(id)?.type ?? "")
+  if (!isRootHeld(snapshot, noteId)) return []
+  const others = new Set<string>()
+  const stack = noteIds(snapshot).filter((id) => id !== noteId)
+  for (const id of stack) others.add(id)
+  while (stack.length > 0) {
+    const id = stack.pop() as string
+    for (const link of snapshot.childLinks.get(id) ?? []) {
+      const child = link.destination_id
+      if (child === noteId || others.has(child)) continue
+      others.add(child)
+      stack.push(child)
+    }
+  }
   const doomed = new Set<string>([noteId])
   for (const id of reachableFrom(snapshot, [noteId])) {
-    if (!others.has(id) && !isNote(id)) doomed.add(id)
-  }
-  for (const node of snapshot.nodes.values()) {
-    if (node.notes_id === noteId && !others.has(node.id) && !isNote(node.id)) doomed.add(node.id)
+    if (!others.has(id) && !isRootHeld(snapshot, id)) doomed.add(id)
   }
   return [...doomed].map((id) => ({ op: "delete", id }))
 }
@@ -266,13 +273,26 @@ export function parentCount(snapshot: GraphSnapshot, id: string): number {
   return snapshot.parentLinks.get(id)?.length ?? 0
 }
 
-/** The blocks a delete names: one id or several, each once, notes and
- * unknown ids left out (a note is deleted by `deleteNoteOps`). */
+/** What a Delete of these rows deletes, and how (the block menu's Delete
+ * everywhere): the notes — the root's children (docs/tenant-root.md), a
+ * board in a note or a promoted block, deleted by `deleteNoteOps` after the
+ * note's own dialog — and the blocks, a demoted note or board among them,
+ * deleted by `deleteBlockOps`. */
+export function deleteTargets(
+  snapshot: GraphSnapshot,
+  ids: readonly string[],
+): { notes: string[]; blocks: string[] } {
+  const notes = ids.filter((id) => isRootHeld(snapshot, id))
+  return { notes, blocks: ids.filter((id) => !notes.includes(id)) }
+}
+
+/** The blocks a delete names: one id or several, each once, notes (the root's
+ * children, docs/tenant-root.md) and unknown ids left out (a note is deleted
+ * by `deleteNoteOps`). A demoted board is a block, and deletes as one. */
 function blockIdsOf(ids: string | string[], snapshot: GraphSnapshot): string[] {
   const out: string[] = []
   for (const id of typeof ids === "string" ? [ids] : ids) {
-    const node = snapshot.nodes.get(id)
-    if (node && !isNoteType(node.type) && !out.includes(id)) out.push(id)
+    if (snapshot.nodes.has(id) && !isRootHeld(snapshot, id) && !out.includes(id)) out.push(id)
   }
   return out
 }
@@ -352,7 +372,9 @@ export function deleteSubtreeOps(blockIds: string | string[], snapshot: GraphSna
   const parentsOf = parentsIndex(snapshot)
   const roots = noteIds(snapshot).filter((id) => !named.has(id))
   for (const other of snapshot.nodes.values()) {
-    if (named.has(other.id) || isNoteType(other.type)) continue
+    // The notes are in `roots` already; a demoted note is a block, and a
+    // basket root when nothing holds it.
+    if (named.has(other.id) || isRootHeld(snapshot, other.id)) continue
     // The corpus root is parentless by construction (see ROOT_TYPE), so it
     // would walk in here as a rescue root — and since it holds every note,
     // walking from it would rescue the entire corpus and delete nothing.
@@ -573,11 +595,17 @@ function parentLookup(snapshot: GraphSnapshot): (id: string) => Set<string> {
   }
 }
 
-/** Every other note's id — ids a block row must never take (`docToParts`). */
+/**
+ * Every other note's id — ids a block row must never take (`docToParts`):
+ * the root's children (docs/tenant-root.md) of a note kind. A root child of
+ * a block type (a promoted heading) is a block as well, and may be a row in
+ * any doc under its own id, so it is not reserved: `docToParts` would mint
+ * a new id for that row and copy the note.
+ */
 export function reservedNoteIds(snapshot: GraphSnapshot, noteId: string): Set<string> {
   const reserved = new Set<string>()
-  for (const node of snapshot.nodes.values()) {
-    if (isNoteType(node.type) && node.id !== noteId) reserved.add(node.id)
+  for (const id of noteIds(snapshot)) {
+    if (id !== noteId && isNoteType(snapshot.nodes.get(id)?.type ?? "")) reserved.add(id)
   }
   return reserved
 }
@@ -701,6 +729,9 @@ export function partsToOps(
     const wantedSet = new Set(wanted.filter((parentId) => parentId !== id))
     const existing = (snapshot.parentLinks.get(id) ?? []).map((link) => link.source_id)
     for (const parentId of existing) {
+      // The walk never shows the corpus root upstream (`walkGraph`), so its
+      // absence from the doc says nothing: an edit does not demote a note.
+      if (parentId === CORPUS_ROOT_ID) continue
       if (wantedSet.has(parentId) || childrenOf.has(parentId)) continue
       linkOps.push({ op: "unlink", source: parentId, destination: id })
       parents(id).delete(parentId)
@@ -754,7 +785,7 @@ export function notesTouchedBy(snapshot: GraphSnapshot, ops: readonly Op[]): Set
   }
   const notes = new Set<NoteId>()
   for (const id of [...ids, ...reachableFrom(snapshot, ids, "up")]) {
-    if (isNoteType(snapshot.nodes.get(id)?.type ?? "")) notes.add(id)
+    if (opensAsNote(snapshot, id)) notes.add(id)
   }
   return notes
 }
