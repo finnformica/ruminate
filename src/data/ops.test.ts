@@ -13,8 +13,10 @@ import {
   buildGraphSnapshot,
   docToGraph,
   noteDoc,
+  isRootHeld,
   noteView,
   parentIdsOf,
+  rootChildIds,
   sortKeyBetween,
   type GraphSnapshot,
 } from "./graph"
@@ -89,10 +91,22 @@ describe("docToOps", () => {
   it("a note the graph lacks: create the note and every block, link them in order", () => {
     const empty = buildGraphSnapshot([], [])
     const ops = docToOps("a", parse(A), empty)
-    expect(kinds(ops)).toEqual(["create", "create", "create", "create", "link", "link", "link"])
-    expect(ops[0]).toMatchObject({ op: "create", id: "a", type: "note", text: "a" })
+    // …then the root, and the root's link: a page by its position.
+    expect(kinds(ops)).toEqual([
+      "create",
+      "create",
+      "create",
+      "create",
+      "link",
+      "link",
+      "link",
+      "create",
+      "link",
+    ])
+    expect(ops[0]).toMatchObject({ op: "create", id: "a", type: "text", text: "a" })
     const next = applyOps(empty, ops, NOW)
     expect(walk(next, "a")).toBe(A)
+    expect(isRootHeld(next, "a")).toBe(true)
   })
 
   it("an unchanged doc is no ops at all", () => {
@@ -180,7 +194,7 @@ describe("docToOps", () => {
   ) => {
     const snapshot = graphOf({ a: A })
     const ops: Op[] = [
-      { op: "create", id, type, text, props, notesId: "a" },
+      { op: "create", id, type, text, props },
       { op: "link", source: "a", destination: id, sortKey: "zz" },
     ]
     for (const [i, child] of children.entries()) {
@@ -190,7 +204,6 @@ describe("docToOps", () => {
         type: "text",
         text: childText,
         props: null,
-        notesId: "a",
       })
       ops.push({ op: "link", source: id, destination: child, sortKey: `a${i}` })
     }
@@ -248,14 +261,18 @@ describe("docToOps", () => {
     expect(kinds(docToOps("a", parse(A), graphOf({ a: A }), ["blk_one0000000"]))).toEqual([])
   })
 
-  it("a note or board linked under a block is only ever unlinked by a doc edit", () => {
-    // A note is a root of its own: an outline edit can only let go of it —
-    // blank, named to discard (an undo of the step that linked it), or set
-    // loose by a blank row's delete — never delete it. Only `deleteNoteOps`
-    // deletes a note.
-    for (const type of ["note", BOARD_TYPE]) {
+  it("a page or board linked under a block is only ever unlinked by a doc edit", () => {
+    // A page is held by the root (docs/tenant-root.md): an outline edit can
+    // only let go of its row here — blank, named to discard (an undo of the
+    // step that linked it) — never delete it. Only `deleteNoteOps` deletes
+    // a page.
+    for (const type of ["text", BOARD_TYPE]) {
       for (const text of ["", "Kitchen"]) {
-        const snapshot = withRoot("blk_board00000", text, type)
+        const snapshot = applyOps(
+          withRoot("blk_board00000", text, type),
+          [{ op: "link", source: CORPUS_ROOT_ID, destination: "blk_board00000", sortKey: "zz" }],
+          NOW,
+        )
         expect(docToOps("a", parse(A), snapshot)).toEqual([
           { op: "unlink", source: "a", destination: "blk_board00000" },
         ])
@@ -264,11 +281,14 @@ describe("docToOps", () => {
         ])
       }
     }
-    // Beneath a blank row that goes, a blank board stands as it is.
+    // Beneath a blank row that goes, a blank board the root holds stands.
     const loose = withRoot("blk_blank00000", "", "text", null, ["blk_board00000"], "")
     const retyped = applyOps(
       loose,
-      [{ op: "setType", id: "blk_board00000", type: BOARD_TYPE }],
+      [
+        { op: "setType", id: "blk_board00000", type: BOARD_TYPE },
+        { op: "link", source: CORPUS_ROOT_ID, destination: "blk_board00000", sortKey: "zz" },
+      ],
       NOW,
     )
     expect(docToOps("a", parse(A), retyped)).toEqual([
@@ -280,6 +300,7 @@ describe("docToOps", () => {
     ).toBe(true)
   })
 
+
   it("an image row with a picture is kept; a placeholder with none is deleted", () => {
     const withPicture = withRoot("blk_pic0000000", "", "image", JSON.stringify({ image: "img_x" }))
     expect(kinds(docToOps("a", parse(A), withPicture))).toEqual(["unlink"])
@@ -287,15 +308,26 @@ describe("docToOps", () => {
     expect(kinds(docToOps("a", parse(A), placeholder))).toEqual(["unlink", "delete"])
   })
 
-  it("a created block carries the note as its notes_id; the note itself has none", () => {
+  it("a page the doc makes is a paragraph the root holds (docs/tenant-root.md)", () => {
     const snapshot = graphOf({})
     const ops = docToOps("a", parse("- one\n  id:: blk_one0000000\n"), snapshot)
-    expect(ops[0]).toMatchObject({ op: "create", id: "a", type: "note" })
-    expect("notesId" in ops[0]).toBe(false)
-    expect(ops[1]).toMatchObject({ op: "create", id: "blk_one0000000", notesId: "a" })
+    expect(ops[0]).toEqual({ op: "create", id: "a", type: "text", text: "a", props: null })
+    expect(ops[1]).toEqual({
+      op: "create",
+      id: "blk_one0000000",
+      type: "ul",
+      text: "one",
+      props: null,
+    })
+    // One root link: the page is a page by its position.
+    const rootOps = ops.filter((op) => op.op === "link" && op.source === CORPUS_ROOT_ID)
+    expect(rootOps).toHaveLength(1)
     const next = applyOps(snapshot, ops, NOW)
-    expect(next.nodes.get("blk_one0000000")?.notes_id).toBe("a")
-    expect(next.nodes.get("a")?.notes_id).toBeUndefined()
+    expect(isRootHeld(next, "a")).toBe(true)
+    expect(rootChildIds(next)).toEqual(["a"])
+    // An edit of a page that is there writes no root link again.
+    const again = docToOps("a", parse("- one!\n  id:: blk_one0000000\n"), next)
+    expect(again).toEqual([{ op: "setText", id: "blk_one0000000", text: "one!" }])
   })
 
   it("a block another note holds is unlinked here but never deleted", () => {
@@ -355,15 +387,16 @@ describe("docToOps", () => {
     expect(walk(applyOps(snapshot, ops, NOW), "a")).toBe(serialize(doc))
   })
 
-  it("re-mints a block id that collides with another note's id", () => {
+  it("a row with another page's id is that page, in one more place (docs/tenant-root.md)", () => {
     const snapshot = graphOf({ a: A, b: "- b\n  id:: blk_b000000000\n" })
     const doc = parse("- stray\n  id:: b\n")
     const ops = docToOps("a", doc, snapshot)
-    const created = ops.find((op) => op.op === "create")
-    expect(created).toBeDefined()
-    expect((created as { id: string }).id).not.toBe("b")
+    // No new block: the row is page b, linked under a and edited as the row says.
+    expect(ops.some((op) => op.op === "create")).toBe(false)
+    expect(ops).toContainEqual(expect.objectContaining({ op: "link", source: "a", destination: "b" }))
     const next = applyOps(snapshot, ops, NOW)
-    expect(next.nodes.get("b")?.type).toBe("note")
+    expect(isRootHeld(next, "b")).toBe(true)
+    expect(parentIdsOf(next, "b").sort()).toEqual(["a", CORPUS_ROOT_ID].sort())
     expect(walk(next, "a")).toContain("- stray")
   })
 
@@ -451,9 +484,6 @@ describe("docToOps over a lazy or focused doc", () => {
     expect(after.childLinks.get("a")).toBe(snapshot.childLinks.get("a"))
     expect(walk(after, "a")).toContain("- renamed")
     expect(walk(after, "a")).toContain("  - added")
-    // The new block is written in the note.
-    const created = ops.find((op) => op.op === "create")
-    expect(created && "notesId" in created && created.notesId).toBe("a")
   })
 
   it("focused: an unchanged doc is no ops, and the focus root cannot be unlinked from itself", () => {
@@ -509,9 +539,6 @@ describe("docToOps over a doc walked upstream", () => {
     expect(parentIdsOf(after, "blk_shared0000").sort()).toEqual(
       ["blk_one0000000", "blk_other00000", fresh.id].sort(),
     )
-    // The new block is written in this note, held by nothing else: it is in
-    // note a's basket, not on note a's page.
-    expect(after.nodes.get(fresh.id)?.notes_id).toBe("a")
   })
 
   it("indenting a parent row re-points which block it holds", () => {
@@ -719,11 +746,14 @@ describe("linkBlockOps", () => {
     )
   })
 
-  it("refuses a block inside itself, one already there, a note as the block, and the unknown", () => {
+  it("refuses a block inside itself, one already there, and the unknown; a page links as any block", () => {
     const snapshot = graphOf(TWO)
     expect(linkBlockOps(snapshot, "blk_one0000000", "blk_one0000000")).toEqual([])
     expect(linkBlockOps(snapshot, "blk_one0000000", "blk_deep000000")).toEqual([])
-    expect(linkBlockOps(snapshot, "blk_one0000000", "b")).toEqual([])
+    // A page is a block: it is linked, and is then a page and a row.
+    expect(linkBlockOps(snapshot, "blk_one0000000", "b")).toEqual([
+      expect.objectContaining({ op: "link", source: "blk_one0000000", destination: "b" }),
+    ])
     expect(linkBlockOps(snapshot, "blk_one0000000", "blk_nowhere000")).toEqual([])
     expect(linkBlockOps(snapshot, "blk_nowhere000", "blk_one0000000")).toEqual([])
   })
@@ -858,7 +888,7 @@ describe("deleteNoteOps", () => {
       a: "- mine\n  id:: blk_mine000000\n  - deep\n    id:: blk_deep000000\n- shared\n  id:: blk_shared0000\n",
       b: "- b\n  id:: blk_b000000000\n",
     })
-    // b holds `shared` too; `stray` was written in a but is reached by nothing.
+    // b holds `shared` too; nothing reaches `stray`.
     const snapshot = applyOps(
       snapshot0,
       [
@@ -869,7 +899,6 @@ describe("deleteNoteOps", () => {
           type: "text",
           text: "stray",
           props: null,
-          notesId: "a",
         },
       ],
       NOW,
@@ -877,8 +906,8 @@ describe("deleteNoteOps", () => {
     const ids = deleteNoteOps("a", snapshot)
       .map((op) => (op as { id: string }).id)
       .sort()
-    // Nothing by `notes_id` (docs/tenant-root.md): `stray` stays, in the
-    // root's Unassigned basket.
+    // Nothing it does not reach (docs/tenant-root.md): `stray` stays, in the
+    // Unassigned basket.
     expect(ids).toEqual(["a", "blk_deep000000", "blk_mine000000"])
     const next = applyOps(snapshot, deleteNoteOps("a", snapshot), NOW)
     expect(next.nodes.has("blk_shared0000")).toBe(true)

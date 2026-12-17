@@ -26,12 +26,12 @@ import {
   type Op,
 } from "./ops"
 import { mergeSnapshots } from "./shared-mode"
-import { demoteOps, promoteOps, withRootLinks } from "./tenant-root"
+import { demoteOps, promoteOps, rootLinkOps, rootLinksAt } from "./tenant-root"
 
 const NOW = 1000
 
-/** A graph built the way the app builds one — through `docToOps`, so every
- * block carries its note's id as `notes_id`. */
+/** A graph built the way the app builds one — through `docToOps`, which
+ * gives each page it makes a root link. */
 function graphOf(notes: Record<string, string>): GraphSnapshot {
   let snapshot = buildGraphSnapshot([], [])
   for (const [id, markdown] of Object.entries(notes)) {
@@ -76,7 +76,6 @@ describe("promoteOps", () => {
     // And still a row in a, with its subtree, held where it was.
     expect(childIdsOf(next, "a")).toEqual(["blk_customers0", "blk_two0000000"])
     expect(childIdsOf(next, "blk_customers0")).toEqual(["blk_acme000000"])
-    expect(next.nodes.get("blk_customers0")?.notes_id).toBe("a")
     expect(unassignedIds(next).size).toBe(0)
   })
 
@@ -112,8 +111,11 @@ describe("promoteOps", () => {
     expect(promoteOps(snapshot, "blk_nowhere000")).toEqual([])
   })
 
-  it("makes the root first where a corpus has none (the sample graph)", () => {
-    const snapshot = graphOf({ a: A })
+  it("makes the root first where a corpus has none", () => {
+    const snapshot = buildGraphSnapshot(
+      [{ id: "blk_two0000000", type: "text", text: "two", props: null, updated_at: 1 }],
+      [],
+    )
     const ops = promoteOps(snapshot, "blk_two0000000")
     expect(ops.map((op) => op.op)).toEqual(["create", "link"])
     expect(ops[0]).toEqual({
@@ -151,18 +153,17 @@ describe("demoteOps", () => {
     const snapshot = rooted(graphOf({ a: A, b: "- b\n  id:: blk_b000000000\n" }), ["a", "b"])
     const next = applyOps(snapshot, demoteOps(snapshot, "b"), NOW + 2)
     expect(rootChildIds(next)).toEqual(["a"])
-    // Its type stays `note`: the root, not the type, says what a note is.
-    expect(next.nodes.get("b")?.type).toBe("note")
+    // Its type stays: the root, not the type, says what a page is.
+    expect(next.nodes.get("b")?.type).toBe("text")
     // No note reaches b or its block now; the basket shows b, with the block
     // beneath it.
     expect([...unassignedIds(next)].sort()).toEqual(["b", "blk_b000000000"])
-    expect(basketRootIds(CORPUS_ROOT_ID, next)).toEqual(["b"])
-    expect(basketRootIds("a", next)).toEqual([])
+    expect(basketRootIds(next)).toEqual(["b"])
     expect(childIdsOf(next, "b")).toEqual(["blk_b000000000"])
     // And Promote brings it back as a note.
     const back = applyOps(next, promoteOps(next, "b"), NOW + 3)
     expect(rootChildIds(back)).toEqual(["a", "b"])
-    expect(basketRootIds(CORPUS_ROOT_ID, back)).toEqual([])
+    expect(basketRootIds(back)).toEqual([])
   })
 
   it("demotes a board or a tracker as any note: the root lets it go, its kind stays", () => {
@@ -178,7 +179,8 @@ describe("demoteOps", () => {
   })
 
   it("does nothing for a block the root does not hold", () => {
-    const snapshot = rooted(graphOf({ a: A, b: "- b\n" }), ["a"])
+    const held = rooted(graphOf({ a: A, b: "- b\n" }), ["a", "b"])
+    const snapshot = applyOps(held, demoteOps(held, "b"), NOW + 2)
     expect(demoteOps(snapshot, "b")).toEqual([])
     expect(demoteOps(snapshot, "blk_two0000000")).toEqual([])
     expect(demoteOps(snapshot, "blk_nowhere000")).toEqual([])
@@ -200,56 +202,118 @@ describe("deleteNoteOps and a promoted block", () => {
   })
 })
 
-describe("withRootLinks", () => {
-  it("adds a root link for every note a batch creates, each after the last", () => {
+describe("rootLinkOps", () => {
+  it("links each new page under the root, after the last and in the order given", () => {
     const snapshot = rooted(graphOf({ a: A }), ["a"])
-    const ops: Op[] = [
-      { op: "create", id: "n1", type: "note", text: "One", props: null },
-      { op: "create", id: "blk_plain00000", type: "text", text: "", props: null, notesId: "n1" },
-      { op: "create", id: "n2", type: "board", text: "Two", props: null },
-    ]
-    const out = withRootLinks(snapshot, ops)
-    expect(out.slice(0, 3)).toEqual(ops)
-    expect(out.slice(3)).toEqual([
+    const out = rootLinkOps(snapshot, ["n1", "n2", "n1"])
+    expect(out).toEqual([
       { op: "link", source: CORPUS_ROOT_ID, destination: "n1", sortKey: "a1" },
       { op: "link", source: CORPUS_ROOT_ID, destination: "n2", sortKey: "a2" },
     ])
-    expect(rootChildIds(applyOps(snapshot, out, NOW + 2))).toEqual(["a", "n1", "n2"])
+    const made = applyOps(
+      snapshot,
+      [
+        { op: "create", id: "n1", type: "text", text: "One", props: null },
+        { op: "create", id: "n2", type: "board", text: "Two", props: null },
+        ...out,
+      ],
+      NOW + 2,
+    )
+    expect(rootChildIds(made)).toEqual(["a", "n1", "n2"])
   })
 
-  it("leaves a batch alone that creates no note, or already links the note it creates", () => {
+  it("leaves out a block the root holds and the root itself", () => {
     const snapshot = rooted(graphOf({ a: A }), ["a"])
-    const plain: Op[] = [{ op: "setText", id: "blk_two0000000", text: "2" }]
-    expect(withRootLinks(snapshot, plain)).toEqual(plain)
-    const linked: Op[] = [
-      { op: "create", id: "n1", type: "note", text: "One", props: null },
-      { op: "link", source: CORPUS_ROOT_ID, destination: "n1", sortKey: "Zz" },
-    ]
-    expect(withRootLinks(snapshot, linked)).toEqual(linked)
+    expect(rootLinkOps(snapshot, ["a", CORPUS_ROOT_ID])).toEqual([])
   })
 
-  it("makes the root with the first note of a corpus that has none", () => {
+  it("makes the root with the first page of a corpus that has none", () => {
     const snapshot = buildGraphSnapshot([], [])
-    const out = withRootLinks(snapshot, [
-      { op: "create", id: "n1", type: "note", text: "One", props: null },
+    const out = rootLinkOps(snapshot, ["n1"])
+    expect(out.map((op) => op.op)).toEqual(["create", "link"])
+    const made = applyOps(
+      snapshot,
+      [{ op: "create", id: "n1", type: "text", text: "One", props: null }, ...out],
+      NOW,
+    )
+    expect(rootChildIds(made)).toEqual(["n1"])
+  })
+})
+
+describe("rootLinksAt", () => {
+  const keyOf = (ops: Op[], id: string) =>
+    (ops.find((op) => op.op === "link" && op.destination === id) as { sortKey: string })
+      .sortKey
+
+  it("puts an added row between its neighbours in the root's order", () => {
+    const snapshot = rooted(graphOf({ a: A, b: "- b\n" }), ["a", "b"])
+    const ops = rootLinksAt(snapshot, ["a", "blk_two0000000", "b"], new Set(["blk_two0000000"]))
+    expect(ops).toHaveLength(1)
+    const key = keyOf(ops, "blk_two0000000")
+    expect(key > "a0" && key < "a1").toBe(true)
+    expect(rootChildIds(applyOps(snapshot, ops, NOW + 2))).toEqual(["a", "blk_two0000000", "b"])
+  })
+
+  it("puts rows added first, last, and two in a row where they landed", () => {
+    const snapshot = rooted(graphOf({ a: A }), ["a"])
+    const ops = rootLinksAt(
+      snapshot,
+      ["x", "a", "y", "z"],
+      new Set(["x", "y", "z"]),
+    )
+    const made = applyOps(
+      snapshot,
+      [
+        ...["x", "y", "z"].map(
+          (id): Op => ({ op: "create", id, type: "text", text: id, props: null }),
+        ),
+        ...ops,
+      ],
+      NOW + 2,
+    )
+    expect(rootChildIds(made)).toEqual(["x", "a", "y", "z"])
+  })
+
+  it("keeps a row the page did not show in its place, after the row before the insert", () => {
+    // The root holds a, h, b; the page shows a and b only (h is hidden).
+    const snapshot = rooted(graphOf({ a: A, h: "- h\n", b: "- b\n" }), ["a", "h", "b"])
+    const ops = rootLinksAt(snapshot, ["a", "blk_two0000000", "b"], new Set(["blk_two0000000"]))
+    expect(rootChildIds(applyOps(snapshot, ops, NOW + 2))).toEqual([
+      "a",
+      "blk_two0000000",
+      "h",
+      "b",
     ])
-    expect(out.map((op) => op.op)).toEqual(["create", "create", "link"])
-    expect(rootChildIds(applyOps(snapshot, out, NOW))).toEqual(["n1"])
+  })
+
+  it("leaves out a row the root already holds", () => {
+    const snapshot = rooted(graphOf({ a: A, b: "- b\n" }), ["a", "b"])
+    expect(rootLinksAt(snapshot, ["a", "b"], new Set(["b"]))).toEqual([])
+  })
+
+  it("makes the root when the corpus has none", () => {
+    const snapshot = buildGraphSnapshot(
+      [{ id: "x", type: "text", text: "x", props: null, updated_at: 1 }],
+      [],
+    )
+    const ops = rootLinksAt(snapshot, ["x"], new Set(["x"]))
+    expect(ops.map((op) => op.op)).toEqual(["create", "link"])
+    expect(rootChildIds(applyOps(snapshot, ops, NOW))).toEqual(["x"])
   })
 })
 
 describe("a demoted note and a demoted board, nested as rows: every reader agrees", () => {
-  /** Note a holds `holder`, which holds an old note `d` (type note, with a
-   * child) and a board `w`. Both were promoted, then demoted: the root holds
+  /** Note a holds `holder`, which holds a page `d` (with a child) and a
+   * board `w`. Both were promoted, then demoted: the root holds
    * neither, and their types stay. */
   function demoted(): GraphSnapshot {
     const base = rooted(graphOf({ a: "- holder\n  id:: blk_holder000\n" }), ["a"])
     const made = applyOps(
       base,
       [
-        { op: "create", id: "d", type: "note", text: "Old note", props: null, notesId: "a" },
+        { op: "create", id: "d", type: "text", text: "Old note", props: null },
         { op: "create", id: "blk_dchild0000", type: "text", text: "kept", props: null },
-        { op: "create", id: "w", type: "board", text: "Wall", props: null, notesId: "a" },
+        { op: "create", id: "w", type: "board", text: "Wall", props: null },
         { op: "link", source: "blk_holder000", destination: "d", sortKey: "a0" },
         { op: "link", source: "blk_holder000", destination: "w", sortKey: "a1" },
         { op: "link", source: "d", destination: "blk_dchild0000", sortKey: "a0" },
@@ -277,7 +341,7 @@ describe("a demoted note and a demoted board, nested as rows: every reader agree
       expect(blockView(id, graph)?.doc.rootBlockIds).toEqual([id])
     }
     // Still rows of a, under their types.
-    expect(noteView("a", graph)?.doc.blocks.d?.type).toBe("note")
+    expect(noteView("a", graph)?.doc.blocks.d?.type).toBe("text")
     expect(noteView("a", graph)?.doc.blocks.w?.type).toBe("board")
   })
 
@@ -311,7 +375,7 @@ describe("a demoted note and a demoted board, nested as rows: every reader agree
     const own = demoted()
     const slice = {
       ...buildGraphSnapshot(
-        [{ id: "s", type: "note", text: "Shared", props: null, updated_at: 1 }],
+        [{ id: "s", type: "text", text: "Shared", props: null, updated_at: 1 }],
         [],
       ),
       sharedRoots: new Set(["s"]),

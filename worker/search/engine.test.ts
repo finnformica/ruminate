@@ -79,6 +79,19 @@ describe("searchCorpus — the query language", () => {
     expect(homes.sort()).toEqual(["blk_todo", "note_rum"])
   })
 
+  test("`root:yes` keeps the blocks the root holds, `root:no` the rest", async () => {
+    const env = await fixture()
+    const tenant = env.tenant(USER)
+    const snapshot = await loadSnapshot(tenant)
+    await applyOpsToReplica(tenant, snapshot, promoteOps(snapshot, "blk_todo"))
+    expect([...new Set(ids(await run(env, "type:todo root:yes")))]).toEqual(["blk_todo"])
+    expect(ids(await run(env, "type:todo root:no"))).toEqual(["blk_bulk"])
+    // A page is found by its title elsewhere: free text alone lists no
+    // page's own hit beside it.
+    const free = await run(env, "Sourdough")
+    expect(free.hits.every((hit) => hit.id !== hit.noteId)).toBe(true)
+  })
+
   test("free text is the app's fuzzy match over block text", async () => {
     const env = await fixture()
     expect(ids(await run(env, "batch of ops"))).toContain("blk_ops")

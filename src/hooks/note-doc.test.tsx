@@ -8,7 +8,7 @@ import { parse } from "../blocks/parse"
 import { serialize } from "../blocks/serialize"
 import type { BlockDoc } from "../blocks/types"
 import type { ExpandedRule } from "../blocks/view"
-import { CORPUS_ROOT_ID, buildGraphSnapshot, childIdsOf, docToGraph } from "../data/graph"
+import { CORPUS_ROOT_ID, buildGraphSnapshot, childIdsOf, docToGraph, isRootHeld } from "../data/graph"
 import { applyOps } from "../data/ops"
 import { rootRows } from "../data/root-test-support"
 import {
@@ -134,7 +134,9 @@ describe("useNoteDoc, a note not in the graph yet", () => {
         blocks: { [first.id]: first },
       })
     })
-    expect(store.get(sampleGraphAtom).nodes.get(NOTE_ID)?.type).toBe("note")
+    // A page by its root link (docs/tenant-root.md): a paragraph the root holds.
+    expect(store.get(sampleGraphAtom).nodes.get(NOTE_ID)?.type).toBe("text")
+    expect(isRootHeld(store.get(sampleGraphAtom), NOTE_ID)).toBe(true)
     expect(store.get(ownSortedNotesAtom).map((note) => note.id)).toContain(NOTE_ID)
     unsubscribe()
   })
@@ -235,7 +237,6 @@ describe("useNoteDoc, filtered", () => {
     expect(graph.nodes.get(fresh.id)).toMatchObject({
       text: "eggs",
       type: "todo",
-      notes_id: NOTE_ID,
     })
     // The rest of the note is exactly as it was.
     expect(childIdsOf(graph, NOTE_ID)).toEqual(["blk_shop000000", "blk_read000000"])

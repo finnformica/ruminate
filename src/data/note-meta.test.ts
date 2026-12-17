@@ -86,7 +86,11 @@ describe("noteFromNode", () => {
   })
 
   it("reads a board in the shape it had before migrations/0020 (removed with isLegacyBoard)", () => {
-    const board = note("blk_b", "- x\n", { board: true })
+    // The stored shape of then: a `note` row carrying `board: true`.
+    const graph = graphOf({ blk_b: { markdown: "- x\n", props: { board: true } } })
+    const row = graph.nodes.get("blk_b")!
+    const legacy = { ...graph, nodes: new Map(graph.nodes).set("blk_b", { ...row, type: "note" }) }
+    const board = noteFromNode("blk_b", legacy)!
     expect(board.type).toBe("board")
     expect(board.displayName).toBe("x")
   })
