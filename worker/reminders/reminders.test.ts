@@ -63,13 +63,12 @@ async function seedTracker(
     nodes.push(
       node(one.id, "ul", one.name, {
         props: JSON.stringify(one.goal ? { kind: one.kind, goal: one.goal } : { kind: one.kind }),
-        notes_id: tracker.id,
       }),
     )
     links.push(child(tracker.id, one.id, `a${at}`))
     one.entries.forEach(([type, text], index) => {
       const id = `${one.id}_e${index}`
-      nodes.push(node(id, type, text, { notes_id: tracker.id }))
+      nodes.push(node(id, type, text))
       links.push(child(one.id, id, `a${index}`))
     })
   })

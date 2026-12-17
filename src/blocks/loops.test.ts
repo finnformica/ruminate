@@ -125,13 +125,14 @@ describe("a graph that holds a loop", () => {
     const snapshot = loopedGraph()
     const note = { id: "n" } as Parameters<typeof indexNoteBlocks>[0]
     const { hits } = indexNoteBlocks(note, snapshot)
-    expect(hits.map((h) => h.blockId)).toEqual(["a", "b", "c"])
+    // The page's own hit leads (docs/tenant-root.md, step 3).
+    expect(hits.map((h) => h.blockId)).toEqual(["n", "a", "b", "c"])
   })
 
   it("shows a detached loop in the basket via a promoted root", () => {
     const snapshot = loopedGraph()
     const detached = applyOps(snapshot, [{ op: "unlink", source: "n", destination: "a" }], 3)
-    expect(basketRootIds("n", detached)).toEqual(["a"])
-    expect(Object.keys(basketDoc("n", detached).blocks).sort()).toEqual(["a", "b", "c"])
+    expect(basketRootIds(detached)).toEqual(["a"])
+    expect(Object.keys(basketDoc(detached).blocks).sort()).toEqual(["a", "b", "c"])
   })
 })

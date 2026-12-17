@@ -38,10 +38,10 @@ const order = (snapshot: GraphSnapshot, ids: string[], at = NOW + 1) =>
 const THREE = { a: "- a\n", b: "- b\n", c: "- c\n" }
 
 describe("the manual note order the graph holds", () => {
-  it("is empty while nothing was ever dragged — no root row, no order", () => {
+  it("holds every page made through docToOps, in the order made (docs/tenant-root.md, step 3)", () => {
     const snapshot = graphOf(THREE)
-    expect(orderedNoteIds(snapshot)).toEqual([])
-    expect(snapshot.nodes.has(CORPUS_ROOT_ID)).toBe(false)
+    expect(orderedNoteIds(snapshot)).toEqual(["a", "b", "c"])
+    expect(snapshot.nodes.get(CORPUS_ROOT_ID)?.type).toBe(ROOT_TYPE)
   })
 
   it("reads the order the notes were put in", () => {
@@ -56,15 +56,16 @@ describe("the manual note order the graph holds", () => {
     expect(orderedNoteIds(deleted)).toEqual(["a", "c"])
   })
 
-  it("leaves a note with no manual position out of the order", () => {
+  it("puts a new page last in the order", () => {
     const placed = order(graphOf(THREE), ["a", "b", "c"])
     const withNew = applyOps(placed, docToOps("d", parse("- d\n"), placed), NOW + 2)
-    expect(orderedNoteIds(withNew)).toEqual(["a", "b", "c"])
+    expect(orderedNoteIds(withNew)).toEqual(["a", "b", "c", "d"])
   })
 
   it("ignores ids that are not notes", () => {
     const next = order(graphOf(THREE), ["a", "blk_nonesuch000", "b"])
-    expect(orderedNoteIds(next)).toEqual(["a", "b"])
+    expect(orderedNoteIds(next)).not.toContain("blk_nonesuch000")
+    expect(orderedNoteIds(next)).toEqual(expect.arrayContaining(["a", "b"]))
   })
 })
 

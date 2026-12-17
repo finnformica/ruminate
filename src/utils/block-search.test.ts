@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest"
 import { buildGraphSnapshot, docToGraph, type GraphSnapshot } from "../data/graph"
+import { rootRows } from "../data/root-test-support"
 import type { Note } from "../schema"
 import {
   createBlockIndexer,
@@ -35,7 +36,8 @@ function makeNote(overrides: Partial<Fixture> = {}): Fixture {
   }
 }
 
-/** The graph holding every fixture's note. */
+/** The graph holding every fixture's note, each a page the root holds
+ * (docs/tenant-root.md). */
 function snapshotFor(notes: Fixture[]): GraphSnapshot {
   const nodes = []
   const links = []
@@ -44,8 +46,12 @@ function snapshotFor(notes: Fixture[]): GraphSnapshot {
     nodes.push(...g.nodes)
     links.push(...g.links)
   }
-  return buildGraphSnapshot(nodes, links)
+  const root = rootRows(notes.map((note) => note.id))
+  return buildGraphSnapshot([...nodes, ...root.nodes], [...links, ...root.links])
 }
+
+/** The hits of the blocks in a note, less the hit of the page itself. */
+const inside = (hits: BlockHit[]) => hits.filter((hit) => hit.blockId !== hit.noteId)
 
 /** Markdown from lines, with a trailing newline (the canonical file shape). */
 const md = (...lines: string[]) => lines.join("\n") + "\n"
@@ -134,10 +140,9 @@ const ids = (hits: BlockHit[]) => hits.map((hit) => hit.blockId)
 
 describe("type mapping", () => {
   const types = (content: string): [string, BlockType][] =>
-    indexNoteBlocks(makeNote({ content }), snapshotFor([makeNote({ content })])).hits.map((hit) => [
-      hit.text,
-      hit.type,
-    ])
+    inside(indexNoteBlocks(makeNote({ content }), snapshotFor([makeNote({ content })])).hits).map(
+      (hit) => [hit.text, hit.type],
+    )
 
   test("types every block by its stored type — the registry's vocabulary", () => {
     // Every heading marker is one heading type: size comes from outline depth
@@ -201,7 +206,9 @@ describe("type mapping", () => {
       ],
       [link("f", "a0"), link("l", "a1"), link("g", "a2"), link("after", "a3")],
     )
-    expect(indexNoteBlocks(note, snapshot).hits.map((hit) => [hit.blockId, hit.type])).toEqual([
+    expect(
+      inside(indexNoteBlocks(note, snapshot).hits).map((hit) => [hit.blockId, hit.type]),
+    ).toEqual([
       ["f", "code"],
       ["l", "code"],
       ["g", "code"],
@@ -264,7 +271,8 @@ describe("searchBlocks", () => {
     expect(ids(run("type:list"))).toEqual(["blk_bullet", "blk_ordered"])
     expect(ids(run("type:ul,ol"))).toEqual(["blk_bullet", "blk_ordered"])
     expect(ids(run("type:quote"))).toEqual(["blk_quote"])
-    expect(ids(run("type:text"))).toEqual(["blk_plain"])
+    // A plain page is a `text` block the root holds: `type:text` finds it.
+    expect(ids(run("type:text"))).toEqual(["tasks", "misc", "blk_plain"])
     expect(ids(run('type:"heading"'))).toEqual(["blk_head"])
   })
 
@@ -385,7 +393,8 @@ describe("under: and parent:", () => {
     ])
     expect(ids(run("-under:alice type:todo", STANDUPS))).toEqual(["blk_build"])
     // The review note sits under the deploy row, not directly under Alice.
-    expect(ids(run("-parent:alice type:text", STANDUPS))).toEqual(["blk_review"])
+    // (The two plain pages are `text` blocks too.)
+    expect(ids(run("-parent:alice type:text", STANDUPS))).toEqual(["mon", "blk_review", "tue"])
   })
 
   test("are block queries: the engine reports them so a bare under: lists blocks", () => {
@@ -424,6 +433,9 @@ const BOARD = makeNote({
 
 function boardIndex() {
   const { nodes, links } = docToGraph(BOARD.id, BOARD.content, 1)
+  const root = rootRows([BOARD.id])
+  nodes.push(...root.nodes)
+  links.push(...root.links)
   links.push({
     source_id: "blk_lamp",
     destination_id: "blk_lamp_pic",
@@ -560,7 +572,11 @@ describe("createBlockIndexer", () => {
     })
     const snapshot = snapshotFor([TASKS_NOTE, MISC_NOTE])
     build([TASKS_NOTE, MISC_NOTE], snapshot)
-    expect(ids(build([TASKS_NOTE], snapshot).hits)).toEqual(["blk_head", "blk_milk", "blk_ship"])
+    expect(ids(inside(build([TASKS_NOTE], snapshot).hits))).toEqual([
+      "blk_head",
+      "blk_milk",
+      "blk_ship",
+    ])
     build([TASKS_NOTE, MISC_NOTE], snapshot)
     expect(calls).toEqual(["tasks", "misc", "misc"])
   })

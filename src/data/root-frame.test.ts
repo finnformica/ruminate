@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { LinkRow, NodeRow } from "../../worker/handlers/replica-payload"
 import { expandedByDepth } from "../blocks/default-collapsed"
-import { CORPUS_ROOT_ID, NOTE_TYPE, buildGraphSnapshot, rootView } from "./graph"
+import { CORPUS_ROOT_ID, PAGE_TYPE, buildGraphSnapshot, rootView } from "./graph"
 import {
   currentFrame,
   layoutFromSearch,
@@ -39,7 +39,7 @@ describe("folds in the Root frame, as in a note's (docs/graph-walk.md, section 5
   })
   const NOTE = "blk_notea"
   const graph = buildGraphSnapshot(
-    [node(NOTE, "Apple", NOTE_TYPE), node("blk_seed", "Seed")],
+    [node(NOTE, "Apple", PAGE_TYPE), node("blk_seed", "Seed")],
     [link(NOTE, "blk_seed"), link(CORPUS_ROOT_ID, NOTE)],
   )
 

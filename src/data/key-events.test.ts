@@ -34,6 +34,7 @@ import {
   type KeyEvent,
 } from "./key-events"
 import type { Op } from "./ops"
+import { cacheRowOf, groupCacheRows, nodeRowOf } from "./cache-rows"
 
 /** A writer of old-shaped events, numbered as the replica would place them. */
 function writer(device = "tab") {
@@ -306,7 +307,7 @@ describe("editsOf", () => {
       ),
       [
         { op: "setProps", id: "a", props: '{"k":2}' },
-        { op: "create", id: "b", type: "text", text: "B", props: null, notesId: "a" },
+        { op: "create", id: "b", type: "text", text: "B", props: null },
         { op: "delete", id: "a" },
       ],
       context(),
@@ -317,7 +318,6 @@ describe("editsOf", () => {
       "create ",
       'set type="text"',
       'set text="B"',
-      'set notes_id="a"',
       "delete ",
     ])
     const edits = editsOf(rows)
@@ -326,8 +326,8 @@ describe("editsOf", () => {
     // the delete a third.
     expect(ids[0]).toBe(rows[0].id)
     expect(ids[1]).toBe(rows[0].id)
-    expect(ids.slice(2, 6).every((id) => id === rows[2].id)).toBe(true)
-    expect(ids[6]).toBe(rows[6].id)
+    expect(ids.slice(2, 5).every((id) => id === rows[2].id)).toBe(true)
+    expect(ids[5]).toBe(rows[5].id)
   })
 })
 
@@ -342,7 +342,6 @@ describe("opsToKeyEvents", () => {
         props: '{"k":1}',
         updated_at: 1,
         seq: 2,
-        notes_id: "note",
       },
     ],
     [
@@ -359,7 +358,7 @@ describe("opsToKeyEvents", () => {
 
   it("folds a block's set ops into the rows of its create, and into one row per key", () => {
     const ops: Op[] = [
-      { op: "create", id: "b", type: "text", text: "", props: '{"x":1}', notesId: "note" },
+      { op: "create", id: "b", type: "text", text: "", props: '{"x":1}' },
       { op: "setText", id: "b", text: "typed" },
       { op: "setProps", id: "b", props: '{"x":2,"y":3}' },
       { op: "link", source: "note", destination: "b", sortKey: "a1" },
@@ -372,7 +371,6 @@ describe("opsToKeyEvents", () => {
       "b: create ",
       'b: set type="text"',
       'b: set text="typed"',
-      'b: set notes_id="note"',
       "b: set props.x=2",
       "b: set props.y=3",
       "note|b|child: create ",
@@ -532,6 +530,24 @@ describe("validation", () => {
       parseKeyEvent({ ...good(), action: "restore", key: "", value: null, ref_seq: null }),
     ).not.toBeNull()
     expect(KEY_PATTERN.test("d:2026-10-27")).toBe(true)
+  })
+
+  it("still takes a `notes_id` from a build before step 3, and nothing reads it", () => {
+    // History (docs/tenant-root.md, step 3): an older build still sends the
+    // register; it must land, and the row read from the cache does not carry it.
+    const older = { ...good(), key: "notes_id", value: "note" }
+    const parsed = parseKeyEvent(older)
+    expect(parsed).toMatchObject({ key: "notes_id", value: "note" })
+    expect(parseKeyEvent({ ...good(), key: "notes_id", value: null })).not.toBeNull()
+    const rows = [
+      cacheRowOf({ ...parsed!, action: "create", key: "", value: null }),
+      cacheRowOf({ ...parsed!, key: "type", value: "text" }),
+      cacheRowOf({ ...parsed!, key: "text", value: "A" }),
+      cacheRowOf(parsed!),
+    ].filter((row) => row !== null)
+    expect(rows.map((row) => row.key)).toContain("notes_id")
+    const state = groupCacheRows(rows).values().next().value!
+    expect(nodeRowOf(state)).not.toHaveProperty("notes_id")
   })
 
   it("takes a push whole or not at all", () => {

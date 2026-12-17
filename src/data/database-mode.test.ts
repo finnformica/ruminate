@@ -32,13 +32,15 @@ import {
 import type { D1NoteSource } from "./d1-note-source"
 import {
   CORPUS_ROOT_ID,
-  NOTE_TYPE,
-  NOTE_TYPES,
   childIdsOf,
   docToGraph,
+  isCorpusRoot,
+  isRootHeld,
   noteDoc,
   noteView,
+  parentIdsOf,
   rollup,
+  type GraphSnapshot,
 } from "./graph"
 import type { ReplicaSyncHandle } from "./replica-sync"
 import { createNodeSqlDriver } from "./sql-node-test-driver"
@@ -46,7 +48,7 @@ import type { NoteStore } from "./note-store"
 import { openSqlNoteStore } from "./sql-note-store"
 import { applyOpsToStore } from "./store-test-support"
 import { rootRows } from "./root-test-support"
-import { promoteOps, withRootLinks } from "./tenant-root"
+import { promoteOps } from "./tenant-root"
 import { linkEntityId, rowsToEvents, type LoggedEvent } from "./events"
 import type { KeyEvent, LoggedKeyEvent } from "./key-events"
 import { keyed } from "./store-test-support"
@@ -137,11 +139,6 @@ function stubSource(responses: {
     const blockIds = new Set<string>([CORPUS_ROOT_ID])
     const linkIds = new Set<string>()
     for (const row of rows) {
-      if (row.entity === "block" && row.key === "type" && live("block", row.entity_id)) {
-        if ([...NOTE_TYPES].some((type) => row.value === JSON.stringify(type))) {
-          blockIds.add(row.entity_id)
-        }
-      }
       if (row.entity === "block" && row.key === "props.pinned_at" && row.value !== null) {
         blockIds.add(row.entity_id)
       }
@@ -164,7 +161,11 @@ function stubSource(responses: {
           far: String(JSON.parse(valueOf("link", r.entity_id, "destination_id") ?? '""')),
           sort: String(JSON.parse(valueOf("link", r.entity_id, "sort_key") ?? '""')),
         }))
-    for (const link of childLinks(CORPUS_ROOT_ID)) linkIds.add(link.id)
+    // The notes: the root's live children (docs/tenant-root.md).
+    for (const link of childLinks(CORPUS_ROOT_ID)) {
+      linkIds.add(link.id)
+      blockIds.add(link.far)
+    }
     for (const noteId of [...blockIds]) {
       if (noteId === CORPUS_ROOT_ID) continue
       const [first] = childLinks(noteId).sort((a, b) =>
@@ -220,7 +221,9 @@ const placed = (seq: number, id: string, text: string, at = seq * 1_000): Logged
   entity: "block",
   entity_id: id,
   action: "create",
-  patch: { type: "note", text, props: null, notes_id: null },
+  // An event of a build before step 3 (docs/tenant-root.md): its note type
+  // and its `notes_id` are history, still read in and landed as they are.
+  patch: { type: "note", text, props: null, notes_id: null } as never,
   batch: `bat_remote_${seq}`,
   device: "other.tab",
   at,
@@ -283,22 +286,32 @@ async function boot(options: {
 }
 
 const jotai = getDefaultStore()
+/** Is this a note of the fixture? One the root holds (a note written here,
+ * `docToOps`), or a page row a remote corpus carries with no root of its
+ * own (`remoteCorpus`, `placed`): held by nothing, of a page's type — the
+ * plain page's, or the note type of a build before step 3. */
+const isTop = (graph: GraphSnapshot, id: string) => {
+  const node = graph.nodes.get(id)
+  if (!node || isCorpusRoot(node)) return false
+  if (isRootHeld(graph, id)) return true
+  return parentIdsOf(graph, id).length === 0 && (node.type === "text" || node.type === "note")
+}
 /** Every note's rollup, keyed `<id>.md` — the shape the old files map had,
  * derived from the graph atom for the assertions below. */
 const files = () => {
   const out: Record<string, string> = {}
   const snapshot = jotai.get(databaseGraphAtom)
   for (const node of snapshot.nodes.values()) {
-    if (node.type === NOTE_TYPE) out[`${node.id}.md`] = rollup(node.id, snapshot) as string
+    if (isTop(snapshot, node.id)) out[`${node.id}.md`] = rollup(node.id, snapshot) as string
   }
   return out
 }
 /** Write a note's markdown as the ops its doc derives to (the editor's path). */
-/** A note saved as the app saves one: through the write seam's root links
- * (`withRootLinks`), so the root holds it (docs/tenant-root.md). */
+/** A note saved as the app saves one: `docToOps` gives a page it makes its
+ * root link, so the root holds it (docs/tenant-root.md). */
 const writeNote = (id: string, markdown: string) => {
   const graph = jotai.get(databaseGraphAtom)
-  return databaseApplyOps(withRootLinks(graph, docToOps(id, parse(markdown), graph)))
+  return databaseApplyOps(docToOps(id, parse(markdown), graph))
 }
 const graph = () => jotai.get(databaseGraphAtom)
 /** The note's doc as the graph atom holds it, as bytes (or null). */
@@ -350,7 +363,7 @@ async function notesOf(store: NoteStore): Promise<Record<string, string>> {
   const graph = await store.getGraph()
   const notes: Record<string, string> = {}
   for (const node of graph.nodes.values()) {
-    if (node.type !== NOTE_TYPE) continue
+    if (!isTop(graph, node.id)) continue
     const markdown = rollup(node.id, graph)
     if (markdown !== null) notes[node.id] = markdown
   }
@@ -431,7 +444,7 @@ describe("database mode boot", () => {
     // asked for yet.
     const deep = "- A\n  id:: blk_a000000000\n  - A child\n    id:: blk_a000000001\n"
     const { source, calls } = stubSource({
-      rows: remoteCorpus({ "note-a": deep, "note-b": NOTE_B }),
+      rows: rootedCorpus({ "note-a": deep, "note-b": NOTE_B }),
     })
     let release = () => {}
     const gate = new Promise<void>((resolve) => (release = resolve))
@@ -452,8 +465,8 @@ describe("database mode boot", () => {
       // The notes, their names, and nothing beneath them but the preview.
       await vi.waitFor(() => expect(status().seeded).toBe(true))
       expect(calls.firstScreen).toBe(1)
-      expect(graph().nodes.get("note-a")?.type).toBe(NOTE_TYPE)
-      expect(graph().nodes.get("note-b")?.type).toBe(NOTE_TYPE)
+      expect(isRootHeld(graph(), "note-a")).toBe(true)
+      expect(isRootHeld(graph(), "note-b")).toBe(true)
       expect(graph().nodes.get("blk_a000000000")?.text).toBe("A")
       expect(graph().nodes.has("blk_a000000001")).toBe(false)
       expect(status()).toMatchObject({ status: "ready", pull: "pulling", lastPullAt: null })

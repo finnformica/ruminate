@@ -2,7 +2,7 @@ import { useNavigate, useRouter } from "@tanstack/react-router"
 import { atom, useAtomValue, useStore } from "jotai"
 import React from "react"
 import { isBoard } from "../data/boards"
-import type { GraphSnapshot } from "../data/graph"
+import { opensAsNote, type GraphSnapshot } from "../data/graph"
 import { layoutFromSearch, layoutToSearch, withPane, type FocusFrame } from "../data/panes"
 import { rootFrame } from "../data/root-frame"
 import { isTracker } from "../data/tracker"
@@ -65,11 +65,13 @@ export function useOpenFramesInPane() {
   )
 }
 
-/** The page of its own that a block's kind opens on (block-kinds.tsx:
- * note, board, tracker): a board's (docs/boards.md) or a tracker's
- * (docs/trackers.md). Null for every other block, which focuses in the
- * outline. */
+/** The page of its own that a page's kind opens on: a board's
+ * (docs/boards.md) or a tracker's (docs/trackers.md). Only a page has one —
+ * a block the root holds, or a slice root (`opensAsNote`,
+ * docs/tenant-root.md): a demoted board or tracker is a block, and focuses
+ * in the outline that holds it. Null for every other block. */
 function kindPageOf(graph: GraphSnapshot, id: string): "/boards/$" | "/trackers/$" | null {
+  if (!opensAsNote(graph, id)) return null
   if (isTracker(graph, id)) return "/trackers/$"
   if (isBoard(graph, id)) return "/boards/$"
   return null

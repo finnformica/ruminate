@@ -232,9 +232,10 @@ Wrangler d1 migration files, written in strictly shared SQLite dialect.
 `0001` created the v1 markdown-as-truth tables; `0002` creates the v2 graph
 and drops them; `0004` is v3 — soft deletes on both engines, plus the tenant
 column on D1; `0006` is v4 — `notes_id` on nodes, the note a block was written
-in (the Unassigned basket's key; graph-schema-v2.md, "Delete"), backfilled on
-D1 by a recursive walk from every page and, on the browser store, added as a
-bare column and filled by the re-pull `CACHE_GENERATION` 4 forces. Full DDL
+in, backfilled on D1 by a recursive walk from every page and, on the browser
+store, added as a bare column and filled by the re-pull `CACHE_GENERATION` 4
+forces. Since step 3 of docs/tenant-root.md nothing writes or reads it: the
+one Unassigned basket is what the root does not reach. Full DDL
 and rationale in
 [graph-schema-v2.md](./graph-schema-v2.md); in brief:
 
@@ -443,7 +444,7 @@ against corrupted (cyclic) graphs.
 
 Removing node X from the outline in the context of parent P retires the link
 row P→X and nothing else: X lives on wherever else it is held, or, held
-nowhere, in its note's Unassigned basket with everything beneath it
+nowhere, in the Unassigned basket with everything beneath it
 (graph-schema-v2.md, "Remove = unlink"). Only a blank X — whitespace for
 text, nothing beneath it, no picture — is retired with its link. Deleting X
 (the context menu's Delete; removing its row in the basket) retires X's row
@@ -752,7 +753,7 @@ save whose diff drops a node that is still linked from another note only
 unlinks it — the node row and the other note's link survive; and a node
 that fell out of the note with no other parent is unlinked, not deleted,
 unless it is blank. Nothing cascades: a removed block, and what a deleted
-block held, keep their note id and show in that note's Unassigned basket
+block held, show in the Unassigned basket beneath the notes page
 (`basket.ts`), from which a paste links them back.
 
 ### Linking by name

@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { parse } from "../blocks/parse"
 import { serialize } from "../blocks/serialize"
 import { buildGraphSnapshot, docToGraph } from "../data/graph"
+import { rootRows } from "../data/root-test-support"
 import {
   githubUserAtom,
   graphSnapshotAtom,
@@ -54,8 +55,10 @@ async function signedOutStore(notes: Record<string, string>, extra: NodeRow[] = 
   await vi.waitFor(() => {
     expect(store.get(isSignedOutAtom)).toBe(true)
   })
-  const nodes: NodeRow[] = [...extra]
-  const links = []
+  // The pages are the root's children (docs/tenant-root.md).
+  const root = rootRows(Object.keys(notes))
+  const nodes: NodeRow[] = [...extra, ...root.nodes]
+  const links = [...root.links]
   for (const [id, markdown] of Object.entries(notes)) {
     const g = docToGraph(id, serialize(parse(markdown)), 1)
     nodes.push(...g.nodes)
@@ -170,7 +173,6 @@ describe("resultsToOps", () => {
       type: "text",
       text: "oat",
       props: null,
-      notesId: "research",
     })
     expect(
       ops.some(
@@ -185,8 +187,9 @@ describe("ResultsEditor (browsing the notes list)", () => {
     const { store } = await renderResults(NOTE_ROOTS)
     expect(rowIds()).toEqual(["research", "journal"])
     expect(screen.getAllByLabelText("Expand")).toHaveLength(2)
-    // The note's favicon is its key, and its title its text.
-    expect(document.querySelector('[data-testid="note-favicon-slot"]')).not.toBeNull()
+    // A plain page draws as its own type's row (docs/tenant-root.md, step 3):
+    // its title is its text, and no favicon is its key.
+    expect(document.querySelector('[data-testid="note-favicon-slot"]')).toBeNull()
 
     fireEvent.click(screen.getAllByLabelText("Expand")[0])
     // One level: the note's top-level blocks, themselves closed.
@@ -344,8 +347,8 @@ describe("ResultsEditor (editing a filtered view)", () => {
 
   it("retitles a note from its row, and never changes its type", async () => {
     const { store } = await renderResults(NOTE_ROOTS, { readOnly: false })
-    press("-") // turnIntoBullet — refused for a note
-    expect(store.get(sampleGraphAtom).nodes.get("research")?.type).toBe("note")
+    press("-") // turnIntoBullet — a page's own type is not the row's to change here
+    expect(store.get(sampleGraphAtom).nodes.get("research")?.type).toBe("text")
     press("Enter")
     const textarea = document.querySelector("textarea") as HTMLTextAreaElement
     fireEvent.change(textarea, { target: { value: "Research notes" } })
@@ -382,7 +385,6 @@ describe("ResultsEditor (editing a filtered view)", () => {
     const children = store.get(sampleGraphAtom).childLinks.get("blk_semis") ?? []
     expect(children).toHaveLength(2)
     const created = children[1].destination_id
-    expect(store.get(sampleGraphAtom).nodes.get(created)?.notes_id).toBe("research")
     expect(rowIds()).toEqual(["blk_semis", "blk_gpus", created])
   })
 })

@@ -23,16 +23,16 @@ describe("useRootLabel (a share's roots)", () => {
     await vi.waitFor(() => {
       expect(store.get(isSignedOutAtom)).toBe(true)
     })
-    // Home is a note; `d`, of type note, is a row of Home the root does not
-    // hold (a demoted note, docs/tenant-root.md).
+    // Home is a page; `d` is a row of Home the root does not hold (a demoted
+    // page, docs/tenant-root.md): it is named by the page above it.
     const root = rootRows(["home"])
     store.set(
       sampleGraphAtom,
       buildGraphSnapshot(
         [
           ...root.nodes,
-          { id: "home", type: "note", text: "Home", props: null, updated_at: 1 },
-          { id: "d", type: "note", text: "Old note", props: null, updated_at: 1, notes_id: "home" },
+          { id: "home", type: "text", text: "Home", props: null, updated_at: 1 },
+          { id: "d", type: "text", text: "Old note", props: null, updated_at: 1 },
         ],
         [...root.links, link("home", "d", "a0")],
       ),

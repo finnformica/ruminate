@@ -21,7 +21,7 @@ import {
   type EventContext,
   type RuminateEvent,
 } from "./events"
-import { buildGraphSnapshot, childIdsOf, type GraphSnapshot } from "./graph"
+import { buildGraphSnapshot, childIdsOf, rootChildIds, type GraphSnapshot } from "./graph"
 import { decodeHlc, encodeHlc, tickHlc, type Hlc } from "./hlc"
 import type { Op } from "./ops"
 import { sampleGraph } from "./sample-graph"
@@ -46,7 +46,7 @@ const sequenced = (events: RuminateEvent[], from = 1): RuminateEvent[] =>
 const snapshot = buildGraphSnapshot(
   [
     { id: "note", type: "note", text: "N", props: null, updated_at: 1, seq: 1 },
-    { id: "a", type: "text", text: "A", props: null, updated_at: 1, seq: 2, notes_id: "note" },
+    { id: "a", type: "text", text: "A", props: null, updated_at: 1, seq: 2 },
   ],
   [
     {
@@ -63,7 +63,7 @@ const snapshot = buildGraphSnapshot(
 describe("opsToEvents", () => {
   it("folds a block's set ops into its create, and into one update", () => {
     const ops: Op[] = [
-      { op: "create", id: "b", type: "text", text: "", props: null, notesId: "note" },
+      { op: "create", id: "b", type: "text", text: "", props: null },
       { op: "setText", id: "b", text: "typed" },
       { op: "link", source: "note", destination: "b", sortKey: "a1" },
       { op: "setText", id: "a", text: "A!" },
@@ -71,7 +71,7 @@ describe("opsToEvents", () => {
     ]
     const events = opsToEvents(snapshot, ops, context())
     expect(events.map((e) => [e.entity, e.action, e.entity_id, e.patch])).toEqual([
-      ["block", "create", "b", { type: "text", text: "typed", props: null, notes_id: "note" }],
+      ["block", "create", "b", { type: "text", text: "typed", props: null }],
       ["link", "create", linkEntityId("note", "b"), expect.objectContaining({ sort_key: "a1" })],
       ["block", "update", "a", { text: "A!", type: "h1" }],
     ])
@@ -103,7 +103,7 @@ describe("the fold", () => {
   const created = opsToEvents(
     buildGraphSnapshot([], []),
     [
-      { op: "create", id: "x", type: "text", text: "one", props: null, notesId: "note" },
+      { op: "create", id: "x", type: "text", text: "one", props: null },
       { op: "link", source: "note", destination: "x", sortKey: "a0" },
     ],
     ctx,
@@ -242,7 +242,7 @@ describe("the stamp", () => {
     const events = opsToEvents(
       snapshot,
       [
-        { op: "create", id: "b", type: "text", text: "", props: null, notesId: "note" },
+        { op: "create", id: "b", type: "text", text: "", props: null },
         { op: "link", source: "note", destination: "b", sortKey: "a1" },
         { op: "setText", id: "a", text: "A!" },
       ],
@@ -408,21 +408,14 @@ describe("rowsToEvents", () => {
     const events = rowsToEvents(
       held({}),
       {
-        nodes: [
-          { ...a, notes_id: "note" },
-          { ...dead, id: "b" },
-        ],
+        nodes: [a, { ...dead, id: "b" }],
         links: [],
       },
       ctx,
     )
     expect(terse(events)).toEqual([
-      ["block.create", { type: "text", text: "A", props: null, notes_id: "note" }, 100],
-      [
-        "block.create",
-        { type: "text", text: "A", props: null, notes_id: null, deleted_at: 100 },
-        100,
-      ],
+      ["block.create", { type: "text", text: "A", props: null }, 100],
+      ["block.create", { type: "text", text: "A", props: null, deleted_at: 100 }, 100],
     ])
     expect(events.map((e) => e.id)).toEqual(["apd:0", "apd:1"])
   })
@@ -470,17 +463,10 @@ describe("rowsToEvents", () => {
     expect(terse(under)).toEqual([["block.update", { text: "edited" }, 400]])
   })
 
-  it("a row pushed without a note id says nothing about it; one that names it sets it", () => {
-    const current = held({ nodes: [{ ...a, notes_id: "note" }] })
-    expect(rowsToEvents(current, { nodes: [{ ...a, updated_at: 200 }], links: [] }, ctx)).toEqual(
-      [],
-    )
-    const [event] = rowsToEvents(
-      current,
-      { nodes: [{ ...a, notes_id: "other", updated_at: 200 }], links: [] },
-      ctx,
-    )
-    expect(event.patch).toEqual({ notes_id: "other" })
+  it("a row pushed with a note id (a build before step 3) says nothing about it", () => {
+    // `notes_id` is history (docs/tenant-root.md): the rows door writes none.
+    const older = { ...a, notes_id: "other", updated_at: 200 } as NodeRow
+    expect(rowsToEvents(held({ nodes: [a] }), { nodes: [older], links: [] }, ctx)).toEqual([])
   })
 
   it("orders as the row planner did — delete channels, nodes, views, links — stamping the channels now", () => {
@@ -563,9 +549,7 @@ describe("the fold by stamp", () => {
     let log = sequenced(
       rowsToEvents(empty, { nodes, links, views }, { batch: "seed", device: "replica", now: 1 }),
     )
-    const note = [...graph.nodes.values()].find(
-      (node) => node.type === "note" && childIdsOf(graph, node.id).length >= 3,
-    )!.id
+    const note = rootChildIds(graph).find((id) => childIdsOf(graph, id).length >= 3)!
     const [first, second, third] = childIdsOf(graph, note)
     const batches: Op[][] = [
       [{ op: "setText", id: first, text: "edited" }],

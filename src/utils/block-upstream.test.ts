@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest"
 import { buildGraphSnapshot, docToGraph } from "../data/graph"
 import { applyOps } from "../data/ops"
+import { rootRows } from "../data/root-test-support"
 import { buildUpstreamIndex } from "./block-upstream"
 
+/** Pages the root holds (docs/tenant-root.md), from markdown. */
 function graphOf(notes: Record<string, string>) {
   const nodes = []
   const links = []
@@ -11,7 +13,8 @@ function graphOf(notes: Record<string, string>) {
     nodes.push(...g.nodes)
     links.push(...g.links)
   }
-  return buildGraphSnapshot(nodes, links)
+  const root = rootRows(Object.keys(notes))
+  return buildGraphSnapshot([...nodes, ...root.nodes], [...links, ...root.links])
 }
 
 describe("buildUpstreamIndex", () => {

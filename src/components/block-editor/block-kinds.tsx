@@ -248,7 +248,6 @@ const query: BlockKind = {
 
 export const BLOCK_KINDS: Readonly<Record<BlockType, BlockKind>> = {
   text,
-  note,
   board,
   tracker,
   ul: { slot: "dot", typography: () => BODY },

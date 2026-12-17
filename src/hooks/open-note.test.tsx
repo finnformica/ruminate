@@ -25,6 +25,7 @@ import {
   type PaneLayout,
 } from "../data/panes"
 import { isRootFrame, rootFrame } from "../data/root-frame"
+import { rootRows } from "../data/root-test-support"
 import { sampleGraphAtom } from "../global-state"
 import { useFocusBlock, useNotePageFocus, useOpenNote } from "./open-note"
 
@@ -102,14 +103,20 @@ const KINDS: Record<string, typeof BOARD_TYPE | typeof TRACKER_TYPE> = {
 
 /** Note `n` with a plain block, a board block (Hall, its own `board` node)
  * and a tracker block (Runs, its own `tracker` node), each with a block
- * under it. The editor's doc and the graph agree. */
-function setup() {
+ * under it. The editor's doc and the graph agree. The root holds n, and the
+ * board and the tracker too unless `demoted`: a page is a block the root
+ * holds (docs/tenant-root.md). */
+function setup({ demoted = false }: { demoted?: boolean } = {}) {
   const doc: BlockDoc = parse(OUTLINE)
   for (const [id, type] of Object.entries(KINDS)) doc.blocks[id] = { ...doc.blocks[id], type }
   const g = docToGraph("n", serialize(parse(OUTLINE)), 1)
   const nodes = g.nodes.map((node) => (KINDS[node.id] ? { ...node, type: KINDS[node.id] } : node))
+  const root = rootRows(demoted ? ["n"] : ["n", BOARD, TRACKER])
   const store = createStore()
-  store.set(sampleGraphAtom, buildGraphSnapshot(nodes, g.links))
+  store.set(
+    sampleGraphAtom,
+    buildGraphSnapshot([...nodes, ...root.nodes], [...g.links, ...root.links]),
+  )
   const wrapper = ({ children }: { children: React.ReactNode }) => (
     <Provider store={store}>{children}</Provider>
   )
@@ -196,6 +203,16 @@ describe("useFocusBlock", () => {
       expect(outline).not.toHaveBeenCalled()
     })
   }
+
+  it("leaves a demoted board or tracker to the outline: only a page opens its own page", () => {
+    const { wrapper } = setup({ demoted: true })
+    const outline = vi.fn()
+    const { result } = renderHook(() => useFocusBlock(), { wrapper })
+    result.current(BOARD, outline)
+    result.current(TRACKER, outline)
+    expect(outline).toHaveBeenCalledTimes(2)
+    expect(mocks.navigate).not.toHaveBeenCalled()
+  })
 
   it("leaves a plain block, and no block, to the outline", () => {
     const { wrapper } = setup()

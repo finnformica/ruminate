@@ -16,9 +16,6 @@ import {
   docToParts,
   isLegacyBoard,
   isRootHeld,
-  isNoteType,
-  NOTE_TYPE,
-  NOTE_TYPES,
   noteDoc,
   noteView,
   opensAsNote,
@@ -28,6 +25,8 @@ import {
   rollup,
   rootChildIds,
   rootView,
+  PAGE_TYPE,
+  wasNoteType,
   sectionReach,
   sortKeyBetween,
   TRACKER_TYPE,
@@ -88,7 +87,7 @@ const edge = (source: string, destination: string, sortKey: string, kind = "chil
 
 const types = (markdown: string) => {
   const { nodes } = docToGraph("note", canonical(markdown), 0)
-  return nodes.filter((node) => node.type !== "note").map((node) => `${node.type}:${node.text}`)
+  return nodes.slice(1).map((node) => `${node.type}:${node.text}`)
 }
 
 describe("a walk with its children held back (a fresh device before its snapshot)", () => {
@@ -161,7 +160,7 @@ describe("rollup equivalence (named cases)", () => {
   it("drops a leading frontmatter block at import: metadata is props, never markdown", () => {
     const markdown = "---\ntitle: Weird   spacing\ntags: [a, b]\n---\n- body\n"
     const { nodes } = docToGraph("note", markdown, 0)
-    const note = nodes.find((node) => node.type === "note")
+    const note = nodes[0]
     expect(note?.props).toBe(null)
     expect(note?.text).toBe("note")
     const normalized = expectConverges(markdown)
@@ -265,11 +264,10 @@ describe("rollup equivalence (named cases)", () => {
 
   it("round-trips the sample graph shipped to signed-out users", () => {
     const graph = sampleGraph()
-    for (const node of graph.nodes.values()) {
-      if (node.type !== "note") continue
-      const markdown = rollup(node.id, graph)
+    for (const id of rootChildIds(graph)) {
+      const markdown = rollup(id, graph)
       expect(markdown).not.toBeNull()
-      expectEquivalent(markdown as string, node.id)
+      expectEquivalent(markdown as string, id)
     }
   })
 
@@ -326,7 +324,7 @@ describe("rollup equivalence (named cases)", () => {
     for (const noteId of ["\u{1f9e0} thoughts", "café​"]) {
       expectEquivalent("- body\n", noteId)
       const { nodes } = docToGraph(noteId, canonical("- body\n"), 0)
-      expect(nodes.find((node) => node.type === "note")).toMatchObject({ id: noteId, text: noteId })
+      expect(nodes[0]).toMatchObject({ id: noteId, text: noteId })
     }
   })
 
@@ -346,7 +344,7 @@ describe("rollup equivalence (named cases)", () => {
     const markdown = "- first copy\n  id:: blk_dup0000000\n- second copy\n  id:: blk_dup0000000\n"
     expectEquivalent(markdown)
     const { nodes, links } = docToGraph("note", markdown, 0)
-    const blocks = nodes.filter((node) => node.type !== "note")
+    const blocks = nodes.slice(1)
     expect(blocks).toHaveLength(2)
     expect(new Set(blocks.map((node) => node.id)).size).toBe(2)
     expect(blocks.map((node) => node.text)).toEqual(["first copy", "second copy"])
@@ -357,7 +355,7 @@ describe("rollup equivalence (named cases)", () => {
     // Block ids and note ids share the nodes table: without the re-mint, the
     // block row clobbered the note row and the note stopped rolling up at all.
     const { nodes, links } = docToGraph("note", "- hello\n  id:: note\n", 0)
-    expect(nodes.map((node) => node.type).sort()).toEqual(["note", "ul"])
+    expect(nodes.map((node) => node.type).sort()).toEqual(["text", "ul"])
     const block = nodes.find((node) => node.type === "ul")
     expect(block?.id).not.toBe("note")
     expect(links).toEqual([
@@ -389,7 +387,7 @@ describe("the title's ride through a note's doc", () => {
 
   it("lifts a title into the note node and walks it back out as doc props", () => {
     const { nodes, links } = docToGraph("blk_note00000", body, 0, { title: "Flow Engineering" })
-    const note = nodes.find((node) => node.type === "note") as NodeRow
+    const note = nodes[0] as NodeRow
     // Stored once, in `text` — not duplicated into props.
     expect(note.text).toBe("Flow Engineering")
     expect(note.props).toBe(null)
@@ -401,7 +399,7 @@ describe("the title's ride through a note's doc", () => {
 
   it("keeps the other props beside the title", () => {
     const { nodes, links } = docToGraph("blk_note00000", body, 0, { title: "Flow", pinned: true })
-    const note = nodes.find((node) => node.type === "note") as NodeRow
+    const note = nodes[0] as NodeRow
     expect(note.props).toBe(JSON.stringify({ pinned: true }))
     expect(noteDoc("blk_note00000", buildGraphSnapshot(nodes, links))?.props).toEqual({
       title: "Flow",
@@ -413,7 +411,7 @@ describe("the title's ride through a note's doc", () => {
     // The point of separating identity from name: a title is just text now.
     for (const title of ["Q3: the plan", "What? [draft]", "a|b", "100%", "-- dashes"]) {
       const { nodes, links } = docToGraph("blk_note00000", body, 0, { title })
-      expect((nodes.find((node) => node.type === "note") as NodeRow).text).toBe(title)
+      expect((nodes[0] as NodeRow).text).toBe(title)
       expect(noteDoc("blk_note00000", buildGraphSnapshot(nodes, links))?.props).toEqual({ title })
     }
   })
@@ -422,7 +420,7 @@ describe("the title's ride through a note's doc", () => {
     const markdown = "today\n  id:: blk_aaaaaaaaaa\n"
     const { nodes, links } = docToGraph("2026-08-31", markdown, 0)
     const snapshot = buildGraphSnapshot(nodes, links)
-    expect((nodes.find((node) => node.type === "note") as NodeRow).text).toBe("2026-08-31")
+    expect((nodes[0] as NodeRow).text).toBe("2026-08-31")
     expect(noteDoc("2026-08-31", snapshot)?.props).toBeNull()
     expect(rollup("2026-08-31", snapshot)).toBe(markdown)
   })
@@ -693,7 +691,8 @@ describe("docFromGraph (the walk, N roots)", () => {
 
   it("a note is a block like any other when it is a root", () => {
     const doc = docFromGraph(["other"], graph())
-    expect(shape(doc, "other")).toEqual(["note", "Other", ["blk_s"]])
+    // A stored `note` (a build before step 3) reads as a paragraph.
+    expect(shape(doc, "other")).toEqual(["text", "Other", ["blk_s"]])
   })
 
   it("skips missing roots and dangling children", () => {
@@ -768,14 +767,31 @@ describe("docFromGraph (the walk, N roots)", () => {
 })
 
 describe("the note types", () => {
-  it("isNoteType: a note, a board or a tracker, and nothing else", () => {
-    expect(NOTE_TYPES).toEqual([NOTE_TYPE, BOARD_TYPE, TRACKER_TYPE])
-    expect(isNoteType("note")).toBe(true)
-    expect(isNoteType("board")).toBe(true)
-    expect(isNoteType("tracker")).toBe(true)
+  it("a new page is a paragraph; the old note types are read only as history", () => {
+    expect(PAGE_TYPE).toBe("text")
+    expect(wasNoteType("note")).toBe(true)
+    expect(wasNoteType(BOARD_TYPE)).toBe(true)
+    expect(wasNoteType(TRACKER_TYPE)).toBe(true)
     for (const type of ["text", "ul", "corpus_root", "page", "", "Note"]) {
-      expect(isNoteType(type)).toBe(false)
+      expect(wasNoteType(type)).toBe(false)
     }
+  })
+
+  it("docToParts writes a page it makes as a paragraph, and re-mints only a row with the doc's own id", () => {
+    const doc = parse(
+      canonical("- self\n  id:: p\n- other page\n  id:: q\n- plain\n  id:: blk_plain000\n"),
+    )
+    const parts = docToParts("p", doc, 1)
+    expect(parts.nodes[0]).toMatchObject({ id: "p", type: PAGE_TYPE })
+    const ids = parts.nodes.map((node) => node.id)
+    // The row claiming the page's own id is a new block; another page's id
+    // is that page, in one more place.
+    expect(ids.filter((id) => id === "p")).toHaveLength(1)
+    expect(ids).toContain("q")
+    expect(ids).toContain("blk_plain000")
+    expect(parts.childrenOf.get("p")).toHaveLength(3)
+    expect(parts.childrenOf.get("p")?.[0]).not.toBe("p")
+    expect(parts.childrenOf.get("p")?.slice(1)).toEqual(["q", "blk_plain000"])
   })
 
   it("a board the root holds is a note to the walk: its doc, its rollup, its page", () => {
@@ -1022,7 +1038,7 @@ describe("walkGraph upstream (the graph, not the tree)", () => {
     // Two levels: the notes are rows at level 2. Home is held by `link`, so
     // it has a chevron; nothing holds Other, so it is a leaf.
     const two = blockView("blk_s", graph(), byDepth(2), up("blk_s"))!
-    expect(two.doc.blocks.home.type).toBe("note")
+    expect(two.doc.blocks.home.type).toBe("text")
     expect([...two.collapsed].sort()).toEqual(["blk_s/^blk_a/^home"])
   })
 
@@ -1116,7 +1132,7 @@ describe("walkGraph pivots (docs/graph-walk.md, 3)", () => {
     const { doc } = noteView("n", graph(), rule, pivots({ blk_x: "up" }))!
     // Beneath P (still up): its holder M, and not Z, which P holds.
     expect(doc.blocks.blk_p.upstream).toEqual(["m"])
-    expect(doc.blocks.m.type).toBe("note")
+    expect(doc.blocks.m.type).toBe("text")
     expect(doc.blocks.blk_z).toBeUndefined()
     expect(asked).not.toContain("blk_a/blk_x/^blk_p/blk_z")
   })
@@ -1163,7 +1179,7 @@ describe("walkGraph pivots (docs/graph-walk.md, 3)", () => {
     const rule = (key: string, level: number) => key === "blk_a/blk_x" || level < 2
     const { doc, collapsed } = noteView("n", graph(), rule, pivots({ blk_x: "up" }))!
     expect(collapsed.size).toBe(0)
-    expect(doc.blocks.m.type).toBe("note")
+    expect(doc.blocks.m.type).toBe("text")
   })
 })
 
@@ -1403,7 +1419,7 @@ describe("property: generated documents round-trip", () => {
     for (let i = 0; i < 40; i += 1) {
       const fixed = canonical(generateDocument(rand))
       const { nodes, links } = docToGraph("note", fixed, 1)
-      const nonNote = nodes.filter((node) => node.type !== "note").map((node) => node.id)
+      const nonNote = nodes.slice(1).map((node) => node.id)
 
       const reachableFrom = (start: string): Set<string> => {
         const seen = new Set<string>()
@@ -1630,17 +1646,17 @@ describe("the Root frame's walk (docs/graph-walk.md, decision 5)", () => {
     updated_at: 0,
   })
   // The root holds Cherry, Apple, a board (Banana) and a heading promoted
-  // to a note (Customers), in that order. Loose is a note-typed block the
-  // root does not hold: a demoted note (docs/tenant-root.md).
+  // to a note (Customers), in that order. Loose is a page's block the root
+  // does not hold: a demoted note (docs/tenant-root.md).
   const graph = buildGraphSnapshot(
     [
       node(CORPUS_ROOT_ID, "", "corpus_root"),
-      node("c", "Cherry", NOTE_TYPE),
-      node("a", "Apple", NOTE_TYPE),
+      node("c", "Cherry", PAGE_TYPE),
+      node("a", "Apple", PAGE_TYPE),
       node("b", "Banana", BOARD_TYPE),
       node("blk_seed", "Seed"),
       node("blk_folder", "Customers", "h1"),
-      node("loose", "Loose", NOTE_TYPE),
+      node("loose", "Loose", PAGE_TYPE),
     ],
     [
       link(CORPUS_ROOT_ID, "c", "a0"),
@@ -1665,13 +1681,13 @@ describe("the Root frame's walk (docs/graph-walk.md, decision 5)", () => {
   })
 
   it("has no rows without the root's links, whatever the types say", () => {
-    const bare = buildGraphSnapshot([node("a", "Apple", NOTE_TYPE)], [])
+    const bare = buildGraphSnapshot([node("a", "Apple", PAGE_TYPE)], [])
     expect(rootChildIds(bare)).toEqual([])
   })
 
   it("drops a root child that is deleted", () => {
     const gone = buildGraphSnapshot(
-      [node("c", "Cherry", NOTE_TYPE), { ...node("a", "Apple", NOTE_TYPE), deleted_at: 1 }],
+      [node("c", "Cherry", PAGE_TYPE), { ...node("a", "Apple", PAGE_TYPE), deleted_at: 1 }],
       [link(CORPUS_ROOT_ID, "c", "a0"), link(CORPUS_ROOT_ID, "a", "a1")],
     )
     expect(rootChildIds(gone)).toEqual(["c"])
@@ -1692,7 +1708,7 @@ describe("the Root frame's walk (docs/graph-walk.md, decision 5)", () => {
   it("walks the corpus root as a note: its rows are the notes, as their own types", () => {
     const { doc, collapsed } = rootView(graph, () => false)
     expect(doc.rootBlockIds).toEqual(["c", "a", "b", "blk_folder"])
-    expect(doc.blocks.a.type).toBe(NOTE_TYPE)
+    expect(doc.blocks.a.type).toBe(PAGE_TYPE)
     expect(doc.blocks.b.type).toBe(BOARD_TYPE)
     // Closed by the rule, a note row is a row with its blocks folded away.
     expect(doc.blocks.a.children).toEqual(["blk_seed", "blk_folder"])

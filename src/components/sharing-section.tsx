@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router"
 import { useAtomValue } from "jotai"
 import React from "react"
 import { opensAsNote } from "../data/graph"
+import { reachableFrom } from "../data/ops"
 import {
   describeSharePermissions,
   listShares,
@@ -127,7 +128,10 @@ export function useRootLabel() {
       if (opensAsNote(graph, id)) return noteName(id) || "Untitled note"
       const text = node.text.trim() || "Untitled block"
       const clipped = text.length > LABEL_LENGTH ? `${text.slice(0, LABEL_LENGTH - 1)}…` : text
-      const home = node.notes_id ? noteName(node.notes_id) : ""
+      // The first page above it (docs/tenant-root.md): a block can be held in
+      // several; one no page reaches is labelled by its own text.
+      const page = [...reachableFrom(graph, [id], "up")].find((up) => opensAsNote(graph, up))
+      const home = page ? noteName(page) : ""
       return home ? `${home} › ${clipped}` : clipped
     },
     [graph, notes],

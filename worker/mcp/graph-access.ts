@@ -32,7 +32,7 @@
 //    child link ending at a node that reaches the seed. Every path from any
 //    node down to the seed is therefore present, and no extra path to the seed
 //    can exist outside it — so `parentsIndex` over those rows gives the seed's
-//    true parents, and walking down from the note-typed nodes among them gives
+//    true parents, and walking down from the root-held nodes among them gives
 //    exactly the notes that reach it. (It says nothing about any OTHER node in
 //    the view, and nothing asks.)
 // 2. **Downward closure to depth d + 1 makes a d-level outline exact.** A
@@ -40,14 +40,12 @@
 //    walk needs the links leaving its deepest emitted level and the nodes at
 //    the level past it — which is what `linksBelow(roots, d)` plus its endpoint
 //    nodes is.
-// 3. **The basket is exact when every candidate is either reached inside the
-//    view or has its full ancestry inside it.** `basketRootIds` asks "which
-//    blocks written in this note does no note reach?", which a partial view can
-//    only get wrong in one direction: by calling a block unassigned when some
-//    unloaded note reaches it. `noteView` loads the note's whole subtree (so
-//    every candidate the note itself reaches is visibly reached) and the upward
-//    closure of the candidates it does not (so every other note that reaches
-//    one is visibly there).
+// 3. **The basket is read over the whole corpus.** There is one Unassigned
+//    basket, the root's (docs/tenant-root.md, step 3): every live block the
+//    root does not reach. `basketRootIds` asks that of every block, and no
+//    partial view can answer it, so `noteView` loads the corpus when asked for
+//    it — and only for an unscoped grant, since a note scope never reaches a
+//    block the root does not.
 //
 // A view that loads too few rows makes an answer wrong, and the differential
 // tests in `graph-load.test.ts` catch it by running the same call both ways. A
@@ -57,10 +55,8 @@
 //
 // `visibleNodes` turns the grant's NOTE ids into the NODE ids an agent may
 // see, and it is the only definition of that. A node is visible when it is a
-// granted note, when it is reachable from one through live child links, or
-// when it was written in one (`notes_id` — the Unassigned basket, which the
-// person can see, so the agent can too). Derived from the grant and the
-// graph; never from anything the agent sends.
+// granted note, or when it is reachable from one through live child links.
+// Derived from the grant and the graph; never from anything the agent sends.
 //
 // It too is computed twice from one definition: in memory over a loaded
 // snapshot, and — for the targeted views, which never load the corpus — by a
@@ -84,7 +80,6 @@ import {
 } from "../../src/data/graph"
 import { noteFromNode } from "../../src/data/note-meta"
 import { opsToRows } from "../../src/data/ops-rows"
-import { withRootLinks } from "../../src/data/tenant-root"
 import { noteIds, parentsIndex, reachableFrom, type Op } from "../../src/data/ops"
 import type { Note } from "../../src/schema"
 import { rowsOfEntities } from "../../src/data/cache-rows"
@@ -98,7 +93,6 @@ import {
   linksFrom,
   notesFragment,
   nodesByIds,
-  nodesWrittenIn,
   scopeNodeIds,
   type Fragment,
 } from "./graph-load"
@@ -117,9 +111,9 @@ export async function loadSnapshot(tenant: TenantDb): Promise<GraphSnapshot> {
 /**
  * The node ids this grant may see, or `null` for "every node".
  *
- * Three sources, all derived (see the module header): the granted notes
- * themselves, everything reachable from them over live child links, and every
- * node written in one of them. A granted note id that names no live page
+ * Two sources, both derived (see the module header): the granted notes
+ * themselves, and everything reachable from them over live child links. A
+ * granted note id that names no live page
  * contributes nothing — a grant over a deleted note is a grant over nothing,
  * never a grant over everything.
  */
@@ -131,18 +125,7 @@ function visibleNodes(grant: Grant, snapshot: GraphSnapshot): Set<string> | null
     if (isRootHeld(snapshot, id)) granted.add(id)
   }
 
-  // The seeds: the granted notes, and every block written in one. The second
-  // group is the notes' Unassigned baskets — blocks nothing links to any more,
-  // which the person still sees at the foot of the note.
   const seeds = [...granted]
-  for (const node of snapshot.nodes.values()) {
-    if (node.notes_id !== undefined && granted.has(node.notes_id)) seeds.push(node.id)
-  }
-
-  // One walk from all of them. Walking from the basket roots too is what makes
-  // a scoped agent see what the PERSON sees: the basket shows an unreached
-  // block with everything beneath it, so hiding those children would make the
-  // agent's view of the note quietly different from the one on screen.
   const visible = new Set<string>(seeds)
   for (const id of reachableFrom(snapshot, seeds)) visible.add(id)
   return visible
@@ -424,13 +407,11 @@ export async function parentsView(
  * them. `include` is how an agent says it wants that, and the tool's
  * description says what it costs.
  *
- * `unassigned` costs a little more again: its candidates are the blocks
- * WRITTEN in the note (`notes_id`), and `basketRootIds` asks of each "does no
- * note reach it?". A candidate the note's own subtree reached is visibly
- * reached already; for the rest, the upward closure brings in every other note
- * that reaches one, so the answer cannot be a false "unassigned"
- * (invariant 3). Those loose blocks are walked down `depth` levels too,
- * because the basket is shown with its contents exactly as the outline is.
+ * `unassigned` is the corpus's one Unassigned basket (docs/tenant-root.md,
+ * step 3), whatever the note: every live block the root does not reach. Only
+ * the whole corpus answers that (invariant 3), so an unscoped grant that asks
+ * for it gets the corpus loaded. A note scope reaches nothing the root does
+ * not, so its answer is empty and nothing more is read.
  */
 export async function noteView(
   tenant: TenantDb,
@@ -440,6 +421,9 @@ export async function noteView(
   include: readonly string[] = [],
 ): Promise<ScopedGraph> {
   const whole = include.length > 0
+  if (include.includes("unassigned") && grant.noteIds === null) {
+    return makeScopedGraph(await loadSnapshot(tenant), null)
+  }
   const [visible, outline, held] = await Promise.all([
     visibleFor(tenant, grant),
     // `depth: 0` already means the whole note, so the bounded read and the
@@ -450,24 +434,6 @@ export async function noteView(
     linksAbove(tenant, [noteId]),
   ])
   const rows = new Rows().add(outline).add(held)
-  if (!include.includes("unassigned")) {
-    return makeScopedGraph(await rows.complete(tenant, noteId), visible)
-  }
-
-  const written = await nodesWrittenIn(tenant, noteId)
-  rows.addNodes(written)
-  const reached = new Set(outline.links.map((link) => link.destination_id))
-  const loose = written
-    .filter((row) => row.id !== noteId && !reached.has(row.id))
-    .map((row) => row.id)
-  if (loose.length > 0) {
-    const [ancestry, beneath] = await Promise.all([
-      linksAbove(tenant, loose),
-      linksBelow(tenant, loose, depth === 0 ? null : depth),
-    ])
-    rows.add(ancestry).add(beneath)
-  }
-
   return makeScopedGraph(await rows.complete(tenant, noteId), visible)
 }
 // -----------------------------------------------------------------------------
@@ -496,9 +462,10 @@ export function noteOf(graph: ScopedGraph, id: string): Note | null {
 }
 
 /**
- * The roots of a note's **Unassigned** section: the blocks written in it that
- * no note reaches any more, in the order the app shows them
- * (`basketRootIds`, src/data/basket.ts).
+ * The roots of the **Unassigned** basket: the live blocks the root does not
+ * reach, in the order the app shows them beneath the notes page
+ * (`basketRootIds`, src/data/basket.ts). There is one basket, the same
+ * whatever note asks (docs/tenant-root.md, step 3).
  *
  * Reusing the app's own definition matters more here than anywhere else,
  * because "unassigned" is a subtle predicate: it is *no note reaches it*, not
@@ -507,16 +474,15 @@ export function noteOf(graph: ScopedGraph, id: string): Note | null {
  * to be shown. Restating any of that here would be a second definition to get
  * wrong.
  *
- * Reachability is computed over the WHOLE corpus, not the grant's slice: a
- * block some non-granted note still holds is not unassigned, and must not be
- * reported as though it were. The grant filters the answer, not the question.
+ * Reachability is computed over the WHOLE corpus, not the grant's slice. The
+ * grant filters the answer, not the question: a note scope sees none of it.
  *
  * Returns the roots only; the caller walks them like any other blocks, so an
  * Unassigned subtree obeys the same `depth` as the outline.
  */
 export function unassignedOf(graph: ScopedGraph, noteId: string): string[] | null {
   if (noteNodeOf(graph, noteId) === null) return null
-  return basketRootIds(noteId, graph.snapshot).filter((id) => sees(graph, id))
+  return basketRootIds(graph.snapshot).filter((id) => sees(graph, id))
 }
 
 /** A node's ordered, visible children. */
@@ -595,9 +561,9 @@ export async function applyOpsToReplica(
   now: number = Date.now(),
 ): Promise<{ nodes: number; links: number }> {
   if (ops.length === 0) return { nodes: 0, links: 0 }
-  // The row door writes the root link for every note a batch creates, as the
-  // client's write seam does (`withRootLinks`, docs/tenant-root.md).
-  const diff = opsToRows(snapshot, withRootLinks(snapshot, ops), now)
+  // A batch that makes a page carries its root link (`rootLinkOps`,
+  // docs/tenant-root.md): the type says nothing, so nothing is added here.
+  const diff = opsToRows(snapshot, ops, now)
   await writeRows(
     tenant,
     { nodes: diff.nodes, links: diff.links },

@@ -8,7 +8,6 @@ import {
   CORPUS_ROOT_ID,
   docToParts,
   isCorpusRoot,
-  isNoteType,
   isRootHeld,
   keyAtEnd,
   opensAsNote,
@@ -18,6 +17,7 @@ import {
   sortKeyBetween,
   type GraphSnapshot,
 } from "./graph"
+import { rootLinkOps } from "./tenant-root"
 
 /**
  * Graph ops: the one vocabulary every change
@@ -32,8 +32,8 @@ import {
  * doc it hands back into the batch that makes the graph agree with it —
  * creating a block is one `create` and one `link`, typing is one `setText`,
  * a reorder is the links whose keys had to move, and a block the doc no longer
- * names is unlinked — and kept: it keeps its note (`notes_id`) and turns up
- * in that note's Unassigned basket (`basket.ts`) with everything beneath it,
+ * names is unlinked — and kept: held by nothing the root reaches, it turns up
+ * in the Unassigned basket (`basket.ts`) with everything beneath it,
  * unless it is blank (no text but whitespace, nothing beneath it, no
  * picture), which is deleted. Only the basket (`basketToOps`), the context
  * menu's Delete (`deleteBlockOps`) and deleting the note (`deleteNoteOps`)
@@ -46,8 +46,6 @@ export type Op =
       type: string
       text: string
       props: string | null
-      /** The note the block is written in (the `notes_id` column); absent for a note root. */
-      notesId?: NoteId
     }
   | { op: "setText"; id: string; text: string }
   | { op: "setType"; id: string; type: string }
@@ -139,7 +137,6 @@ export function applyOps(snapshot: GraphSnapshot, ops: readonly Op[], now: numbe
           text: op.text,
           props: op.props,
           updated_at: now,
-          ...(op.notesId ? { notes_id: op.notesId } : {}),
         })
         break
       case "setText":
@@ -243,8 +240,7 @@ export function noteIds(snapshot: GraphSnapshot): string[] {
  * link to it goes, retained as every link to a tombstone is. The walk of
  * what the other notes reach goes around the deleted note, so a note that
  * is also a row in another note (a promoted heading) takes its own content
- * with it. Nothing is taken by `notes_id`: what was written in the note and
- * nothing reaches stays, in the root's Unassigned basket.
+ * with it.
  */
 export function deleteNoteOps(noteId: NoteId, snapshot: GraphSnapshot): Op[] {
   if (!isRootHeld(snapshot, noteId)) return []
@@ -335,15 +331,13 @@ export function deleteBlockOps(blockIds: string | string[], snapshot: GraphSnaps
  * the block onto the parent would write (docs/graph-storage.md,
  * "Mirroring"), so the block then genuinely lives in both places. The
  * block menu's **Add upstream link** writes it. Nothing when the graph
- * lacks either node, when the block is a note (a note under a block is a
- * board's affair, `linkBoardOps`), when the two are one (a block cannot be
+ * lacks either node, when the two are one (a block cannot be
  * put inside itself), or when the parent already holds the block directly
  * (it is already there). A loop is a shape the graph holds, and is linked.
  */
 export function linkBlockOps(snapshot: GraphSnapshot, parentId: string, blockId: string): Op[] {
   if (parentId === blockId || !snapshot.nodes.has(parentId)) return []
-  const block = snapshot.nodes.get(blockId)
-  if (!block || isNoteType(block.type)) return []
+  if (!snapshot.nodes.has(blockId)) return []
   const links = snapshot.childLinks.get(parentId) ?? []
   if (links.some((link) => link.destination_id === blockId)) return []
   return [
@@ -426,8 +420,8 @@ function shownListsOf(doc: BlockDoc, rootId: string): Map<string, string[]> {
  * The batch that makes the graph hold `doc` as note `noteId`'s content:
  *
  * - the note node created or retitled/re-propped;
- * - every block the doc holds created if the graph lacks it — with this note
- *   as its `notes_id` — else its text, type or props set where they differ; a block the
+ * - every block the doc holds created if the graph lacks it, else its text,
+ *   type or props set where they differ; a block the
  *   graph already has (pasted as a link from elsewhere) is simply linked, one
  *   node, two links;
  * - each parent's child order reconciled against its current links, so an
@@ -471,12 +465,7 @@ export function docToOps(
   rootId: string = noteId,
   shown?: BlockDoc,
 ): Op[] {
-  const { nodes, childrenOf, upstreamOf } = docToParts(
-    noteId,
-    doc,
-    0,
-    reservedNoteIds(snapshot, noteId),
-  )
+  const { nodes, childrenOf, upstreamOf } = docToParts(noteId, doc, 0)
   const shownOf = shown ? shownListsOf(shown, rootId) : undefined
   if (rootId !== noteId) {
     // A doc rooted at a block (the focused page, `blockView`): its one root is
@@ -498,7 +487,7 @@ export function docToOps(
       shownOf,
     )
   }
-  return partsToOps(
+  const ops = partsToOps(
     noteId,
     nodes,
     childrenOf,
@@ -509,6 +498,11 @@ export function docToOps(
     upstreamOf,
     shownOf,
   )
+  // A page this edit makes (a title typed on an empty page) is a page by
+  // its root link (docs/tenant-root.md): the root holds it, last.
+  return snapshot.nodes.has(noteId) || ops.length === 0
+    ? ops
+    : [...ops, ...rootLinkOps(snapshot, [noteId])]
 }
 
 /**
@@ -575,8 +569,7 @@ function strandedBlankOps(
     const id = loose[i]
     const node = snapshot.nodes.get(id)
     if (deleted.has(id) || kept.has(id) || !node) continue
-    // A note set loose is a note still (see `partsToOps`): never a blank.
-    if (isNoteType(node.type) || parentsOf(id).size > 0 || !isBlankNode(snapshot, id)) continue
+    if (parentsOf(id).size > 0 || !isBlankNode(snapshot, id)) continue
     deleted.add(id)
     ops.push({ op: "delete", id })
     loosen(id)
@@ -593,21 +586,6 @@ function parentLookup(snapshot: GraphSnapshot): (id: string) => Set<string> {
     if (!set) index.set(id, (set = new Set()))
     return set
   }
-}
-
-/**
- * Every other note's id — ids a block row must never take (`docToParts`):
- * the root's children (docs/tenant-root.md) of a note kind. A root child of
- * a block type (a promoted heading) is a block as well, and may be a row in
- * any doc under its own id, so it is not reserved: `docToParts` would mint
- * a new id for that row and copy the note.
- */
-export function reservedNoteIds(snapshot: GraphSnapshot, noteId: string): Set<string> {
-  const reserved = new Set<string>()
-  for (const id of noteIds(snapshot)) {
-    if (id !== noteId && isNoteType(snapshot.nodes.get(id)?.type ?? "")) reserved.add(id)
-  }
-  return reserved
 }
 
 /**
@@ -670,14 +648,13 @@ export function partsToOps(
         type: node.type,
         text: node.text,
         props: node.props,
-        ...(isNoteType(node.type) ? {} : { notesId: noteId }),
       })
       continue
     }
     if (old.text !== node.text) sets.push({ op: "setText", id: node.id, text: node.text })
-    // The note's own kind — a note or a board — is not the doc's to say
-    // (`docToParts` writes `note` for a root it has only to make): an edit
-    // to a board's outline leaves it a board.
+    // The page's own type is not the doc's to say (`docToParts` writes
+    // `PAGE_TYPE` for a page it has only to make): an edit to a board's
+    // outline leaves it a board.
     if (old.type !== node.type && node.id !== noteId) {
       sets.push({ op: "setType", id: node.id, type: node.type })
     }
@@ -754,15 +731,14 @@ export function partsToOps(
   // store retains them, the walk skips them) and their note, and turn up in
   // the basket.
   //
-  // A note is a root of its own (a note or a board linked under a block,
-  // docs/boards.md, "A board in a note"): an outline edit can only let go
-  // of it, whatever `dropped` says — never delete it, not even blank or
-  // named to discard. Only `deleteNoteOps` deletes a note.
+  // A page the root holds has a parent still (the root): an outline edit
+  // that lets go of its row elsewhere never deletes it. Only `deleteNoteOps`
+  // deletes a page.
   const kept = new Set(nodes.map((node) => node.id))
   const deleted = new Set<string>()
   for (const id of reachedBefore) {
     const node = snapshot.nodes.get(id)
-    if (kept.has(id) || !node || isNoteType(node.type) || parents(id).size > 0) continue
+    if (kept.has(id) || !node || parents(id).size > 0) continue
     if (dropped === "delete" || discard.has(id) || isBlankNode(snapshot, id)) deleted.add(id)
   }
   for (const id of deleted) deletes.push({ op: "delete", id })

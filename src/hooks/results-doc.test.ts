@@ -1,15 +1,23 @@
 import { describe, expect, it } from "vitest"
 import type { LinkRow, NodeRow } from "../../worker/handlers/replica-payload"
 import type { BlockDoc } from "../blocks/types"
-import { BOARD_TYPE, CORPUS_ROOT_ID, NOTE_TYPE, buildGraphSnapshot, rootView } from "../data/graph"
-import type { Op } from "../data/ops"
+import {
+  BOARD_TYPE,
+  CORPUS_ROOT_ID,
+  PAGE_TYPE,
+  buildGraphSnapshot,
+  rootChildIds,
+  rootView,
+} from "../data/graph"
+import { applyOps, type Op } from "../data/ops"
 import { rootToOps } from "./results-doc"
 
 /**
  * **The Root frame's edit** (`rootToOps`, docs/graph-walk.md, decision 5):
  * the rows beneath a note row edit as they do in the note, a note row's
- * text is the note's title, and a move of one note row is the root's link
- * to it. The notes the root does not link get no link row.
+ * text is the note's title, a move of one note row is the root's link to
+ * it, and a row a paste or a drop adds at the top level becomes a page
+ * where it landed (docs/tenant-root.md, step 3).
  */
 
 const node = (id: string, text: string, type = "text"): NodeRow => ({
@@ -31,8 +39,8 @@ const link = (source: string, destination: string, sortKey = "a0"): LinkRow => (
 const graph = buildGraphSnapshot(
   [
     node(CORPUS_ROOT_ID, "", "corpus_root"),
-    node("c", "Cherry", NOTE_TYPE),
-    node("a", "Apple", NOTE_TYPE),
+    node("c", "Cherry", PAGE_TYPE),
+    node("a", "Apple", PAGE_TYPE),
     node("b", "Banana", BOARD_TYPE),
     node("blk_seed", "Seed"),
   ],
@@ -81,9 +89,7 @@ describe("rootToOps", () => {
       },
     })
     const ops = rootToOps(next, shown, graph)
-    expect(ops).toContainEqual(
-      expect.objectContaining({ op: "create", id: "blk_new", notesId: "a" }),
-    )
+    expect(ops).toContainEqual(expect.objectContaining({ op: "create", id: "blk_new" }))
     expect(ops).toContainEqual(
       expect.objectContaining({ op: "link", source: "a", destination: "blk_new" }),
     )
@@ -99,5 +105,71 @@ describe("rootToOps", () => {
       blocks: { ...filtered.blocks, c: { ...filtered.blocks.c, text: "Cherries" } },
     })
     expect(rootToOps(next, filtered, graph)).toEqual([{ op: "setText", id: "c", text: "Cherries" }])
+  })
+
+  it("makes a new row at the top level a page: its create, and one root link where it landed", () => {
+    const next = withBlocks(shown, {
+      rootBlockIds: ["c", "blk_new", "a", "b"],
+      blocks: {
+        ...shown.blocks,
+        blk_new: { id: "blk_new", type: "todo", text: "Pasted", children: [] },
+      },
+    })
+    const ops = rootToOps(next, shown, graph, { movable: true })
+    expect(ops).toContainEqual({
+      op: "create",
+      id: "blk_new",
+      type: "todo",
+      text: "Pasted",
+      props: null,
+    })
+    const links = rootLinks(ops)
+    expect(links).toHaveLength(1)
+    const key = (links[0] as { sortKey: string }).sortKey
+    expect(key > "a0" && key < "a1").toBe(true)
+    expect(ops.some((op) => op.op === "unlink")).toBe(false)
+    expect(rootChildIds(applyOps(graph, ops, 1))).toEqual(["c", "blk_new", "a", "b"])
+  })
+
+  it("links a block that lives elsewhere at the top level, kept where it was (a paste by id)", () => {
+    const next = withBlocks(shown, {
+      rootBlockIds: ["c", "a", "b", "blk_seed"],
+      blocks: {
+        ...shown.blocks,
+        blk_seed: { id: "blk_seed", type: "text", text: "Seed", children: [] },
+      },
+    })
+    const ops = rootToOps(next, shown, graph, { movable: true })
+    expect(ops.some((op) => op.op === "create")).toBe(false)
+    expect(ops.some((op) => op.op === "unlink")).toBe(false)
+    expect(rootLinks(ops)).toEqual([
+      expect.objectContaining({ op: "link", source: CORPUS_ROOT_ID, destination: "blk_seed" }),
+    ])
+    const after = applyOps(graph, ops, 1)
+    expect(rootChildIds(after)).toEqual(["c", "a", "b", "blk_seed"])
+    // Still Apple's row too: one block in two places.
+    expect(after.childLinks.get("a")?.map((l) => l.destination_id)).toEqual(["blk_seed"])
+  })
+
+  it("keeps a top-level row a filter hid in its place when a row is added beside it", () => {
+    // The root holds Cherry, a hidden Hazel, Apple and Banana; the page
+    // showed Cherry, Apple and Banana.
+    const withHidden = applyOps(
+      graph,
+      [
+        { op: "create", id: "h", type: "text", text: "Hazel", props: null },
+        { op: "link", source: CORPUS_ROOT_ID, destination: "h", sortKey: "a0V" },
+      ],
+      1,
+    )
+    const next = withBlocks(shown, {
+      rootBlockIds: ["c", "blk_new", "a", "b"],
+      blocks: {
+        ...shown.blocks,
+        blk_new: { id: "blk_new", type: "text", text: "New", children: [] },
+      },
+    })
+    const ops = rootToOps(next, shown, withHidden)
+    expect(rootChildIds(applyOps(withHidden, ops, 2))).toEqual(["c", "blk_new", "h", "a", "b"])
   })
 })

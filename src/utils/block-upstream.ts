@@ -1,4 +1,4 @@
-import { isNoteType, type GraphSnapshot } from "../data/graph"
+import { rootChildIds, type GraphSnapshot } from "../data/graph"
 
 /**
  * What is upstream of each block: the notes that reach it through child
@@ -12,10 +12,12 @@ export type UpstreamIndex = ReadonlyMap<string, readonly string[]>
 
 export function buildUpstreamIndex(snapshot: GraphSnapshot): UpstreamIndex {
   const index = new Map<string, string[]>()
-  for (const node of snapshot.nodes.values()) {
-    if (!isNoteType(node.type)) continue
+  // The pages: the root's children, and the roots of slices shared with
+  // the reader, which carry no root (docs/tenant-root.md).
+  const pages = new Set([...rootChildIds(snapshot), ...(snapshot.sharedRoots ?? [])])
+  for (const pageId of pages) {
     const seen = new Set<string>()
-    const stack = [node.id]
+    const stack = [pageId]
     while (stack.length > 0) {
       const id = stack.pop() as string
       for (const link of snapshot.childLinks.get(id) ?? []) {
@@ -23,8 +25,8 @@ export function buildUpstreamIndex(snapshot: GraphSnapshot): UpstreamIndex {
         if (seen.has(child)) continue
         seen.add(child)
         const upstream = index.get(child)
-        if (!upstream) index.set(child, [node.id])
-        else if (!upstream.includes(node.id)) upstream.push(node.id)
+        if (!upstream) index.set(child, [pageId])
+        else if (!upstream.includes(pageId)) upstream.push(pageId)
         stack.push(child)
       }
     }

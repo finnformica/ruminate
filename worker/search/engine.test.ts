@@ -1,7 +1,8 @@
 // The MCP search engine over the real scoped graph: the app's query language,
 // applied to what a grant can see.
 import { describe, expect, test } from "vitest"
-import { scopedGraph } from "../mcp/graph-access"
+import { promoteOps } from "../../src/data/tenant-root"
+import { applyOpsToReplica, loadSnapshot, scopedGraph } from "../mcp/graph-access"
 import type { Grant } from "../mcp/grant"
 import { createMcpTestEnv, type McpTestEnv } from "../mcp/test-support"
 import { searchCorpus } from "./engine"
@@ -61,6 +62,34 @@ describe("searchCorpus — the query language", () => {
   test("a query with no free text is an enumeration of what the filters admit", async () => {
     const env = await fixture()
     expect(ids(await run(env, "type:todo")).sort()).toEqual(["blk_bulk", "blk_todo"])
+  })
+
+  test("`type:` matches a block by its stored type, a promoted one too", async () => {
+    // A note is a position (docs/tenant-root.md, step 3): a to-do the root
+    // holds is a to-do, and `type:todo` finds it — as a page of its own, and
+    // as a row of the note that also holds it (a hit per note, as for any
+    // block in two places).
+    const env = await fixture()
+    const tenant = env.tenant(USER)
+    const snapshot = await loadSnapshot(tenant)
+    await applyOpsToReplica(tenant, snapshot, promoteOps(snapshot, "blk_todo"))
+    const result = await run(env, "type:todo")
+    expect([...new Set(ids(result))].sort()).toEqual(["blk_bulk", "blk_todo"])
+    const homes = result.hits.filter((hit) => hit.id === "blk_todo").map((hit) => hit.noteId)
+    expect(homes.sort()).toEqual(["blk_todo", "note_rum"])
+  })
+
+  test("`root:yes` keeps the blocks the root holds, `root:no` the rest", async () => {
+    const env = await fixture()
+    const tenant = env.tenant(USER)
+    const snapshot = await loadSnapshot(tenant)
+    await applyOpsToReplica(tenant, snapshot, promoteOps(snapshot, "blk_todo"))
+    expect([...new Set(ids(await run(env, "type:todo root:yes")))]).toEqual(["blk_todo"])
+    expect(ids(await run(env, "type:todo root:no"))).toEqual(["blk_bulk"])
+    // A page is found by its title elsewhere: free text alone lists no
+    // page's own hit beside it.
+    const free = await run(env, "Sourdough")
+    expect(free.hits.every((hit) => hit.id !== hit.noteId)).toBe(true)
   })
 
   test("free text is the app's fuzzy match over block text", async () => {

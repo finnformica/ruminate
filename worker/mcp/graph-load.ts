@@ -48,7 +48,7 @@
 import { GROUPED_COLUMNS, rowsOfGrouped } from "../../src/data/cache-rows"
 import { CORPUS_ROOT_ID } from "../../src/data/graph"
 import type { SqlValue } from "../../src/data/sql-driver"
-import { readLiveEntitiesByIds, readLiveWrittenIn } from "../handlers/cache-reads"
+import { readLiveEntitiesByIds } from "../handlers/cache-reads"
 import type { LinkRow, NodeRow } from "../handlers/replica-payload"
 import type { TenantDb } from "../tenancy-db"
 
@@ -174,19 +174,6 @@ export const nodesByIds = async (tenant: TenantDb, ids: string[]): Promise<NodeR
     { live: true },
   ).nodes
 
-/** Every live block written in this note (`notes_id`) — the candidates for its
- * Unassigned section, on the `notes_id` index. */
-export const nodesWrittenIn = async (tenant: TenantDb, noteId: string): Promise<NodeRow[]> =>
-  asFragment(
-    (await readLiveWrittenIn(tenant, noteId)).map((state) => ({
-      entity: state.entity,
-      entity_id: state.entity_id,
-      fields: JSON.stringify(state.fields),
-      seq: state.seq,
-      updated_at: state.updated_at,
-    })),
-  ).nodes
-
 /** The child links OUT of these nodes, and the children themselves — on
  * the `source_id` index. */
 export const linksFrom = (tenant: TenantDb, ids: string[]): Promise<Fragment> =>
@@ -287,9 +274,9 @@ export const linksAbove = (tenant: TenantDb, ids: string[]): Promise<Fragment> =
  *
  * The definition is the one in docs/mcp-server.md and `visibleNodes`
  * (graph-access.ts), transcribed hop for hop: the granted ids that name a live
- * NOTE (a live block the corpus root holds with a live link), plus every live block written in one of them (`notes_id` — the
- * Unassigned baskets the person can see), plus everything reachable from all
- * of those over live child links.
+ * NOTE (a live block the corpus root holds with a live link), plus everything
+ * reachable from them over live child links. The Unassigned basket is the
+ * root's alone (docs/tenant-root.md, step 3): no note scope reaches it.
  *
  * Seeding the walk at the grant is the point. The snapshot path computes the
  * same set by loading the corpus and walking it in memory; this one touches
@@ -306,13 +293,7 @@ export const scopeNodeIds = async (tenant: TenantDb, noteIds: string[]): Promise
         "WITH RECURSIVE root (id) AS (SELECT ?1), granted (id) AS ( " +
           `SELECT json_extract(d.value, '$') FROM root v ${HOP_DOWN}` +
           `WHERE json_extract(d.value, '$') IN (${holes(batch.length).replace(/\?(\d+)/g, (_, i) => `?${Number(i) + 1}`)}) ), ` +
-          "seed (id) AS ( SELECT id FROM granted UNION " +
-          "SELECT w.entity_id FROM granted g " +
-          "CROSS JOIN events_log_cache w ON w.user_id = :tenant AND w.key = 'notes_id' " +
-          "AND w.value = json_quote(g.id) " +
-          "CROSS JOIN events_log_cache n ON n.user_id = :tenant AND n.entity = 'block' " +
-          "AND n.entity_id = w.entity_id AND n.key = 'deleted' AND n.value = 'null' ), " +
-          "visible (id) AS ( SELECT id FROM seed UNION " +
+          "visible (id) AS ( SELECT id FROM granted UNION " +
           `SELECT json_extract(d.value, '$') FROM visible v ${HOP_DOWN}) ` +
           "SELECT id FROM visible",
         [CORPUS_ROOT_ID, ...batch],

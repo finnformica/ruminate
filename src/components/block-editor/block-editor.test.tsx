@@ -74,6 +74,9 @@ function Harness({
   rootHeldOf,
   onPromote,
   onDemote,
+  fixedRoots,
+  movableRoots,
+  pasteRoots,
 }: {
   initial?: string
   /** A doc built by hand — for shapes markdown cannot express (a shared block). */
@@ -99,6 +102,9 @@ function Harness({
   rootHeldOf?: (id: string) => boolean
   onPromote?: (id: string) => void
   onDemote?: (id: string) => void
+  fixedRoots?: boolean
+  movableRoots?: boolean
+  pasteRoots?: boolean
 }) {
   const [doc, setDoc] = useState<BlockDoc>(() => initialDoc ?? withStarter(parse(initial)))
   return (
@@ -127,6 +133,9 @@ function Harness({
         rootHeldOf={rootHeldOf}
         onPromote={onPromote}
         onDemote={onDemote}
+        fixedRoots={fixedRoots}
+        movableRoots={movableRoots}
+        pasteRoots={pasteRoots}
       />
       <pre data-testid="serialized">{serialize(doc)}</pre>
       {/* Markdown carries no layout, so image props are shown as themselves. */}
@@ -575,6 +584,41 @@ describe("select-mode paste", () => {
     expect(highlightedText(container)).toBe("new bullet")
     // Neither pasted root has children, so nothing was folded away.
     expect(renderedBlocks(container)).toContain("new bullet")
+  })
+
+  it("on the notes page, pastes BESIDE a top-level row: each pasted root is a new top-level row", () => {
+    // The Root frame (docs/tenant-root.md, step 3): a row at the top level
+    // is a page, and a paste there makes a page of each pasted root.
+    const { container, getByTestId } = render(
+      <Harness initial={"A\nB"} fixedRoots movableRoots pasteRoots />,
+    )
+    paste(editorRoot(container), "New page\n  - its child")
+    const md = getByTestId("serialized").textContent!
+    const lines = md.split("\n").filter((l) => !l.includes("id::") && l.trim() !== "")
+    expect(lines).toEqual(["A", "New page", "  - its child", "B"])
+    expect(container.querySelector("textarea")).toBeNull()
+  })
+
+  it("with fixed roots and no pasteRoots, a paste on a top-level row still goes INTO it", () => {
+    const { container, getByTestId } = render(<Harness initial={"A\nB"} fixedRoots />)
+    paste(editorRoot(container), "Inside")
+    const md = getByTestId("serialized").textContent!
+    const lines = md.split("\n").filter((l) => !l.includes("id::") && l.trim() !== "")
+    expect(lines).toEqual(["A", "  Inside", "B"])
+  })
+
+  it("on the notes page, an edit that is not a paste still adds no top-level row", () => {
+    const { container, getByTestId } = render(
+      <Harness initial={"A\nB"} fixedRoots movableRoots pasteRoots />,
+    )
+    const before = getByTestId("serialized").textContent
+    // Enter on the selected row edits it; Enter at its end would split it
+    // into a new top-level row, which is refused.
+    fireEvent.keyDown(editorRoot(container), { key: "Enter" })
+    const textarea = container.querySelector("textarea") as HTMLTextAreaElement
+    textarea.setSelectionRange(textarea.value.length, textarea.value.length)
+    fireEvent.keyDown(textarea, { key: "Enter" })
+    expect(getByTestId("serialized").textContent).toBe(before)
   })
 
   it("reminting keeps a pasted id:: from clobbering an existing block", () => {
@@ -1815,20 +1859,19 @@ describe("collapse toggle", () => {
     expect(toggleOf(c2, "blk_p")).toBeNull()
   })
 
-  it("a note row's key is its favicon: a board's where the page says board", () => {
-    // A board is a plain note whose page carries the board property
-    // (docs/boards.md) — nothing in its id says so, so the row reads the
-    // props, as the metadata layer does.
-    const note = (id: string, props: Record<string, unknown> | null) => ({
+  it("a board row's key is the board's favicon, by its type; a plain row has none", () => {
+    // The kind is the type (docs/tenant-root.md, step 3): a page of a plain
+    // type draws as that type's row.
+    const row = (id: string, type: "board" | "text") => ({
       props: null,
       rootBlockIds: [id],
-      blocks: { [id]: { id, type: "note" as const, text: "Trips", props, children: [] } },
+      blocks: { [id]: { id, type, text: "Trips", children: [] } },
     })
-    const { container } = render(<Harness initialDoc={note("blk_board", { board: true })} />)
+    const { container } = render(<Harness initialDoc={row("blk_board", "board")} />)
     expect(container.querySelector('[data-testid="favicon-board"]')).not.toBeNull()
-    const { container: plain } = render(<Harness initialDoc={note("blk_note", null)} />)
+    const { container: plain } = render(<Harness initialDoc={row("blk_note", "text")} />)
     expect(plain.querySelector('[data-testid="favicon-board"]')).toBeNull()
-    expect(plain.querySelector('[data-testid="favicon-default"]')).not.toBeNull()
+    expect(plain.querySelector('[data-testid="favicon-default"]')).toBeNull()
   })
 
   it("a click anywhere on the row's surface selects it; a double-click edits it", () => {
@@ -2998,13 +3041,9 @@ describe("BlockEditor context menu", () => {
   })
 
   it("offers Promote to note on a block the root does not hold, and Demote on a note it holds", async () => {
-    // B is a note the root holds (a note pasted into this one, or a block
-    // promoted earlier); markdown cannot say so, so the doc is built by hand.
-    const doc = parse("A\nB\n  id:: blk_b\nC")
-    const withNote: BlockDoc = {
-      ...doc,
-      blocks: { ...doc.blocks, blk_b: { ...doc.blocks.blk_b, type: "note" } },
-    }
+    // B is a page the root holds (a page pasted into this one, or a block
+    // promoted earlier): the root says so, not the type.
+    const withNote = parse("A\nB\n  id:: blk_b\nC")
     const onPromote = vi.fn()
     const onDemote = vi.fn()
     const { container } = render(
@@ -5353,14 +5392,14 @@ describe('a board at a row (docs/boards.md, "A board in a note")', () => {
     expect(container.querySelector("textarea")!.value).toBe("Kitchen")
   })
 
-  it("a note row is a block row: the note's icon in its key slot, and it folds", () => {
+  it("a board row is a block row: the board's icon in its key slot, and it folds", () => {
     const initialDoc: BlockDoc = {
       props: null,
       rootBlockIds: ["blk_plan0000000"],
       blocks: {
         blk_plan0000000: {
           id: "blk_plan0000000",
-          type: "note",
+          type: "board",
           text: "Plan",
           children: ["blk_step0000000"],
         },
@@ -5369,7 +5408,7 @@ describe('a board at a row (docs/boards.md, "A board in a note")', () => {
     }
     const { container } = render(<Harness initialDoc={initialDoc} noteId="n" />)
     expect(
-      container.querySelector('[data-block-row="blk_plan0000000"] [data-testid="favicon-default"]'),
+      container.querySelector('[data-block-row="blk_plan0000000"] [data-testid="favicon-board"]'),
     ).not.toBeNull()
     fireEvent.click(chevronOf(container, "blk_plan0000000", "Collapse"))
     expect(idsOf(container)).toEqual(["blk_plan0000000"])

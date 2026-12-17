@@ -13,7 +13,7 @@ import { DEFAULT_NEW_BLOCK_MARKER } from "./blocks/markers"
 import { DEFAULT_EXPANDED_LEVELS, clampExpandedLevels } from "./blocks/default-collapsed"
 import { databaseGraphAtom, databaseModeStatusAtom } from "./data/database-mode"
 import { rootChildIds, type GraphSnapshot } from "./data/graph"
-import { asBlockType, type BlockType } from "./blocks/types"
+import type { BlockType } from "./blocks/types"
 import { orderedNoteIds } from "./data/note-order"
 import {
   mergeSnapshots,
@@ -452,11 +452,9 @@ export const searchBlocksAtom = atom((get) => {
  */
 export interface PinnedBlock {
   id: string
-  /** The note the block opens in, focused: the note it was written in
-   * while that note still reaches it, else the first note (in
-   * `sortedNotesAtom` order) that does — a block can be held in several —
-   * else, for a block no note reaches (one in a note's Unassigned basket),
-   * the note it was written in, where the basket is. */
+  /** The note the block opens in, focused: the first note (in
+   * `sortedNotesAtom` order) that reaches it — a block can be held in
+   * several. */
   noteId: NoteId
   /** The block's own text, marker-free. */
   text: string
@@ -470,8 +468,8 @@ const NO_PINNED_BLOCKS: PinnedBlock[] = []
 
 /**
  * The pinned blocks, each with the note it opens in, in no order of their
- * own (`pinnedEntriesAtom` puts them in pin order). Blocks no note reaches
- * open in the note they were written in, where its basket is.
+ * own (`pinnedEntriesAtom` puts them in pin order). A block no note reaches
+ * is not listed: it is in the Unassigned basket, beneath the notes page.
  */
 const pinnedBlocksAtom = atom((get) => {
   const graph = get(graphSnapshotAtom)
@@ -482,15 +480,12 @@ const pinnedBlocksAtom = atom((get) => {
   }
   if (pinnedIds.size === 0) return NO_PINNED_BLOCKS
 
-  // Where each opens: its first hit in index order, unless a later hit is in
-  // the note it was written in. A Map keeps a key's first position, so the
-  // list stays in index order either way.
+  // Where each opens: its first hit in index order — the first page that
+  // reaches it (docs/tenant-root.md). A block no page reaches is in the
+  // Unassigned basket beneath the notes page, and has no page to open in.
   const homes = new Map<string, BlockHit>()
   for (const hit of get(blockIndexAtom).hits) {
-    if (!pinnedIds.has(hit.blockId)) continue
-    const written = graph.nodes.get(hit.blockId)?.notes_id ?? null
-    const held = homes.get(hit.blockId)
-    if (!held || (hit.noteId === written && held.noteId !== written)) homes.set(hit.blockId, hit)
+    if (pinnedIds.has(hit.blockId) && !homes.has(hit.blockId)) homes.set(hit.blockId, hit)
   }
   const blocks: PinnedBlock[] = []
   for (const [id, hit] of homes) {
@@ -500,19 +495,6 @@ const pinnedBlocksAtom = atom((get) => {
       text: hit.text,
       type: hit.type,
       note: hit.note,
-    })
-  }
-  for (const id of pinnedIds) {
-    if (homes.has(id)) continue
-    const node = graph.nodes.get(id)
-    const note = node?.notes_id ? notes.get(node.notes_id) : undefined
-    if (!node || !note) continue
-    blocks.push({
-      id,
-      noteId: note.id,
-      text: node.text,
-      type: asBlockType(node.type),
-      note,
     })
   }
   return blocks

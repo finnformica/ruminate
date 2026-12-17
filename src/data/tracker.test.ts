@@ -3,6 +3,7 @@ import {
   TRACKER_TYPE,
   buildGraphSnapshot,
   childIdsOf,
+  isRootHeld,
   parseProps,
   type GraphSnapshot,
 } from "./graph"
@@ -477,9 +478,10 @@ describe("reading blocks", () => {
 describe("writing the graph", () => {
   const tracker = () => apply(EMPTY, newTrackerOps(EMPTY, "t1", "Habits"))
 
-  it("makes a tracker root with nothing under it", () => {
+  it("makes a tracker root with nothing under it, a page the root holds", () => {
     const snapshot = tracker()
     expect(isTracker(snapshot, "t1")).toBe(true)
+    expect(isRootHeld(snapshot, "t1")).toBe(true)
     expect(snapshot.nodes.get("t1")).toMatchObject({ type: TRACKER_TYPE, text: "Habits" })
     expect(trackerSeries(snapshot, "t1")).toEqual([])
     expect(newTrackerOps(snapshot, "t1", "Again")).toEqual([])
@@ -504,7 +506,6 @@ describe("writing the graph", () => {
       }),
     )
     expect(childIdsOf(snapshot, "t1")).toEqual(["s1", "s2"])
-    expect(snapshot.nodes.get("s2")?.notes_id).toBe("t1")
     // A series is a bullet block, so its name shows as a normal bullet.
     expect(snapshot.nodes.get("s1")?.type).toBe("ul")
     expect(snapshot.nodes.get("s2")?.type).toBe("ul")
@@ -535,7 +536,6 @@ describe("writing the graph", () => {
         type: "text",
         text: "Read",
         props: JSON.stringify({ kind: "check", colour: "amber" }),
-        notesId: "t1",
       },
       { op: "link", source: "t1", destination: "s1", sortKey: "a0" },
     ])
@@ -574,7 +574,6 @@ describe("writing the graph", () => {
       type: "done",
       text: "2026-10-27",
       props: null,
-      notes_id: "t1",
     })
     expect(trackerSeries(snapshot, "t1")[0].entries.get("2026-10-27")?.value).toBe(true)
     // Ticking again writes nothing; clearing deletes the row and its link
@@ -645,7 +644,6 @@ describe("writing the graph", () => {
         type: "text",
         text: "Knee felt fine",
         props: null,
-        notesId: "t1",
       },
       { op: "link", source: "s2", destination: "note1", sortKey: "a0" },
     ])

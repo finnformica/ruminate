@@ -79,13 +79,12 @@ function apiRequest(
 const send = (request: Request) => shares(request, harness.env, github)
 const bodyOf = async (response: Response) => (await response.json()) as any
 
-const node = (id: string, text: string, type = "ul", notesId?: string): NodeRow => ({
+const node = (id: string, text: string, type = "ul"): NodeRow => ({
   id,
   type,
   text,
   props: null,
   updated_at: T0,
-  ...(notesId ? { notes_id: notesId } : {}),
 })
 const link = (source: string, destination: string, sortKey: string): LinkRow => ({
   source_id: source,
@@ -104,11 +103,11 @@ async function seedOwner() {
       nodes: [
         node(NOTE_A, "Plan", "note"),
         node(NOTE_B, "Private", "note"),
-        node(A1, "one", "ul", NOTE_A),
-        node(A2, "two", "ul", NOTE_A),
-        node(A3, "three", "ul", NOTE_A),
-        node(B1, "secret", "ul", NOTE_B),
-        node(SHARED_TWICE, "both", "ul", NOTE_B),
+        node(A1, "one", "ul"),
+        node(A2, "two", "ul"),
+        node(A3, "three", "ul"),
+        node(B1, "secret", "ul"),
+        node(SHARED_TWICE, "both", "ul"),
       ],
       links: [
         link(NOTE_A, A1, "a0"),
@@ -424,10 +423,8 @@ describe("slice", () => {
     expect(response.status).toBe(200)
     const body: SliceBody = await bodyOf(response)
     expect(sliceIds(body)).toEqual([A1, A2, A3, SHARED_TWICE, NOTE_A].sort())
-    // The mirrored block was born in the private note: its `notes_id` would
-    // name an id outside the closure, so it is blanked.
-    expect(body.nodes.find((row) => row.id === SHARED_TWICE)?.notes_id).toBeUndefined()
-    expect(body.nodes.find((row) => row.id === A1)?.notes_id).toBe(NOTE_A)
+    // No row carries a home note: nothing outside the closure is named.
+    expect(body.nodes.every((row) => !("notes_id" in row))).toBe(true)
     // Links with both ends inside — never NOTE_B's link into the shared block.
     expect(body.links.map((row) => `${row.source_id}>${row.destination_id}`).sort()).toEqual(
       [`${A1}>${A2}`, `${NOTE_A}>${A1}`, `${NOTE_A}>${A3}`, `${NOTE_A}>${SHARED_TWICE}`].sort(),
@@ -443,7 +440,7 @@ describe("slice", () => {
     await corpusPut(
       harness.tenant(OWNER),
       {
-        nodes: [node("blk_a4", "four", "ul", NOTE_A)],
+        nodes: [node("blk_a4", "four", "ul")],
         links: [link(NOTE_A, "blk_a4", "a3"), { ...link(NOTE_A, A3, "a1"), deleted_at: T0 + 1 }],
       },
       T0 + 1,
@@ -491,7 +488,7 @@ describe("slice", () => {
     const id = await share()
     await corpusPut(
       harness.tenant(OWNER),
-      { nodes: [{ ...node(A1, "one", "ul", NOTE_A), deleted_at: T0 + 1 }], links: [] },
+      { nodes: [{ ...node(A1, "one", "ul"), deleted_at: T0 + 1 }], links: [] },
       T0 + 1,
     )
     const body: SliceBody = await bodyOf(await slice(id))
@@ -540,7 +537,7 @@ describe("slice", () => {
 
 describe("write", () => {
   const edit = (id: string, text: string, at = T0 + 10): NodeRow => ({
-    ...node(id, text, "ul", NOTE_A),
+    ...node(id, text, "ul"),
     updated_at: at,
   })
 
@@ -578,7 +575,7 @@ describe("write", () => {
     // A3 tombstoned by the owner: reviving it is a write outside the slice.
     await corpusPut(
       harness.tenant(OWNER),
-      { nodes: [{ ...node(A3, "three", "ul", NOTE_A), deleted_at: T0 + 1 }], links: [] },
+      { nodes: [{ ...node(A3, "three", "ul"), deleted_at: T0 + 1 }], links: [] },
       T0 + 1,
     )
     const revive = await push(id, { nodes: [edit(A3, "back")], links: [] })
@@ -600,28 +597,25 @@ describe("write", () => {
     expect(into.status).toBe(403)
   })
 
-  it("accepts a new block anchored to the slice, and refuses an orphan", async () => {
+  it("accepts a new block linked into the slice, and refuses an orphan", async () => {
     const id = await share(["read", "write"])
     const linked = await push(id, {
       nodes: [{ ...node("blk_new", "new", "ul"), updated_at: T0 + 10 }],
       links: [{ ...link(A3, "blk_new", "a0"), updated_at: T0 + 10 }],
     })
     expect(linked.status).toBe(200)
+    // A home note an older build sends anchors nothing (docs/tenant-root.md,
+    // step 3): only a link into the slice does.
     const born = await push(id, {
-      nodes: [{ ...node("blk_born", "born", "ul", NOTE_A), updated_at: T0 + 10 }],
+      nodes: [{ ...node("blk_born", "born", "ul"), notes_id: NOTE_A, updated_at: T0 + 10 }],
       links: [],
     })
-    expect(born.status).toBe(200)
+    expect(born.status).toBe(403)
     const orphan = await push(id, {
       nodes: [{ ...node("blk_orphan", "orphan", "ul"), updated_at: T0 + 10 }],
       links: [],
     })
     expect(orphan.status).toBe(403)
-    const bornElsewhere = await push(id, {
-      nodes: [{ ...node("blk_elsewhere", "x", "ul", NOTE_B), updated_at: T0 + 10 }],
-      links: [],
-    })
-    expect(bornElsewhere.status).toBe(403)
 
     const body: SliceBody = await bodyOf(await slice(id))
     expect(sliceIds(body)).toContain("blk_new")
@@ -706,7 +700,7 @@ describe("write", () => {
     expect((await ownerNode("blk_page"))?.type).toBe("note")
   })
 
-  it("keeps a row's home note, and its clocks never run ahead of the server", async () => {
+  it("lands no home note, and its clocks never run ahead of the server", async () => {
     const id = await share(["read", "write"])
     const before = Date.now()
     const response = await push(id, {
@@ -716,7 +710,7 @@ describe("write", () => {
     expect(response.status).toBe(200)
     const row = await ownerNode(A1)
     expect(row?.text).toBe("rehomed")
-    expect(row?.notes_id).toBe(NOTE_A)
+    expect(row).not.toHaveProperty("notes_id")
     expect(Number(row?.updated_at)).toBeLessThanOrEqual(Date.now())
     expect(Number(row?.updated_at)).toBeGreaterThanOrEqual(before)
   })

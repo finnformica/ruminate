@@ -20,10 +20,7 @@ const grantWith = (permissions: string): ShareGrant =>
   })
 
 /** The slice as stored: a note root pinned by its owner, two bullets in it. */
-const stored = (type: string, props: string | null = null): SliceNode => ({
-  notes_id: type === "note" ? null : "blk_note",
-  props,
-})
+const stored = (_type: string, props: string | null = null): SliceNode => ({ props })
 const slice = {
   nodes: new Map<string, SliceNode>([
     ["blk_note", stored("note", '{"pinned":true,"width":"wide"}')],
@@ -90,9 +87,8 @@ describe("planSliceWrite", () => {
     })
   })
 
-  it("accepts a new block anchored by a link or by its note, and refuses an orphan", () => {
+  it("accepts a new block anchored by a link, and refuses an orphan", () => {
     expect(plan("read,write", [node("blk_new")], [link("blk_a", "blk_new")]).ok).toBe(true)
-    expect(plan("read,write", [node("blk_new", { notes_id: "blk_note" })]).ok).toBe(true)
     // Anchored to another new block that is itself anchored.
     expect(
       plan(
@@ -102,10 +98,6 @@ describe("planSliceWrite", () => {
       ).ok,
     ).toBe(true)
     expect(plan("read,write", [node("blk_new")])).toMatchObject({
-      ok: false,
-      refusal: { error: "outside_share" },
-    })
-    expect(plan("read,write", [node("blk_new", { notes_id: "blk_private" })])).toMatchObject({
       ok: false,
       refusal: { error: "outside_share" },
     })
@@ -175,26 +167,28 @@ describe("planSliceWrite", () => {
     ).toMatchObject({ ok: false, refusal: { detail: expect.stringContaining("width") } })
   })
 
-  it("lands notes_id only on a new row, and clamps every clock to the server's", () => {
+  it("clamps every clock to the server's", () => {
     const result = plan(
       "read,write,delete",
       [
-        node("blk_a", { notes_id: "blk_private", updated_at: NOW + 500 }),
+        node("blk_a", { updated_at: NOW + 500 }),
         node("blk_b", { updated_at: 5, deleted_at: NOW + 500 }),
-        node("blk_new", { notes_id: "blk_note", updated_at: NOW + 500 }),
+        node("blk_new", { updated_at: NOW + 500 }),
       ],
-      [link("blk_note", "blk_a", { updated_at: NOW + 500 })],
+      [
+        link("blk_note", "blk_a", { updated_at: NOW + 500 }),
+        link("blk_a", "blk_new", { updated_at: NOW + 500 }),
+      ],
     )
     expect(result).toMatchObject({
       ok: true,
       nodes: [
         { id: "blk_a", updated_at: NOW },
         { id: "blk_b", updated_at: 5, deleted_at: NOW },
-        { id: "blk_new", notes_id: "blk_note", updated_at: NOW },
+        { id: "blk_new", updated_at: NOW },
       ],
-      links: [{ updated_at: NOW }],
+      links: [{ updated_at: NOW }, { updated_at: NOW }],
     })
-    expect(result.ok && "notes_id" in result.nodes[0]).toBe(false)
   })
 
   it("refuses the purge channel", () => {

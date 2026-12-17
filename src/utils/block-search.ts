@@ -1,7 +1,7 @@
 import { Searcher, type FullOptions } from "fast-fuzzy"
 import { searchTypeValues } from "../blocks/registry"
 import { asBlockType, type BlockType } from "../blocks/types"
-import { isCorpusRoot, isNoteType, noteDoc, parentIdsOf, type GraphSnapshot } from "../data/graph"
+import { isCorpusRoot, noteDoc, opensAsNote, parentIdsOf, type GraphSnapshot } from "../data/graph"
 import type { Note, NoteId } from "../schema"
 import type { Filter, Query, Sort } from "./search"
 import { compareNotes, matchesNoteScope, testNoteFilters } from "./search-notes"
@@ -77,9 +77,16 @@ export function isBlockTypeFilter(filter: Filter): boolean {
   return filter.key === "type" && filter.values.some((value) => value in BLOCK_TYPE_VALUES)
 }
 
-/** Does this query resolve to blocks? (At least one block-scoped `type:`.) */
+/** Is this the `root:` qualifier — is the block held by the tenant root,
+ * a page (`root:yes`, `root:no`; docs/tenant-root.md, step 3)? */
+function isRootFilter(filter: Filter): boolean {
+  return filter.key === "root"
+}
+
+/** Does this query resolve to blocks? (At least one block-scoped `type:`,
+ * or a `root:`.) */
 export function hasBlockTypeFilter(filters: Filter[]): boolean {
-  return filters.some(isBlockTypeFilter)
+  return filters.some((filter) => isBlockTypeFilter(filter) || isRootFilter(filter))
 }
 
 /** One ancestor block on a hit's breadcrumb trail. */
@@ -163,9 +170,11 @@ export function indexNoteBlocks(note: Note, snapshot: GraphSnapshot): NoteBlockI
       known = []
       for (const parentId of parentIdsOf(snapshot, id)) {
         const node = snapshot.nodes.get(parentId)
-        // The note holding a root block is not a parent block, and the
-        // corpus root holds notes only to order them.
-        if (!node || parentId === id || isNoteType(node.type) || isCorpusRoot(node)) continue
+        // The page holding a root block is not a parent block, and the
+        // corpus root holds pages only to order them.
+        if (!node || parentId === id || opensAsNote(snapshot, parentId) || isCorpusRoot(node)) {
+          continue
+        }
         known.push({ id: parentId, text: node.text })
       }
       parents.set(id, known)
@@ -207,11 +216,13 @@ export function indexNoteBlocks(note: Note, snapshot: GraphSnapshot): NoteBlockI
       path.delete(id)
     }
   }
-  // A note is a block the root holds, whatever its type (docs/tenant-root.md):
-  // one of a block type — a promoted to-do, a promoted heading — is a hit
-  // of its own, first, under its stored type, so `type:todo` finds it.
+  // A page is a block the root holds, whatever its type (docs/tenant-root.md):
+  // its block is a hit of its own, first, under its stored type, so
+  // `type:todo` finds a promoted to-do and `type:text root:yes` the plain
+  // pages. A query with no block filter leaves these hits out
+  // (`searchBlocks`): there a page is found by its title, as a note.
   const self = snapshot.nodes.get(note.id)
-  if (self && !isNoteType(self.type) && !isCorpusRoot(self)) {
+  if (self && !isCorpusRoot(self)) {
     hits.push({
       blockId: note.id,
       noteId: note.id,
@@ -255,6 +266,9 @@ export interface BlockIndex {
    * notes resolves to the same text wherever it lives, so "first" is fine.
    */
   getBlock: (blockId: string) => BlockHit | undefined
+  /** The pages indexed: the blocks the root holds, and shared roots — what
+   * `root:` tests, read fresh on every build. */
+  pages: ReadonlySet<string>
 }
 
 /**
@@ -298,6 +312,7 @@ export function createBlockIndexer(
 
     return {
       hits: all,
+      pages: seen,
       get searcher() {
         searcher ??= new Searcher(all, { keySelector: (hit) => hit.text, threshold: 0.8 })
         return searcher
@@ -309,6 +324,17 @@ export function createBlockIndexer(
 
 function testBlockTypeFilter(filter: Filter, hit: BlockHit): boolean {
   const match = filter.values.some((value) => BLOCK_TYPE_VALUES[value]?.includes(hit.type) ?? false)
+  return filter.exclude ? !match : match
+}
+
+/** `root:yes` keeps the blocks the root holds (the pages), `root:no` the
+ * rest; any other value matches nothing. `-root:` excludes, as any
+ * qualifier. */
+function testRootFilter(filter: Filter, hit: BlockHit, pages: ReadonlySet<string>): boolean {
+  const held = pages.has(hit.blockId)
+  const match = filter.values.some((value) =>
+    value === "yes" ? held : value === "no" ? !held : false,
+  )
   return filter.exclude ? !match : match
 }
 
@@ -449,11 +475,19 @@ export function compareBlockHits(a: BlockHit, b: BlockHit, sorts: Sort[]): numbe
  */
 export function searchBlocks(query: Query, index: BlockIndex): BlockHit[] {
   const blockFilters = query.filters.filter(isBlockTypeFilter)
+  const rootFilters = query.filters.filter(isRootFilter)
   const scopeFilters = query.filters.filter(isScopeFilter)
   const ancestorFilters = query.filters.filter(isAncestorFilter)
   const noteFilters = query.filters.filter(
-    (filter) => !isBlockTypeFilter(filter) && !isScopeFilter(filter) && !isAncestorFilter(filter),
+    (filter) =>
+      !isBlockTypeFilter(filter) &&
+      !isRootFilter(filter) &&
+      !isScopeFilter(filter) &&
+      !isAncestorFilter(filter),
   )
+  // A page's own hit only under a block filter: elsewhere the page is found
+  // by its title, as a note, and its hit would say it twice.
+  const pagesAsBlocks = blockFilters.length > 0 || rootFilters.length > 0
 
   // A text search scores each hit (best first); a bare filter lists the
   // index in document order, unscored.
@@ -464,7 +498,9 @@ export function searchBlocks(query: Query, index: BlockIndex): BlockHit[] {
     : index.hits
   const results = candidates.filter(
     (hit) =>
+      (pagesAsBlocks || hit.blockId !== hit.noteId) &&
       blockFilters.every((filter) => testBlockTypeFilter(filter, hit)) &&
+      rootFilters.every((filter) => testRootFilter(filter, hit, index.pages)) &&
       scopeFilters.every((filter) => testScopeFilter(filter, hit)) &&
       ancestorFilters.every((filter) => testAncestorFilter(filter, hit)) &&
       testNoteFilters(noteFilters, hit.note),

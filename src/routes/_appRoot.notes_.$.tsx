@@ -447,9 +447,9 @@ function NotePage({
   const focusBlockId = root ?? undefined
   // The Root frame (`src/data/root-frame.ts`) is this page too, and the same
   // editor: the walk of the corpus root, whose rows are notes (`useNoteDoc`).
-  // It has no title of its own to edit and is no place in Recent. Its
-  // basket is the root's (docs/tenant-root.md, 3.4): the blocks no note
-  // reaches that have no note of their own, a demoted note among them.
+  // It has no title of its own to edit and is no place in Recent. The one
+  // Unassigned basket is beneath it (docs/tenant-root.md, step 3): every
+  // block the root does not reach, a demoted page held by nothing among them.
   const isRoot = isRootFrame(frame)
   // Root opens with its note rows closed, as a list of notes: its own depth
   // until the reader sets one (`ROOT_DEPTH`).
@@ -1036,17 +1036,17 @@ function NotePage({
                   // row, `useNoteDoc`), but a blank one is a plain text row
                   // the filter hides the moment it is typed into.
                   starter={!narrowed && !isRoot}
-                  // Root's rows are notes: they move among themselves, which
-                  // writes the root's links, but none is added or removed
-                  // there. A filter or a sort shows another order, so a
-                  // move is only offered without one.
+                  // Root's rows are pages: they move among themselves, which
+                  // writes the root's links, and a paste or a drop adds one
+                  // (a block becomes a page by position, docs/tenant-root.md);
+                  // none is removed there (Demote is that). A filter or a
+                  // sort shows another order, so both wait for none.
                   fixedRoots={isRoot}
                   movableRoots={isRoot && !narrowed}
+                  pasteRoots={isRoot && !narrowed}
                   tapOpens={tapOpens}
                 />
-                {noteId && noteExists && share === null ? (
-                  <UnassignedBasket noteId={noteId} />
-                ) : null}
+                {isRoot ? <UnassignedBasket /> : null}
               </div>
               {/* The page's foot: half a screen of room beneath the note, so
                 its last block is never pinned to the bottom edge — and, where

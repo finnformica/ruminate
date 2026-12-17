@@ -18,10 +18,10 @@ a first cut, to be iterated on.
 
 ## One type, and nothing else new in the data
 
-A tracker is a note whose root node is of type `tracker` (`TRACKER_TYPE`,
-beside `NOTE_TYPE` and `BOARD_TYPE` in `src/data/graph.ts`). The three are
-the note types — `NOTE_TYPES`, and `isNoteType` is the question — so
-everywhere a note is listed, counted, ordered, deleted, shared or walked, a
+A tracker is a page (a block the tenant root holds, docs/tenant-root.md)
+of type `tracker` (`TRACKER_TYPE`, beside `BOARD_TYPE` in
+`src/data/graph.ts`). The type is its display kind; the root says it is a
+page, so everywhere a note is listed, counted, ordered, deleted, shared or walked, a
 tracker is one; the registry knows the type (`src/blocks/registry.ts`, the
 `note` family), so a tracker linked under a block walks as a `tracker` row,
 drawn as a note row is with the tracker's icon in the favicon slot. The

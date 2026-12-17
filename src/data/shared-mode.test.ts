@@ -7,7 +7,6 @@ import { clearSession, seedSession } from "../utils/github-session"
 import { buildGraphSnapshot, noteDoc, noteView, opensAsNote } from "./graph"
 import type { Op } from "./ops"
 import {
-  asNotes,
   flushSharedMode,
   mergeDiffs,
   mergeSnapshots,
@@ -31,13 +30,12 @@ vi.mock("sonner", () => {
   return { toast }
 })
 
-const node = (id: string, text: string, type = "ul", notesId?: string): NodeRow => ({
+const node = (id: string, text: string, type = "ul"): NodeRow => ({
   id,
   type,
   text,
   props: null,
   updated_at: 1,
-  ...(notesId ? { notes_id: notesId } : {}),
 })
 const link = (source: string, destination: string, sortKey = "a0"): LinkRow => ({
   source_id: source,
@@ -56,7 +54,7 @@ const SHARE: ReceivedShareSummary = {
 }
 
 const SLICE: SliceBody = {
-  nodes: [node("blk_note", "Plan", "note"), node("blk_a", "one", "ul", "blk_note")],
+  nodes: [node("blk_note", "Plan", "note"), node("blk_a", "one", "ul")],
   links: [link("blk_note", "blk_a")],
   view: SHARE.view,
 }
@@ -92,20 +90,6 @@ describe("mergeSnapshots", () => {
   })
 })
 
-describe("asNotes", () => {
-  it("presents a block root as a note and leaves everything else alone", () => {
-    const rows = [node("blk_note", "Plan", "note"), node("blk_a", "one"), node("blk_b", "two")]
-    const out = asNotes(rows, ["blk_note", "blk_a"])
-    expect(out.map((row) => row.type)).toEqual(["note", "note", "ul"])
-    expect(rows[1].type).toBe("ul")
-  })
-
-  it("leaves a board root a board: it is a note already", () => {
-    const rows = [node("blk_board", "Wall", "board"), node("blk_a", "one")]
-    expect(asNotes(rows, ["blk_board"]).map((row) => row.type)).toEqual(["board", "ul"])
-  })
-})
-
 describe("routeOps", () => {
   const origin = new Map([
     ["blk_note", "shr_1"],
@@ -122,7 +106,7 @@ describe("routeOps", () => {
 
   it("sends a batch on one share's nodes, creates included, to that share", () => {
     const ops: Op[] = [
-      { op: "create", id: "blk_new", type: "ul", text: "n", props: null, notesId: "blk_note" },
+      { op: "create", id: "blk_new", type: "ul", text: "n", props: null },
       { op: "link", source: "blk_a", destination: "blk_new", sortKey: "a0" },
     ]
     expect(routeOps(ops, origin)).toEqual({ kind: "shared", shareId: "shr_1" })
@@ -265,7 +249,7 @@ describe("shared mode", () => {
     expect("cursor" in pushed).toBe(false)
   })
 
-  it("pushes a block root back with its own type, not the note it is shown as", async () => {
+  it("keeps a block root's own type: the slice's page is its root, whatever its type", async () => {
     vi.useFakeTimers()
     const stub = stubServer()
     stub.received = [{ ...SHARE, view: { id: "blk_a", rootId: "blk_a", filter: null, sort: null } }]
@@ -276,7 +260,9 @@ describe("shared mode", () => {
     }
     startSharedMode({ fetchImpl: stub.fetch })
     await flushSharedMode()
-    expect(store.get(sharedGraphAtom).nodes.get("blk_a")?.type).toBe("note")
+    // A page by the merged graph's list (docs/tenant-root.md), never retyped.
+    expect(store.get(sharedGraphAtom).nodes.get("blk_a")?.type).toBe("ul")
+    expect(opensAsNote(store.get(sharedGraphAtom), "blk_a")).toBe(true)
 
     sharedApplyOps("shr_1", [{ op: "setText", id: "blk_a", text: "changed" }])
     await vi.advanceTimersByTimeAsync(1_500)

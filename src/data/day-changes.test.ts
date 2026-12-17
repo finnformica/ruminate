@@ -247,6 +247,28 @@ describe("changesIn", () => {
     expect(changesIn(loose, "2026-10-11", 0).notes).toEqual([])
   })
 
+  it("reads a note kind as a page only before the root held every note (migration 0035)", () => {
+    const at = (iso: string) => utc(iso)
+    // A board block no root link ever named, held by a page's row.
+    const w = writer()
+    const log = (dayIso: string) => [
+      w.note(at(`${dayIso}T09:00:00Z`), "h", "Home"),
+      w.link(at(`${dayIso}T09:00:00Z`), CORPUS_ROOT_ID, "h", "a0"),
+      w.block(at(`${dayIso}T09:01:00Z`), "wall", "Wall", "h", "board"),
+      w.link(at(`${dayIso}T09:01:00Z`), "h", "wall", "a0"),
+      w.block(at(`${dayIso}T09:02:00Z`), "pic", "a picture", "wall"),
+      w.link(at(`${dayIso}T09:02:00Z`), "wall", "pic", "a0"),
+    ]
+    // Before 2026-12-15 the type of that time made it a note of its own.
+    expect(changesIn(log("2026-10-20"), "2026-10-20", 0).notes.map((n) => n.id)).toEqual([
+      "h",
+      "wall",
+    ])
+    // From then on only a root link does: the board is a row of Home, as on
+    // the notes page and in the basket.
+    expect(changesIn(log("2026-12-16"), "2026-12-16", 0).notes.map((n) => n.id)).toEqual(["h"])
+  })
+
   it("marks the day's rows added, removed or changed, a removed row back where it stood", () => {
     const w = writer()
     const log = [

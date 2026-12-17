@@ -23,7 +23,7 @@ import type { BlockType } from "../src/blocks/types"
 import {
   CHILD_KIND,
   CORPUS_ROOT_ID,
-  NOTE_TYPE,
+  PAGE_TYPE,
   ROOT_TYPE,
   TRACKER_TYPE,
   buildGraphSnapshot,
@@ -259,7 +259,7 @@ const NOTES: DemoNote[] = [
   },
 ]
 
-function blockOps(noteId: string, parentId: string, blocks: DemoBlock[]): Op[] {
+function blockOps(parentId: string, blocks: DemoBlock[]): Op[] {
   const ops: Op[] = []
   const keys = generateNKeysBetween(null, null, blocks.length)
   blocks.forEach((block, at) => {
@@ -271,16 +271,15 @@ function blockOps(noteId: string, parentId: string, blocks: DemoBlock[]): Op[] {
         type: block.type,
         text: block.text,
         props: propsJson(block.props ?? null),
-        notesId: noteId,
       },
       { op: "link", source: parentId, destination: id, sortKey: keys[at] },
-      ...blockOps(noteId, id, block.children ?? []),
+      ...blockOps(id, block.children ?? []),
     )
   })
   return ops
 }
 
-function writeNote(note: DemoNote, type: string = NOTE_TYPE): string {
+function writeNote(note: DemoNote, type: string = PAGE_TYPE): string {
   const id = nextId()
   const at = atOf(-note.daysAgo, 9)
   commit(
@@ -301,7 +300,7 @@ function writeNote(note: DemoNote, type: string = NOTE_TYPE): string {
         destination: id,
         sortKey: generateKeyBetween(lastChildKey(CORPUS_ROOT_ID), null),
       },
-      ...blockOps(id, id, note.blocks),
+      ...blockOps(id, note.blocks),
     ],
     at,
   )
@@ -398,7 +397,6 @@ function writeTracker(): string {
           type: "ul",
           text: series.name,
           props: propsJson(series.props),
-          notesId: trackerId,
         },
         { op: "link", source: trackerId, destination: seriesIds[at], sortKey: keys[at] },
       ]),
@@ -423,7 +421,6 @@ function writeTracker(): string {
           type: typeof value === "number" ? "text" : "done",
           text,
           props: null,
-          notesId: trackerId,
         },
         {
           op: "link",
@@ -458,7 +455,7 @@ function sharedSlice() {
   const nodes: NodeRow[] = [
     {
       id: noteId,
-      type: NOTE_TYPE,
+      type: PAGE_TYPE,
       text: "Book club: winter picks",
       props: propsJson({ updated_at: new Date(at).toISOString() }),
       updated_at: at,
@@ -469,7 +466,6 @@ function sharedSlice() {
       text,
       props: null,
       updated_at: at,
-      notes_id: noteId,
     })),
   ]
   const links = blocks.map(([id], i) => ({

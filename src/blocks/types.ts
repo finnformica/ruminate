@@ -17,9 +17,10 @@
 
 /**
  * The type registry (docs/graph-schema-v2.md). Stored as-is; the serializer
- * is a pure type → marker map. `note` — the stored type value — is a note's
- * root node: its `text` is the title and its `props` the metadata. It appears
- * in a doc only when a view is built with a note root among its blocks.
+ * is a pure type → marker map. A page is a block the tenant root holds, of
+ * any type (docs/tenant-root.md): its `text` is the title and its `props`
+ * the metadata. `board` and `tracker` are the two display kinds of a page.
+ * The old `note` type is gone: a stored `note` reads as `text`.
  */
 export type BlockType =
   | "text"
@@ -35,7 +36,6 @@ export type BlockType =
   | "image"
   | "link"
   | "query"
-  | "note"
   | "board"
   | "tracker"
 
@@ -53,7 +53,6 @@ export const BLOCK_TYPES: readonly BlockType[] = [
   "image",
   "link",
   "query",
-  "note",
   "board",
   "tracker",
 ]

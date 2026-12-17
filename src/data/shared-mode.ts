@@ -7,13 +7,7 @@ import {
   type GraphDiff,
   type NodeRow,
 } from "../../worker/handlers/replica-payload"
-import {
-  NOTE_TYPE,
-  buildGraphSnapshot,
-  indexParents,
-  isNoteType,
-  type GraphSnapshot,
-} from "./graph"
+import { buildGraphSnapshot, indexParents, type GraphSnapshot } from "./graph"
 import { applyOps, type Op } from "./ops"
 import { opsToRows } from "./ops-rows"
 import {
@@ -45,13 +39,14 @@ import {
  *           focus, online) re-pull every slice, coalesced; a slice with a
  *           push in flight is left alone until it lands
  *
- * **A shared block is a note here.** A root may be a block (shared from its
- * right-click menu), and a block has no page of its own to open. The slice
- * arrives as the owner's rows; on the way into the snapshot a root that is
- * not a note is given the note type (`asNotes`), so it lists in the sidebar,
- * opens at `/notes/<id>` with its text as the title and its children as the
- * outline, and searches like any note. A push puts the row's own type back
- * (`Slice.rootTypes`), so the owner's block never becomes a note.
+ * **A shared root is a page here.** A slice carries no tenant root of the
+ * owner's (docs/tenant-root.md), so the rule for a slice is its own: its
+ * root is a page — whatever its type, a note or a block shared from its
+ * right-click menu — named in the merged graph (`GraphSnapshot.sharedRoots`),
+ * so it lists in the sidebar, opens at `/notes/<id>` with its text as the
+ * title and its children as the outline, and searches like any page. Its
+ * display kind is its type, as for a page of one's own: a `board` opens as
+ * a board, a `tracker` as a tracker. The owner's rows are never retyped.
  *
  * **Whole-slice pulls, deliberately.** A since-cursor cannot describe a
  * slice: a block leaves it by being UNLINKED (a change to a link row, not to
@@ -107,9 +102,6 @@ const AMBIENT_REFRESH_MS = 30_000
 interface Slice {
   share: ReceivedShareSummary
   graph: GraphSnapshot
-  /** The stored type of every root that is presented as a note (see
-   * `asNotes`) — what a pushed row of it carries. */
-  rootTypes: ReadonlyMap<string, string>
 }
 
 interface PendingPush {
@@ -218,25 +210,6 @@ export function mergeDiffs(pending: GraphDiff, next: GraphDiff): GraphDiff {
   return { ...emptyGraphDiff(), nodes: [...nodes.values()], links: [...links.values()] }
 }
 
-/** The slice's rows with every root that is a block presented as a note. A
- * root that is a note already — a note or a board — is left as it is. */
-export function asNotes(nodes: NodeRow[], rootIds: readonly string[]): NodeRow[] {
-  const roots = new Set(rootIds)
-  return nodes.map((node) =>
-    roots.has(node.id) && !isNoteType(node.type) ? { ...node, type: NOTE_TYPE } : node,
-  )
-}
-
-/** The stored type of every root `asNotes` will present as a note. */
-function rootTypesOf(nodes: NodeRow[], rootIds: readonly string[]): Map<string, string> {
-  const roots = new Set(rootIds)
-  const types = new Map<string, string>()
-  for (const node of nodes) {
-    if (roots.has(node.id) && !isNoteType(node.type)) types.set(node.id, node.type)
-  }
-  return types
-}
-
 /** A slice from the rows the server sent. The view rides with the rows, so
  * a pull follows the owner's edits to what the share opens as. */
 const sliceOf = (
@@ -244,11 +217,9 @@ const sliceOf = (
   rows: { nodes: NodeRow[]; links: LinkRowsOf; view?: ShareView },
 ): Slice => {
   const share = rows.view ? { ...summary, view: rows.view } : summary
-  const roots = [share.view.rootId]
   return {
     share,
-    graph: buildGraphSnapshot(asNotes(rows.nodes, roots), rows.links),
-    rootTypes: rootTypesOf(rows.nodes, roots),
+    graph: buildGraphSnapshot(rows.nodes, rows.links),
   }
 }
 type LinkRowsOf = Parameters<typeof buildGraphSnapshot>[1]
@@ -483,13 +454,6 @@ export function sharedApplyOps(shareId: string, ops: readonly Op[]) {
 
   const now = Date.now()
   const diff = opsToRows(slice.graph, ops, now)
-  // A block root is a note on screen and a block in the owner's rows: the
-  // note type it is shown with goes back as the block's own. Any other type
-  // is the grantee's edit, and lands as it is.
-  for (const row of diff.nodes) {
-    const stored = slice.rootTypes.get(row.id)
-    if (stored !== undefined && row.type === NOTE_TYPE) row.type = stored
-  }
   activation.slices.set(shareId, { ...slice, graph: applyOps(slice.graph, ops, now) })
   publish(activation)
 

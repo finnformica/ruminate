@@ -179,10 +179,10 @@ describe("pinnedEntriesAtom", () => {
     unsubscribe()
   })
 
-  it("opens a block held in several notes in the note it was written in", async () => {
+  it("opens a block held in several notes in the first that reaches it", async () => {
     const { store, unsubscribe } = await signedInStore(FILES)
-    // A block written in `tasks` (its `notes_id`), held by `tasks` and by
-    // `misc` — which the index lists first. The row still opens in `tasks`.
+    // A block held by `tasks` and by `misc` — which the index lists first.
+    // There is no note it was written in (docs/tenant-root.md, step 3).
     store.set(
       databaseGraphAtom,
       applyOps(
@@ -194,7 +194,6 @@ describe("pinnedEntriesAtom", () => {
             type: "text",
             text: "both",
             props: null,
-            notesId: "tasks",
           },
           { op: "link", source: "misc", destination: "blk_both", sortKey: "a0" },
           { op: "link", source: "tasks", destination: "blk_both", sortKey: "a0" },
@@ -204,7 +203,7 @@ describe("pinnedEntriesAtom", () => {
     )
     pin(store, "blk_both", 3)
     expect(store.get(pinnedEntriesAtom)).toMatchObject([
-      { id: "blk_both", block: { noteId: "tasks" } },
+      { id: "blk_both", block: { noteId: "misc" } },
     ])
     unsubscribe()
   })

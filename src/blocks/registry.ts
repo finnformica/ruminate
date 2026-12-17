@@ -14,7 +14,7 @@ import type { Block, BlockProps, BlockType } from "./types"
  * `src/components/block-editor/block-kinds.tsx`).
  *
  * Entries are ordered as the slash menu and "Turn into" offer them; siblings
- * that are never offered (`done`, `h2`, `h3`, `note`, `board`, `tracker`) follow their family.
+ * that are never offered (`done`, `h2`, `h3`, `board`, `tracker`) follow their family.
  */
 
 /** A family groups types that toggle into each other and continue alike:
@@ -87,7 +87,7 @@ export interface BlockTypeDef {
    * (an image asks for a file); gated on context. */
   readonly slash?: (context: SlashContext) => boolean
   /** How search names this type: the `type:` value people type and its
-   * aliases. Null for a type that is never a search result (`note`). */
+   * aliases. Null for a type that is never a search result (`board`). */
   readonly search: {
     readonly value: string
     readonly aliases?: readonly string[]
@@ -350,21 +350,9 @@ export const BLOCK_TYPE_DEFS: readonly BlockTypeDef[] = [
     turnInto: true,
     search: { value: "query" },
   },
-  {
-    id: "note",
-    family: "note",
-    label: "Note",
-    keywords: [],
-    marker: "",
-    listItem: false,
-    marked: false,
-    splitsAs: "text",
-    turnInto: false,
-    search: null,
-  },
-  // A board is a note root of the other kind (docs/boards.md): the same
-  // family, so everything that treats a note row as a note — never turned
-  // into, never a search result, its title a name — treats a board's so.
+  // A board is a page of its own kind (docs/boards.md): in the `note`
+  // family, so a board row is never turned into, never a search result,
+  // and its title is a name.
   {
     id: "board",
     family: "note",
@@ -400,10 +388,9 @@ export function defOf(type: BlockType): BlockTypeDef {
   return DEFS_BY_ID.get(type) ?? DEFS_BY_ID.get("text")!
 }
 
-/** Is this a note root's type (the `note` family: a note, a board or a
- * tracker)? The
- * registry's own answer, for the block modules; the graph's is `isNoteType`
- * (`src/data/graph.ts`), over the stored string. */
+/** Is this a page's display kind (the `note` family: a board or a
+ * tracker, docs/tenant-root.md)? A plain page has no kind of its own: it is
+ * a block of any type the root holds. */
 export function isNoteFamily(type: BlockType): boolean {
   return defOf(type).family === "note"
 }

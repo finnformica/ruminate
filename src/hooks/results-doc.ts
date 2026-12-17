@@ -6,6 +6,7 @@ import { idOfKey, walkDoc } from "../blocks/view"
 import { childIdsOf, parseProps, propsJson, type GraphSnapshot } from "../data/graph"
 import { partsToOps, reachableFrom, type Op } from "../data/ops"
 import { moveNoteOps } from "../data/note-order"
+import { rootLinksAt } from "../data/tenant-root"
 import { useApplyOps } from "../data/store"
 import { graphSnapshotAtom } from "../global-state"
 import type { NoteId } from "../schema"
@@ -171,12 +172,18 @@ function movedRoot(before: readonly string[], after: readonly string[]): string 
 
 /**
  * **The Root frame's edit** (docs/graph-walk.md, decision 5): the batch that
- * makes the graph hold what the Root frame now shows. Its rows are notes,
+ * makes the graph hold what the Root frame now shows. Its rows are pages,
  * so the rows beneath them edit as a results view's do (`resultsToOps`):
- * each block's home is the note it sits in, and retyping a note row renames
- * the note. The root list is not reconciled, so the notes the corpus root
- * does not link get no link row (no backfill). A move of one note row,
- * where `movable`, is the root's link to that note (`moveNoteOps`).
+ * retyping a page row renames the page. A move of one page row, where
+ * `movable`, is the root's link to that page (`moveNoteOps`).
+ *
+ * A row added at the top level (a paste or a drop there, the only edits the
+ * editor lets add one, `BlockEditor.pasteRoots`) becomes a page where it
+ * landed (docs/tenant-root.md, step 3): the block and what it holds are
+ * created or linked as anywhere, and the root links it (`rootLinksAt`). A
+ * pasted block that lives elsewhere keeps its other parents; a cut and a
+ * paste moves it. No row is removed from the top level here: Demote is
+ * that gesture.
  */
 export function rootToOps(
   next: BlockDoc,
@@ -184,10 +191,14 @@ export function rootToOps(
   snapshot: GraphSnapshot,
   { discard, movable = false }: { discard?: Iterable<string>; movable?: boolean } = {},
 ): Op[] {
-  const roots = shown.rootBlockIds.map((id) => ({ id, noteId: id }))
-  const moved = movable ? movedRoot(shown.rootBlockIds, next.rootBlockIds) : null
+  const before = new Set(shown.rootBlockIds)
+  const added = new Set(next.rootBlockIds.filter((id) => !before.has(id)))
+  const roots = [...shown.rootBlockIds, ...added].map((id) => ({ id, noteId: id }))
+  const moved =
+    movable && added.size === 0 ? movedRoot(shown.rootBlockIds, next.rootBlockIds) : null
   return [
     ...resultsToOps(next, roots, snapshot, discard, shown),
+    ...(added.size > 0 ? rootLinksAt(snapshot, next.rootBlockIds, added) : []),
     ...(moved !== null ? moveNoteOps(moved, next.rootBlockIds, snapshot) : []),
   ]
 }

@@ -98,7 +98,6 @@ export function opsToRows(
           text: op.text,
           props: op.props,
           updated_at: now,
-          ...(op.notesId ? { notes_id: op.notesId } : {}),
         })
         break
       case "setText":

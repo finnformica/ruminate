@@ -4,7 +4,7 @@ import type { BlockType } from "../blocks/types"
 import {
   CHILD_KIND,
   CORPUS_ROOT_ID,
-  NOTE_TYPE,
+  PAGE_TYPE,
   ROOT_TYPE,
   buildGraphSnapshot,
   propsJson,
@@ -95,7 +95,7 @@ const SAMPLE_PIN = "blk_welcome003"
 function sampleRows(now = 0): { nodes: NodeRow[]; links: LinkRow[] } {
   const nodes: NodeRow[] = []
   const links: LinkRow[] = []
-  const walk = (noteId: string, parentId: string, blocks: SampleBlock[]) => {
+  const walk = (parentId: string, blocks: SampleBlock[]) => {
     const keys = generateNKeysBetween(null, null, blocks.length)
     blocks.forEach((block, i) => {
       nodes.push({
@@ -104,7 +104,6 @@ function sampleRows(now = 0): { nodes: NodeRow[]; links: LinkRow[] } {
         text: block.text,
         props: block.id === SAMPLE_PIN ? propsJson({ [PINNED_PROP]: 1 }) : null,
         updated_at: now,
-        notes_id: noteId,
       })
       links.push({
         source_id: parentId,
@@ -113,18 +112,18 @@ function sampleRows(now = 0): { nodes: NodeRow[]; links: LinkRow[] } {
         sort_key: keys[i],
         updated_at: now,
       })
-      walk(noteId, block.id, block.children ?? [])
+      walk(block.id, block.children ?? [])
     })
   }
   for (const note of NOTES) {
     nodes.push({
       id: note.id,
-      type: NOTE_TYPE,
+      type: PAGE_TYPE,
       text: note.title,
       props: propsJson(note.props ?? null),
       updated_at: now,
     })
-    walk(note.id, note.id, note.blocks)
+    walk(note.id, note.blocks)
   }
   // The tenant root (docs/tenant-root.md) holds the notes, in title order.
   nodes.push({ id: CORPUS_ROOT_ID, type: ROOT_TYPE, text: "", props: null, updated_at: now })

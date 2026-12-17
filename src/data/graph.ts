@@ -46,21 +46,35 @@ import { emittedNoteTitle } from "./note-identity"
  */
 
 export const CHILD_KIND = "child"
-export const NOTE_TYPE = "note"
-/** A board's root node (docs/boards.md): a note of the other kind, opened as
- * a wall of its pictures. The same row as a note's in every other way. */
+/** The type a new plain page is made with (docs/tenant-root.md, step 3): a
+ * page is a block the root holds, of any type, and a new one is a paragraph
+ * whose text is its title. */
+export const PAGE_TYPE = "text"
+/** A board (docs/boards.md): a page whose block is of type `board`, opened
+ * as a wall of its pictures. The type is its display kind, nothing more. */
 export const BOARD_TYPE = "board"
-/** A tracker's root node (docs/trackers.md): a note of the third kind,
- * opened as a month grid of its series. The same row as a note's in every
- * other way. */
+/** A tracker (docs/trackers.md): a page whose block is of type `tracker`,
+ * opened as a month grid of its series. The type is its display kind. */
 export const TRACKER_TYPE = "tracker"
-/** The stored types a note's root node can have. The one list: nothing
- * else spells the set. */
-export const NOTE_TYPES = [NOTE_TYPE, BOARD_TYPE, TRACKER_TYPE] as const
-/** Is this a note root's type — a note, a board or a tracker? The one
- * predicate every pass that lists, counts, orders or stops at a note asks. */
-export function isNoteType(type: string): boolean {
-  return type === NOTE_TYPE || type === BOARD_TYPE || type === TRACKER_TYPE
+
+/**
+ * When the root became complete: the start of 2026-12-15 (UTC), the day
+ * migration 0035 ran in production and gave every note its root link
+ * (docs/tenant-root.md). Before it, a note was its type; from it on, only a
+ * live root link makes a page. The two history reads (`wasNoteType`) ask
+ * only of a time before it.
+ */
+export const ROOT_LINKS_SINCE = Date.UTC(2026, 11, 15)
+
+/**
+ * HISTORY: the types a note's node had before the tenant root was the truth
+ * (docs/tenant-root.md). Read only for a time before `ROOT_LINKS_SINCE`:
+ * where the log is folded as it stood then (a calendar day) or a deletion
+ * from then is restored. Nothing else asks a block's type whether it is a
+ * page.
+ */
+export function wasNoteType(type: string): boolean {
+  return type === "note" || type === BOARD_TYPE || type === TRACKER_TYPE
 }
 
 /**
@@ -73,7 +87,7 @@ export function isNoteType(type: string): boolean {
  */
 export const LEGACY_BOARD_PROP = "board"
 export function isLegacyBoard(node: { type: string; props: string | null }): boolean {
-  return node.type === NOTE_TYPE && parseProps(node.props)?.[LEGACY_BOARD_PROP] === true
+  return node.type === "note" && parseProps(node.props)?.[LEGACY_BOARD_PROP] === true
 }
 
 /**
@@ -150,30 +164,18 @@ export const propsJson = (props: BlockProps | null | undefined): string | null =
  * keys instead so unchanged siblings keep their rows). Nothing here reads
  * markdown: the doc's blocks are already typed and marker-free.
  *
- * `reservedIds` are ids a block row must never take (the store passes every
- * other note's id): block ids and note ids share the `nodes` table, so a block
- * declaring `id:: <noteId>` — or the id of another existing note — would
- * clobber that note's node row and the note would stop rolling up entirely.
- * Such ids are re-minted here: content survives (never-lose-work), and the
- * fresh id persists on the next save.
+ * A row that claims the doc's own id (a block declaring `id:: <noteId>`)
+ * would clobber the page's node row: it is re-minted here, so its content
+ * survives and the fresh id persists on the next save. Any other page's id
+ * is a block's like any other (docs/tenant-root.md, step 3): a row with it
+ * is that page, in one more place.
  */
-export function docToParts(
-  noteId: NoteId,
-  doc: BlockDoc,
-  updatedAt: number,
-  reservedIds?: ReadonlySet<string>,
-): GraphParts {
+export function docToParts(noteId: NoteId, doc: BlockDoc, updatedAt: number): GraphParts {
   const rename = new Map<string, string>()
-  for (const id of Object.keys(doc.blocks)) {
-    if (id !== noteId && !reservedIds?.has(id)) continue
-    // Another note walked into this doc as a row (upstream) IS that note,
-    // not a block wearing its id: it keeps it.
-    if (isNoteType(doc.blocks[id].type) && id !== noteId) continue
+  if (doc.blocks[noteId] !== undefined) {
     let fresh = blockId()
-    while (doc.blocks[fresh] !== undefined || fresh === noteId || reservedIds?.has(fresh)) {
-      fresh = blockId()
-    }
-    rename.set(id, fresh)
+    while (doc.blocks[fresh] !== undefined || fresh === noteId) fresh = blockId()
+    rename.set(noteId, fresh)
   }
   const safeId = (id: string) => rename.get(id) ?? id
 
@@ -185,9 +187,9 @@ export function docToParts(
   const nodes: NodeRow[] = [
     {
       id: noteId,
-      // The root's kind as a new note is made; an existing note's is not
-      // the doc's to say, and the diff leaves it alone (`partsToOps`).
-      type: NOTE_TYPE,
+      // The type a new page is made with; an existing page's is not the
+      // doc's to say, and the diff leaves it alone (`partsToOps`).
+      type: PAGE_TYPE,
       // No title means an untitled note (or a date note, whose id IS its
       // name) — `text` stays the id, exactly as it was before minting.
       text: titled ? title : noteId,

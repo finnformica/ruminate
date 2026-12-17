@@ -11,7 +11,7 @@
 //
 // A **key event** is one change to ONE KEY of one entity. The entity kinds
 // are the old log's (`block`, `link`, `view`); the keys are the entity's
-// REGISTERS: a block's `type`, `text` and `notes_id`, and one `props.<name>`
+// REGISTERS: a block's `type` and `text` (`notes_id` is history), and one `props.<name>`
 // per entry of its props; a link's `source_id`, `destination_id`, `kind` and
 // `sort_key`; a view's `root_id`, `filter`, `sort`, `pinned`, `sort_key` and
 // `stack`. Five things can happen:
@@ -84,6 +84,8 @@ export const KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_.:-]{0,127}$/
 /** The registers of each entity that are columns of its row. A block's
  * other registers are its `props.*` keys. */
 const COLUMN_REGISTERS: Record<Entity, readonly string[]> = {
+  // `notes_id` is history (docs/tenant-root.md, step 3): nothing writes or
+  // reads it, but a build before step 3 still sends it, and it must land.
   block: ["type", "text", "notes_id"],
   link: ["source_id", "destination_id", "kind", "sort_key"],
   view: ["root_id", "filter", "sort", "pinned", "sort_key", "stack"],
@@ -425,7 +427,6 @@ export function assembleLogState(state: KeyLogState): LogState {
         type: String(fields.type ?? ""),
         text: String(fields.text ?? ""),
         props: derivedProps(fields),
-        notes_id: (fields.notes_id as string | null | undefined) ?? null,
       },
     })
   }
@@ -626,7 +627,6 @@ export function opsToKeyEvents(
         for (const [key, value] of [
           ["type", op.type],
           ["text", op.text],
-          ["notes_id", op.notesId ?? null],
         ] as const) {
           open.rows.set(key, row("block", op.id, "set", key, value))
         }

@@ -95,14 +95,11 @@ describe("parseReplicaPayload", () => {
 
   it("rejects non-objects and missing row arrays", () => {
     expect(parseReplicaPayload(null)).toBeNull()
-    // A note id rides along when present and is optional otherwise; anything
-    // that is not a string is malformed.
-    expect(
-      parseReplicaPayload({ nodes: [{ ...node, notes_id: "note1" }], links: [] })?.nodes[0]
-        .notes_id,
-    ).toBe("note1")
-    expect(parseReplicaPayload({ nodes: [{ ...node, notes_id: null }], links: [] })).not.toBeNull()
-    expect(parseReplicaPayload({ nodes: [{ ...node, notes_id: 7 }], links: [] })).toBeNull()
+    // A home note id from an older build is not read (docs/tenant-root.md,
+    // step 3): it neither lands on the row nor makes the row malformed.
+    const old = parseReplicaPayload({ nodes: [{ ...node, notes_id: "note1" }], links: [] })
+    expect(old?.nodes[0]).not.toHaveProperty("notes_id")
+    expect(parseReplicaPayload({ nodes: [{ ...node, notes_id: 7 }], links: [] })).not.toBeNull()
     expect(parseReplicaPayload("hi")).toBeNull()
     expect(parseReplicaPayload({})).toBeNull()
     expect(parseReplicaPayload({ nodes: [] })).toBeNull()
@@ -179,10 +176,10 @@ async function openTenant(id: number, existing?: SqlDriver): Promise<TenantDb> {
 /**
  * Attach the sequence the replica would have assigned. `rowsToEvents`
  * derives deletes first, then nodes, then views, then links, and each row
- * of each event takes the next value — a block's create is four rows (its
- * liveness, type, text and note id), a view's six, a link's five — and a
- * row takes the seq of its last. So a push of two nodes and one link lays
- * down 4, 8 and 13.
+ * of each event takes the next value — a block's create is three rows (its
+ * liveness, type and text), a view's six, a link's five — and a row takes
+ * the seq of its last. So a push of two nodes and one link lays down 3, 6
+ * and 11.
  */
 const withSeq = <T>(row: T, seq: number): T & { seq: number } => ({ ...row, seq })
 
@@ -212,8 +209,8 @@ describe("corpus operations over the real D1 schema", () => {
     // ("42"): the two were conflated once, and only one orders the log.
     // The cache answers by id, not by the order of the push.
     expect(await corpusOf(tenant)).toEqual({
-      nodes: [withSeq(nodes[1], 8), withSeq(nodes[0], 4)],
-      links: [withSeq(links[0], 13)],
+      nodes: [withSeq(nodes[1], 6), withSeq(nodes[0], 3)],
+      links: [withSeq(links[0], 11)],
     })
   })
 
@@ -227,8 +224,8 @@ describe("corpus operations over the real D1 schema", () => {
       NOW,
     )
     expect(await corpusOf(tenant)).toEqual({
-      nodes: [withSeq({ ...nodes[1], text: "A2", updated_at: 301 }, 14), withSeq(nodes[0], 4)],
-      links: [withSeq(links[0], 13)],
+      nodes: [withSeq({ ...nodes[1], text: "A2", updated_at: 301 }, 12), withSeq(nodes[0], 3)],
+      links: [withSeq(links[0], 11)],
     })
   })
 
@@ -240,7 +237,7 @@ describe("corpus operations over the real D1 schema", () => {
     // by sequence, so nothing compares clocks on the way.
     const skewed = { ...nodes[1], id: "blk_skewed0001", text: "late", updated_at: 60 }
     await corpusPut(tenant, { nodes: [skewed], links: [] }, NOW)
-    expect((await corpusOf(tenant)).nodes).toContainEqual(withSeq(skewed, 17))
+    expect((await corpusOf(tenant)).nodes).toContainEqual(withSeq(skewed, 14))
   })
 
   it("a push echoes the cursor it committed, so no status call is needed", async () => {
@@ -377,12 +374,12 @@ describe("soft deletes at the replica", () => {
     // The tombstone is itself the change, carrying its stamp and a fresh
     // seq: a device learns of the deletion from the log like any edit.
     expect(pulled.nodes.find((row) => row.id === "blk_a000000000")).toEqual(
-      withSeq({ ...rows.nodes[1], updated_at: 200, deleted_at: 200 }, 14),
+      withSeq({ ...rows.nodes[1], updated_at: 200, deleted_at: 200 }, 12),
     )
     // …and the link to it is retained, untouched — though a link into a
     // tombstoned node is not part of the graph anyone can see, so it stops
     // counting alongside the node.
-    expect(pulled.links).toEqual([withSeq(rows.links[0], 13)])
+    expect(pulled.links).toEqual([withSeq(rows.links[0], 11)])
     // The note is a page while the root holds it.
     await corpusPut(tenant, { nodes: [], links: [rootLinkTo("blk_noteaaaaaa")] }, NOW)
     expect((await corpusStatus(tenant)).counts).toEqual({ nodes: 1, links: 0, pages: 1 })
@@ -403,7 +400,7 @@ describe("soft deletes at the replica", () => {
     )
     const pulled = await corpusOf(tenant)
     const revived = pulled.nodes.find((row) => row.id === "blk_a000000000")
-    expect(revived).toEqual(withSeq({ ...rows.nodes[1], text: "back", updated_at: 300 }, 16))
+    expect(revived).toEqual(withSeq({ ...rows.nodes[1], text: "back", updated_at: 300 }, 14))
     expect((await corpusStatus(tenant)).counts.nodes).toBe(2)
   })
 
@@ -728,7 +725,7 @@ describe("tenant scoping — the adversarial suite", () => {
       }),
     })
     const alice = await corpusOf(forTenant(driver, identityOf(111)))
-    expect(alice.nodes).toEqual(aliceRows.nodes.map((row, i) => withSeq(row, 4 * (i + 1))))
+    expect(alice.nodes).toEqual(aliceRows.nodes.map((row, i) => withSeq(row, 3 * (i + 1))))
     // Both tenants now hold the same id — proof the composite key is per-tenant.
     const rows = await driver.exec(
       "SELECT user_id, json_extract(value, '$') AS text FROM events_log_cache " +
@@ -826,13 +823,13 @@ describe("tenant scoping — the adversarial suite", () => {
       const { events, cursor } = (await (
         await get(env, "alice-token", "/api/replica/events-log")
       ).json()) as { events: Record<string, unknown>[]; cursor: number }
-      // Four rows per block, five for the link.
+      // Three rows per block, five for the link.
       expect(
         events
           .filter((event) => event.key === "")
           .map((event) => `${event.entity}.${event.action}`),
       ).toEqual(["block.create", "block.create", "link.create"])
-      expect(cursor).toBe(13)
+      expect(cursor).toBe(11)
       expect(events[0]).toMatchObject({
         actor: 111,
         origin: "replica",
@@ -877,6 +874,7 @@ describe("tenant scoping — the adversarial suite", () => {
         row(1, "create", "", null),
         row(2, "set", "type", "image"),
         row(3, "set", "text", "A"),
+        // An older build still sends the retired register: it is accepted.
         row(4, "set", "notes_id", null),
         row(5, "set", "props.align", "left"),
       ]
@@ -999,24 +997,22 @@ describe("tenant scoping — the adversarial suite", () => {
           cursor: [string, string, string] | null
           replica_id: string
         }
-      // Alice's first push: two blocks of four rows and a link of five.
-      const first = await page("alice-token", "?limit=8")
-      expect(first.rows).toHaveLength(8)
+      // Alice's first push: two blocks of three rows and a link of five.
+      const first = await page("alice-token", "?limit=6")
+      expect(first.rows).toHaveLength(6)
       expect(first.rows.map((row) => `${row.entity} ${row.entity_id} ${row.key}`)).toEqual([
         "block blk_noteaaaaaa deleted",
-        "block blk_noteaaaaaa notes_id",
         "block blk_noteaaaaaa text",
         "block blk_noteaaaaaa type",
         "block blk_secret0001 deleted",
-        "block blk_secret0001 notes_id",
         "block blk_secret0001 text",
         "block blk_secret0001 type",
       ])
-      expect(first).toMatchObject({ seq: 13, replica_id: "production" })
+      expect(first).toMatchObject({ seq: 11, replica_id: "production" })
       expect(first.cursor).toEqual(["block", "blk_secret0001", "type"])
       const rest = await page(
         "alice-token",
-        `?limit=8&after=${encodeURIComponent(JSON.stringify(first.cursor))}`,
+        `?limit=6&after=${encodeURIComponent(JSON.stringify(first.cursor))}`,
       )
       expect(rest.rows.map((row) => `${row.entity_id} ${row.key}`)).toEqual([
         "blk_noteaaaaaa|blk_secret0001|child deleted",
@@ -1072,11 +1068,9 @@ describe("tenant scoping — the adversarial suite", () => {
           "link corpus_root|blk_noteaaaaaa|child sort_key",
           "link corpus_root|blk_noteaaaaaa|child source_id",
           "block blk_noteaaaaaa deleted",
-          "block blk_noteaaaaaa notes_id",
           "block blk_noteaaaaaa text",
           "block blk_noteaaaaaa type",
           "block blk_secret0001 deleted",
-          "block blk_secret0001 notes_id",
           "block blk_secret0001 text",
           "block blk_secret0001 type",
           "link blk_noteaaaaaa|blk_secret0001|child deleted",
@@ -1086,7 +1080,7 @@ describe("tenant scoping — the adversarial suite", () => {
           "link blk_noteaaaaaa|blk_secret0001|child source_id",
         ].sort(),
       )
-      expect(alice).toMatchObject({ seq: 18, replica_id: "production" })
+      expect(alice).toMatchObject({ seq: 16, replica_id: "production" })
       // A deleted note leaves the screen, and so does its preview.
       const gone = keyEventsOf(
         {
@@ -1131,12 +1125,12 @@ describe("tenant scoping — the adversarial suite", () => {
         events: [keyEvent("blk_secret0001", "set", "text", "rewritten", 200)],
       })
 
-      // The first push was 13 rows: the moment at its end.
-      const then = (await (await get(env, "alice-token", "/api/replica/at?seq=13")).json()) as {
+      // The first push was 11 rows: the moment at its end.
+      const then = (await (await get(env, "alice-token", "/api/replica/at?seq=11")).json()) as {
         seq: number
         nodes: { id: string; text: string }[]
       }
-      expect(then.seq).toBe(13)
+      expect(then.seq).toBe(11)
       expect(then.nodes.find((row) => row.id === "blk_secret0001")?.text).toBe("alice's secret")
 
       const history = (await (
@@ -1150,12 +1144,11 @@ describe("tenant scoping — the adversarial suite", () => {
         ["create", "", null],
         ["set", "type", "text"],
         ["set", "text", "alice's secret"],
-        ["set", "notes_id", null],
         ["set", "text", "rewritten"],
       ])
 
       const verdict = await (await get(env, "alice-token", "/api/replica/verify")).json()
-      expect(verdict).toMatchObject({ ok: true, keyEvents: 14, drift: [], behind: 0 })
+      expect(verdict).toMatchObject({ ok: true, keyEvents: 12, drift: [], behind: 0 })
     })
 
     it("restores by appending — for the tenant, and only with a well-formed request", async () => {
@@ -1169,13 +1162,13 @@ describe("tenant scoping — the adversarial suite", () => {
       // Bob naming Alice's block restores nothing: it is not in HIS log.
       const bob = await post(env, "bob-token", "/api/replica/restore", {
         block: "blk_secret0001",
-        seq: 13,
+        seq: 11,
       })
       expect(await bob.json()).toEqual({ ok: true, events: 0 })
 
       const ok = await post(env, "alice-token", "/api/replica/restore", {
         block: "blk_secret0001",
-        seq: 13,
+        seq: 11,
       })
       expect(await ok.json()).toEqual({ ok: true, events: 1 })
       const snapshot = (await (await get(env, "alice-token", "/api/replica/cache")).json()) as {
@@ -1186,7 +1179,7 @@ describe("tenant scoping — the adversarial suite", () => {
       )
       expect(text).toMatchObject({ value: JSON.stringify("alice's secret") })
       // The restore's row carries a fresh seq, so every device pulls it.
-      expect(text?.seq).toBeGreaterThan(14)
+      expect(text?.seq).toBeGreaterThan(12)
     })
 
     it("takes a client's own events, scoped to the tenant, with the header's device as the fallback", async () => {

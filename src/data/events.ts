@@ -71,8 +71,6 @@ interface BlockFields {
   type: string
   text: string
   props: string | null
-  /** Set at creation, never changed (migrations/0006). */
-  notes_id: string | null
 }
 
 interface LinkFields {
@@ -540,8 +538,8 @@ export function projectRows(state: Projectable): {
   })
   const nodes: NodeRow[] = []
   for (const [id, block] of state.blocks) {
-    const { notes_id, ...fields } = block.fields
-    nodes.push(stamp({ id, ...fields, ...(notes_id ? { notes_id } : {}) } as NodeRow, block))
+    const { type, text, props } = block.fields
+    nodes.push(stamp({ id, type, text, props } as NodeRow, block))
   }
   const links: LinkRow[] = []
   for (const link of state.links.values()) links.push(stamp({ ...link.fields } as LinkRow, link))
@@ -744,7 +742,7 @@ export function opsToEvents(
           entity: "block",
           entity_id: op.id,
           action: "create",
-          patch: { type: op.type, text: op.text, props: op.props, notes_id: op.notesId ?? null },
+          patch: { type: op.type, text: op.text, props: op.props },
         }
         openBlock.set(op.id, event)
         events.push(event)
@@ -960,20 +958,12 @@ export function rowsToEvents(
               type: held.type,
               text: held.text,
               props: held.props,
-              notes_id: held.notes_id ?? null,
             },
             row: held,
           }
         : null,
       {
-        // A row pushed without a note id says nothing about it (a client that
-        // predates 0006): the held one stands, as `COALESCE` used to have it.
-        fields: {
-          type: node.type,
-          text: node.text,
-          props: node.props,
-          ...(held && node.notes_id === undefined ? {} : { notes_id: node.notes_id ?? null }),
-        },
+        fields: { type: node.type, text: node.text, props: node.props },
         row: node,
       },
     )
@@ -993,7 +983,7 @@ export function rowsToEvents(
       held ? { fields: { ...viewFields(held), stack: held.stack ?? null }, row: held } : null,
       {
         // A row pushed without a stack says nothing about it (a client that
-        // predates 0027): the held one stands, as with `notes_id` above.
+        // predates 0027): the held one stands.
         fields: { ...viewFields(view), ...(view.stack === undefined ? {} : { stack: view.stack }) },
         row: view,
       },

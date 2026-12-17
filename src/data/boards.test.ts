@@ -12,6 +12,7 @@ import {
   boardFeatures,
   boardImageIds,
   boardLinkUrl,
+  outlineImageIds,
   clearValueOps,
   defaultFeatureOps,
   deleteValueOps,
@@ -90,9 +91,9 @@ const featureProps = (spec: Record<string, unknown>) => JSON.stringify({ feature
 
 /** A board with two pictures and two features on it: Location, with two
  * values, read by its name; Object, empty, with the prop. The first
- * picture is in Mauritius: linked under that value as well as the page
- * (`boardOf` adds the second parent — markdown cannot say it twice, nor
- * write a prop). */
+ * picture is in Mauritius: moved from the page under that value, as a tag
+ * moves it (`boardOf` does it — markdown cannot write a prop). The second
+ * has no value: the board holds it, Unassigned (docs/tenant-root.md). */
 const BOARD = [
   "Location",
   "  id:: blk_location00",
@@ -114,6 +115,7 @@ const boardOf = (extra = "") =>
     graphOf({ b: extra + BOARD }),
     [
       { op: "link", source: "blk_mauritius0", destination: "blk_pic1000000", sortKey: "a0" },
+      { op: "unlink", source: "b", destination: "blk_pic1000000" },
       { op: "setProps", id: OBJECT, props: featureProps(OBJECT_SPEC) },
     ],
     1,
@@ -299,18 +301,22 @@ describe("imageValues", () => {
 })
 
 describe("addImageOps / imageUploadedOps", () => {
-  it("writes an empty image block in the note with no parent — the basket's — then its asset", () => {
+  it("writes an empty image block held by the board itself — its Unassigned — then its asset", () => {
     const snapshot = boardOf()
     const ops = addImageOps(snapshot, "b", "blk_new0000000")
     expect(ops).toEqual([
-      { op: "create", id: "blk_new0000000", type: "image", text: "", props: null, notesId: "b" },
+      { op: "create", id: "blk_new0000000", type: "image", text: "", props: null },
+      expect.objectContaining({ op: "link", source: "b", destination: "blk_new0000000" }),
     ])
     const next = applyOps(snapshot, ops, NOW)
-    expect(childIdsOf(next, "b")).not.toContain("blk_new0000000")
-    expect(unassignedIds(next).has("blk_new0000000")).toBe(true)
-    expect(next.nodes.get("blk_new0000000")?.notes_id).toBe("b")
-    // On the board, after the pictures the outline reaches.
-    expect(boardImageIds(next, "b")).toEqual(["blk_pic1000000", "blk_pic2000000", "blk_new0000000"])
+    expect(childIdsOf(next, "b").at(-1)).toBe("blk_new0000000")
+    // Not in the one basket: the board, a page, reaches it.
+    expect(unassignedIds(next).has("blk_new0000000")).toBe(false)
+    expect(unassignedImageIds(next, "b")).toEqual(["blk_new0000000", "blk_pic2000000"])
+    expect(outlineImageIds(next, "b")).not.toContain("blk_new0000000")
+    // On the board, after the pictures the outline reaches, the newest
+    // Unassigned first.
+    expect(boardImageIds(next, "b")).toEqual(["blk_pic1000000", "blk_new0000000", "blk_pic2000000"])
     expect(addImageOps(snapshot, "nope", "blk_new0000001")).toEqual([])
 
     const landed = applyOps(
@@ -349,15 +355,17 @@ describe("setValueOps", () => {
   it("creates the value under the feature the first time, and links the picture beneath it", () => {
     const snapshot = boardOf()
     const ops = setValueOps(snapshot, "b", OBJECT, "blk_pic2000000", { text: " Lamp " })
-    expect(kinds(ops)).toEqual(["create", "link", "link"])
+    // The picture leaves the board's Unassigned for the value.
+    expect(kinds(ops)).toEqual(["create", "link", "link", "unlink"])
     const next = applyOps(snapshot, ops, NOW)
     const object = stateOf(next, OBJECT)
     expect(object.values.map((v) => v.text)).toEqual(["Lamp"])
     expect(imageValues(next, object, "blk_pic2000000")).toEqual(object.values)
-    expect(next.nodes.get(object.values[0].id)?.notes_id).toBe("b")
     expect(next.nodes.get(object.values[0].id)?.type).toBe("ul")
-    // The page is as it was: no feature is made here.
-    expect(childIdsOf(next, "b")).toEqual(childIdsOf(snapshot, "b"))
+    // No feature is made here: the page holds what it held, less the picture.
+    expect(childIdsOf(next, "b")).toEqual(
+      childIdsOf(snapshot, "b").filter((id) => id !== "blk_pic2000000"),
+    )
   })
 
   it("reuses an existing value by text, whatever its case", () => {
@@ -369,6 +377,7 @@ describe("setValueOps", () => {
         source: "blk_lisbon0000",
         destination: "blk_pic2000000",
       }),
+      { op: "unlink", source: "b", destination: "blk_pic2000000" },
     ])
   })
 
@@ -384,7 +393,7 @@ describe("setValueOps", () => {
       }),
     ])
     const next = applyOps(snapshot, ops, NOW)
-    expect(parentIdsOf(next, "blk_pic1000000").sort()).toEqual(["b", "blk_lisbon0000"])
+    expect(parentIdsOf(next, "blk_pic1000000")).toEqual(["blk_lisbon0000"])
     // The picture is still on the board.
     expect(boardImageIds(next, "b")).toContain("blk_pic1000000")
   })
@@ -457,20 +466,19 @@ describe("setValueOps", () => {
         source: "blk_lamp000000",
         destination: "blk_pic5000000",
       }),
+      { op: "unlink", source: "b", destination: "blk_pic5000000" },
     ])
   })
 })
 
-describe("a picture's home is the basket until a value takes it", () => {
-  it("leaves the basket on its first value and returns on its last clear", () => {
+describe("a picture is the board's Unassigned until a value takes it", () => {
+  it("moves from the board to its first value, and back on its last clear", () => {
     let snapshot = applyOps(boardOf(), addImageOps(boardOf(), "b", "blk_new0000000"), NOW)
-    expect(unassignedIds(snapshot).has("blk_new0000000")).toBe(true)
-    snapshot = applyOps(
-      snapshot,
-      setValueOps(snapshot, "b", LOCATION, "blk_new0000000", { id: "blk_lisbon0000" }),
-      NOW + 1,
-    )
-    expect(unassignedIds(snapshot).has("blk_new0000000")).toBe(false)
+    expect(unassignedImageIds(snapshot, "b")).toContain("blk_new0000000")
+    const set = setValueOps(snapshot, "b", LOCATION, "blk_new0000000", { id: "blk_lisbon0000" })
+    expect(set).toContainEqual({ op: "unlink", source: "b", destination: "blk_new0000000" })
+    snapshot = applyOps(snapshot, set, NOW + 1)
+    expect(unassignedImageIds(snapshot, "b")).not.toContain("blk_new0000000")
     expect(parentIdsOf(snapshot, "blk_new0000000")).toEqual(["blk_lisbon0000"])
     // Still on the board, now among the reached pictures, in document order
     // (Mauritius and its picture come before Lisbon).
@@ -481,30 +489,88 @@ describe("a picture's home is the basket until a value takes it", () => {
     ])
     snapshot = applyOps(
       snapshot,
-      clearValueOps(snapshot, "blk_lisbon0000", "blk_new0000000"),
+      clearValueOps(snapshot, "b", "blk_lisbon0000", "blk_new0000000"),
       NOW + 2,
     )
-    expect(unassignedIds(snapshot).has("blk_new0000000")).toBe(true)
+    expect(parentIdsOf(snapshot, "blk_new0000000")).toEqual(["b"])
+    expect(unassignedImageIds(snapshot, "b")).toContain("blk_new0000000")
     expect(boardImageIds(snapshot, "b")).toContain("blk_new0000000")
   })
 
-  it("lists the basket's pictures most recently changed first", () => {
+  it("goes back under the board when the value it had is deleted", () => {
+    let snapshot = applyOps(
+      boardOf(),
+      [
+        ...addImageOps(boardOf(), "b", "blk_new0000000"),
+        ...imageUploadedOps("blk_new0000000", { id: "img_abcdefabcdef" }),
+      ],
+      NOW,
+    )
+    snapshot = applyOps(
+      snapshot,
+      setValueOps(snapshot, "b", LOCATION, "blk_new0000000", { id: "blk_lisbon0000" }),
+      NOW + 1,
+    )
+    const ops = deleteValueOps(snapshot, "b", LOCATION, "blk_lisbon0000")
+    snapshot = applyOps(snapshot, ops, NOW + 2)
+    expect(snapshot.nodes.has("blk_lisbon0000")).toBe(false)
+    expect(unassignedImageIds(snapshot, "b")).toContain("blk_new0000000")
+    expect(unassignedIds(snapshot).has("blk_new0000000")).toBe(false)
+  })
+
+  it("keeps a picture placed in the outline under a block as an outline picture, and a value never takes it from that block", () => {
+    // Step 3 (docs/tenant-root.md): the place tells them apart. A picture
+    // the board holds itself has no value: Unassigned. One a person put
+    // under any other block is an outline row, whatever values it has.
+    const extra = [
+      "- Hall notes",
+      "  id:: blk_hall0000000",
+      `  ${img(3)}`,
+      "    id:: blk_pic3000000",
+      "",
+    ]
+    let snapshot = boardOf(extra.join("\n"))
+    expect(outlineImageIds(snapshot, "b")).toContain("blk_pic3000000")
+    expect(unassignedImageIds(snapshot, "b")).toEqual(["blk_pic2000000"])
+    const set = setValueOps(snapshot, "b", LOCATION, "blk_pic3000000", { id: "blk_lisbon0000" })
+    expect(set.some((op) => op.op === "unlink")).toBe(false)
+    snapshot = applyOps(snapshot, set, NOW)
+    expect(parentIdsOf(snapshot, "blk_pic3000000").sort()).toEqual([
+      "blk_hall0000000",
+      "blk_lisbon0000",
+    ])
+    // Cleared, it stays where the person put it: not moved to the board.
+    const clear = clearValueOps(snapshot, "b", "blk_lisbon0000", "blk_pic3000000")
+    expect(clear).toEqual([
+      { op: "unlink", source: "blk_lisbon0000", destination: "blk_pic3000000" },
+    ])
+  })
+
+  it("lists the board's Unassigned pictures most recently changed first", () => {
     let snapshot = boardOf()
     snapshot = applyOps(snapshot, addImageOps(snapshot, "b", "blk_older00000"), NOW)
     snapshot = applyOps(snapshot, addImageOps(snapshot, "b", "blk_newer00000"), NOW + 5)
-    expect(unassignedImageIds(snapshot, "b")).toEqual(["blk_newer00000", "blk_older00000"])
+    expect(unassignedImageIds(snapshot, "b")).toEqual([
+      "blk_newer00000",
+      "blk_older00000",
+      "blk_pic2000000",
+    ])
   })
 })
 
 describe("clearValueOps", () => {
   it("unlinks the value from the picture and leaves the value", () => {
     const snapshot = boardOf()
-    const ops = clearValueOps(snapshot, "blk_mauritius0", "blk_pic1000000")
-    expect(ops).toEqual([{ op: "unlink", source: "blk_mauritius0", destination: "blk_pic1000000" }])
+    const ops = clearValueOps(snapshot, "b", "blk_mauritius0", "blk_pic1000000")
+    expect(ops[0]).toEqual({
+      op: "unlink",
+      source: "blk_mauritius0",
+      destination: "blk_pic1000000",
+    })
     const next = applyOps(snapshot, ops, NOW)
     expect(next.nodes.has("blk_mauritius0")).toBe(true)
     expect(boardImageIds(next, "b")).toEqual(["blk_pic1000000", "blk_pic2000000"])
-    expect(clearValueOps(next, "blk_mauritius0", "blk_pic1000000")).toEqual([])
+    expect(clearValueOps(next, "b", "blk_mauritius0", "blk_pic1000000")).toEqual([])
   })
 })
 
@@ -612,8 +678,11 @@ describe("suggestionOps", () => {
       "Lamp",
       "Pendant",
     ])
-    // Material names no feature on this board, so nothing is made for it.
-    expect(childIdsOf(next, "b")).toEqual(childIdsOf(snapshot, "b"))
+    // Material names no feature on this board, so nothing is made for it;
+    // the picture leaves the board's Unassigned.
+    expect(childIdsOf(next, "b")).toEqual(
+      childIdsOf(snapshot, "b").filter((id) => id !== "blk_pic2000000"),
+    )
     // And undone as one.
     const undone = applyOps(next, inverseOps(ops, snapshot) as Op[], NOW)
     expect(walk(undone, "b")).toBe(walk(snapshot, "b"))
@@ -653,7 +722,7 @@ describe("suggestionOps", () => {
     const snapshot = applyOps(boardOf(), [{ op: "setText", id: OBJECT, text: "Thing" }], NOW)
     const answer = { caption: "", features: [{ label: "thing", values: ["Lamp"] }] }
     const ops = suggestionOps(snapshot, "b", "blk_pic2000000", answer, NOW)
-    expect(kinds(ops)).toEqual(["create", "link", "link"])
+    expect(kinds(ops)).toEqual(["create", "link", "link", "unlink"])
     const asked = { caption: "", features: [{ label: "Object", values: ["Lamp"] }] }
     expect(suggestionOps(snapshot, "b", "blk_pic2000000", asked, NOW)).toEqual([])
   })
@@ -673,6 +742,7 @@ describe("suggestionOps", () => {
         source: "blk_lisbon0000",
         destination: "blk_pic2000000",
       }),
+      { op: "unlink", source: "b", destination: "blk_pic2000000" },
     ])
     const [location] = boardFeatures(applyOps(snapshot, ops, NOW), "b")
     expect(location.values.map((v) => v.text)).toEqual(["Mauritius", "Lisbon"])
@@ -688,9 +758,9 @@ describe("resetImageOps", () => {
       setValueOps(snapshot, "b", OBJECT, "blk_pic1000000", { text: "Lamp" }),
       NOW,
     )
-    // In Mauritius, with a lamp.
+    // In Mauritius, with a lamp. With no value left it is back under the board.
     const ops = resetImageOps(snapshot, "b", "blk_pic1000000")
-    expect(kinds(ops)).toEqual(["setText", "unlink", "unlink"])
+    expect(kinds(ops)).toEqual(["setText", "unlink", "unlink", "link"])
     const next = applyOps(snapshot, ops, NOW)
     const [location, fixture] = boardFeatures(next, "b")
     expect(imageValues(next, location, "blk_pic1000000")).toEqual([])
@@ -796,7 +866,6 @@ describe("a link feature", () => {
           type: "ul",
           text: "Source",
           props: featureProps({ type: "link", multi: true }),
-          notesId: "b",
         },
         { op: "link", source: "b", destination: LINK, sortKey: "a5" },
       ],
@@ -824,7 +893,7 @@ describe("a link feature", () => {
   it("makes a card titled by the host, and links the picture under it", () => {
     const snapshot = withLink()
     const ops = setValueOps(snapshot, "b", LINK, "blk_pic2000000", { url: "www.made.com/lamp" })
-    expect(kinds(ops)).toEqual(["create", "link", "link"])
+    expect(kinds(ops)).toEqual(["create", "link", "link", "unlink"])
     const next = applyOps(snapshot, ops, NOW)
     const link = stateOf(next, LINK)
     expect(link.values).toEqual([{ id: expect.any(String), text: "made.com", link: { url } }])
@@ -859,6 +928,7 @@ describe("a link feature", () => {
     const ops = setValueOps(snapshot, "b", LINK, "blk_pic2000000", { url: `${url}/` })
     expect(ops).toEqual([
       expect.objectContaining({ op: "link", source: card, destination: "blk_pic2000000" }),
+      { op: "unlink", source: "b", destination: "blk_pic2000000" },
     ])
   })
 
@@ -889,7 +959,6 @@ describe("a link feature", () => {
           type: "link",
           text: "",
           props: JSON.stringify({ url }),
-          notesId: "b",
         },
         { op: "link", source: "blk_link000000", destination: "blk_card000000", sortKey: "z" },
       ],
@@ -905,6 +974,7 @@ describe("a link feature", () => {
         source: "blk_card000000",
         destination: "blk_pic1000000",
       }),
+      { op: "unlink", source: "b", destination: "blk_pic1000000" },
     ])
   })
 
@@ -915,6 +985,7 @@ describe("a link feature", () => {
     expect(reset).toEqual([
       { op: "unlink", source: "blk_mauritius0", destination: "blk_pic1000000" },
       { op: "unlink", source: card, destination: "blk_pic1000000" },
+      expect.objectContaining({ op: "link", source: "b", destination: "blk_pic1000000" }),
     ])
     const before = withLink()
     const ops = setValueOps(before, "b", LINK, "blk_pic2000000", { url })
@@ -1007,7 +1078,6 @@ describe("the defaults", () => {
     for (const { feature } of features) {
       const node = next.nodes.get(feature.id)
       expect(node?.type).toBe("ul")
-      expect(node?.notes_id).toBe("b")
       expect(featureSpecOf(parseProps(node?.props ?? null))).toEqual(
         DEFAULT_FEATURES.find((entry) => entry.label === feature.label)?.spec,
       )
@@ -1034,7 +1104,7 @@ describe("the defaults", () => {
       "Link",
     ])
     // Together at the top, the pictures where they were.
-    expect(childIdsOf(next, "b").slice(-2)).toEqual(["blk_pic1000000", "blk_pic2000000"])
+    expect(childIdsOf(next, "b").at(-1)).toBe("blk_pic2000000")
     // Made a note again (**Make this a note**), it is no board to write to.
     const plain = graphOf({ b: "" })
     const unmade = applyOps(plain, [{ op: "setType", id: "b", type: "note" }], NOW)
@@ -1060,13 +1130,7 @@ describe("the Features editor", () => {
       multi: true,
       notes: "",
     })
-    expect(childIdsOf(next, "b")).toEqual([
-      LOCATION,
-      OBJECT,
-      "blk_added00000",
-      "blk_pic1000000",
-      "blk_pic2000000",
-    ])
+    expect(childIdsOf(next, "b")).toEqual([LOCATION, OBJECT, "blk_added00000", "blk_pic2000000"])
     expect(addFeatureOps(next, "b", "blk_added00000")).toEqual([])
     expect(addFeatureOps(snapshot, "nope", "blk_other00000")).toEqual([])
   })
@@ -1282,21 +1346,23 @@ describe("the Values editor", () => {
     const next = applyOps(tagged, ops, NOW)
     expect(stateOf(next, LOCATION).values.map((v) => v.text)).toEqual(["Lisbon"])
     expect(next.nodes.has("blk_mauritius0")).toBe(false)
-    // Both pictures stay: the first under its lamp and the page, the second
-    // under the page still (the fixture's pictures are the page's rows).
+    // Both pictures stay: the first under its lamp, the second under the
+    // page still.
     expect(next.nodes.has("blk_pic1000000")).toBe(true)
     expect(next.nodes.has("blk_pic2000000")).toBe(true)
     expect(parentIdsOf(next, "blk_pic1000000")).not.toContain("blk_mauritius0")
     expect(parentIdsOf(next, "blk_pic2000000")).not.toContain("blk_mauritius0")
     expect(stateOf(next, OBJECT).values).toHaveLength(1)
-    // A picture the value alone held is back in the basket.
+    // A picture the value alone held is back under the board, Unassigned.
     const basketed = applyOps(
       tagged,
       [{ op: "unlink", source: "b", destination: "blk_pic2000000" }],
       NOW,
     )
     const after = applyOps(basketed, deleteValueOps(basketed, "b", LOCATION, "blk_mauritius0"), NOW)
-    expect([...unassignedIds(after)]).toEqual(["blk_pic2000000"])
+    expect(parentIdsOf(after, "blk_pic2000000")).toEqual(["b"])
+    expect(unassignedImageIds(after, "b")).toEqual(["blk_pic2000000"])
+    expect(unassignedIds(after).size).toBe(0)
     // Not this feature's value, or no such value: nothing.
     expect(deleteValueOps(tagged, "b", OBJECT, "blk_mauritius0")).toEqual([])
     expect(deleteValueOps(tagged, "b", LOCATION, "blk_nowhere000")).toEqual([])
@@ -1431,7 +1497,7 @@ describe("a board in a note", () => {
     const blank = applyOps(
       snapshot,
       [
-        { op: "create", id: "blk_blank00000", type: "text", text: "", props: null, notesId: "n" },
+        { op: "create", id: "blk_blank00000", type: "text", text: "", props: null },
         { op: "link", source: "n", destination: "blk_blank00000", sortKey: "a1" },
       ],
       NOW,
@@ -1479,11 +1545,6 @@ describe("a board in a note", () => {
     // and the block is named once more where the loop closes.
     const fromBlock = docFromGraph([OBJECT], snapshot)
     expect(fromBlock.blocks.b.type).toBe("board")
-    expect(fromBlock.blocks.b.children).toEqual([
-      LOCATION,
-      OBJECT,
-      "blk_pic1000000",
-      "blk_pic2000000",
-    ])
+    expect(fromBlock.blocks.b.children).toEqual([LOCATION, OBJECT, "blk_pic2000000"])
   })
 })

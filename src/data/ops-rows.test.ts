@@ -37,7 +37,7 @@ describe("opsToRows — node writes", () => {
   it("emits a created node as a live row stamped now", () => {
     const diff = opsToRows(
       snapshotOf([], []),
-      [{ op: "create", id: "blk_a", type: "todo", text: "buy milk", props: null, notesId: "page" }],
+      [{ op: "create", id: "blk_a", type: "todo", text: "buy milk", props: null }],
       NOW,
     )
 
@@ -48,7 +48,6 @@ describe("opsToRows — node writes", () => {
         text: "buy milk",
         props: null,
         updated_at: NOW,
-        notes_id: "page",
       },
     ])
     expect(diff.links).toEqual([])

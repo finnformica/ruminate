@@ -66,14 +66,22 @@ async function makeStoreWithDriver() {
 
 /** Save a note as the app does: diff the doc against the live graph into ops,
  * apply them as events. Markdown is only the fixture's spelling. Returns the
- * events the save amounted to. */
+ * events the save amounted to. The root link `docToOps` gives a page it
+ * makes is left out, so the rows here are the note's (`holdByRoot` adds it). */
 async function seed(
   store: NoteStore,
   id: string,
   markdown: string,
   props: BlockProps | null = null,
 ) {
-  return applyOpsToStore(store, docToOps(id, { ...parse(markdown), props }, await store.getGraph()))
+  const ops = docToOps(id, { ...parse(markdown), props }, await store.getGraph())
+  const isRootOp = (op: Op) =>
+    (op.op === "create" && op.id === CORPUS_ROOT_ID) ||
+    (op.op === "link" && op.source === CORPUS_ROOT_ID)
+  return applyOpsToStore(
+    store,
+    ops.filter((op) => !isRootOp(op)),
+  )
 }
 
 /** The tenant root's link to a note (docs/tenant-root.md): what makes it a
@@ -125,7 +133,7 @@ describe("openSqlNoteStore", () => {
         .map(({ id, type, text }) => ({ id, type, text }))
         .sort((a, b) => (a.id < b.id ? -1 : 1)),
     ).toEqual([
-      { id: "a", type: "note", text: "a" },
+      { id: "a", type: "text", text: "a" },
       { id: "blk_aaaaaaaaaa", type: "h1", text: "Hello" },
       { id: "blk_bbbbbbbbbb", type: "todo", text: "task" },
     ])
@@ -142,7 +150,6 @@ describe("openSqlNoteStore", () => {
       (await rowsOf(driver, "block", "blk_bbbbbbbbbb")).map((row) => [row.key, row.value]),
     ).toEqual([
       ["deleted", "null"],
-      ["notes_id", '"a"'],
       ["text", '"task"'],
       ["type", '"todo"'],
     ])
@@ -340,16 +347,13 @@ describe("openSqlNoteStore", () => {
     expect(await tablesOf(driver)).toEqual(["events_log", "events_log_cache", "meta"])
   })
 
-  it("persists a created block's notes_id and reads it back", async () => {
-    const { store } = await makeStoreWithDriver()
+  it("writes no notes_id for a created block (docs/tenant-root.md, step 3)", async () => {
+    const { store, driver } = await makeStoreWithDriver()
     await seed(store, "a", "- one\n  id:: blk_one0000000\n")
+    const keys = (await rowsOf(driver, "block", "blk_one0000000")).map((row) => row.key)
+    expect(keys).not.toContain("notes_id")
     const graph = await store.getGraph()
-    expect(graph.nodes.get("blk_one0000000")?.notes_id).toBe("a")
-    expect(graph.nodes.get("a")?.notes_id).toBeUndefined()
-    // A row pushed without a notes_id (an older client) never clears one.
-    const rows = await store.getAllRows()
-    const one = rows.nodes.find((row) => row.id === "blk_one0000000")!
-    expect(one.notes_id).toBe("a")
+    expect(graph.nodes.get("blk_one0000000")).not.toHaveProperty("notes_id")
   })
 
   it("climbs a v9 store whose events table shipped without the pull's columns", async () => {
@@ -404,7 +408,7 @@ describe("openSqlNoteStore", () => {
           entity: "block",
           entity_id: "blk_bbbbbbbbbb",
           action: "create",
-          patch: { type: "paragraph", text: "pulled", props: null, notes_id: "a" },
+          patch: { type: "paragraph", text: "pulled", props: null, notes_id: "a" } as never,
           v: 1,
           batch: "b2",
           device: "d2",
@@ -782,11 +786,9 @@ describe("openSqlNoteStore", () => {
     expect([...held.keys()].sort()).toEqual(
       [
         ["block", "a", "deleted"],
-        ["block", "a", "notes_id"],
         ["block", "a", "text"],
         ["block", "a", "type"],
         ["block", "blk_aaaaaaaaaa", "deleted"],
-        ["block", "blk_aaaaaaaaaa", "notes_id"],
         ["block", "blk_aaaaaaaaaa", "text"],
         ["block", "blk_aaaaaaaaaa", "type"],
         ["link", "a|blk_aaaaaaaaaa|child", "deleted"],
@@ -877,7 +879,8 @@ describe("soft deletes", () => {
     expect(graph.childLinks.get("blk_parent0000") ?? []).toEqual([])
     // …though its rows are still on disk.
     expect((await store.getAllRows()).nodes).toHaveLength(3)
-    expect(await rowsOf(driver, "block", "blk_child00000")).toHaveLength(4)
+    // Liveness, type and text: a create writes no `notes_id` (step 3).
+    expect(await rowsOf(driver, "block", "blk_child00000")).toHaveLength(3)
   })
 
   it("keeps the link to a deleted node — the position a restore would use", async () => {
@@ -1006,7 +1009,7 @@ describe("the device's log", () => {
       entity: "block" as const,
       entity_id: `blk_remote${seq}000`,
       action: "create" as const,
-      patch: { type: "paragraph", text: "pulled", props: null, notes_id: "a" },
+      patch: { type: "paragraph", text: "pulled", props: null, notes_id: "a" } as never,
       v: 1,
       batch: "b2",
       device: "other.tab",
@@ -1118,7 +1121,8 @@ describe("the device's log", () => {
         entity: "block",
         entity_id: "b",
         action: "create",
-        patch: { type: "note", text: "B", props: null, notes_id: null },
+        // A build before step 3: its note type and `notes_id` are history.
+        patch: { type: "note", text: "B", props: null, notes_id: null } as never,
         batch: "bat_other",
         device: "other.tab",
         at: 500,
