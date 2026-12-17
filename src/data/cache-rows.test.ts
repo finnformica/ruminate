@@ -160,9 +160,10 @@ describe("entities from rows", () => {
         props: null,
         updated_at: 9,
         deleted_at: 9,
-        notes_id: "a",
       },
     ])
+    // The cache still holds b's `notes_id` row (history); the app's row
+    // does not read it (docs/tenant-root.md, step 3).
     expect(links).toEqual([
       {
         source_id: "a",

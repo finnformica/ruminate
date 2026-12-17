@@ -577,11 +577,13 @@ describe("note results", () => {
   }
   const openWithNotes = (notes: ReturnType<typeof makeNote>[]) => openWithRows(notes)
 
-  it("draws a note as an editor row, keyed by its favicon", async () => {
+  it("draws a note as an editor row of its own type", async () => {
+    // A plain page is a `text` block the root holds (docs/tenant-root.md,
+    // step 3): its row is a paragraph's, with no favicon in its key slot.
     await openWithNotes([RESEARCH])
     const row = rowOf("research")
     expect(row?.querySelector('[data-testid="block-body"]')?.textContent).toBe("research")
-    expect(row?.querySelector('[data-testid="note-favicon-slot"]')).not.toBeNull()
+    expect(row?.querySelector('[data-testid="note-favicon-slot"]')).toBeNull()
   })
 
   it("lists notes and blocks as one list, in the ranked order — a block above a note", async () => {
