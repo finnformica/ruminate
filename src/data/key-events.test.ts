@@ -407,12 +407,18 @@ describe("opsToKeyEvents", () => {
     expect(typed[0]).toMatchObject({ id: "e3", value: "xyz", base_seq: 4 })
   })
 
-  it("coalesces settled edits of a listed props key as it does text", () => {
-    const row = (key: string, value: unknown, at: number, base: number | null): KeyEvent => ({
+  describe("a props.xel. key coalesces per (block, key)", () => {
+    const row = (
+      key: string,
+      value: unknown,
+      at: number,
+      base: number | null,
+      action: "set" | "unset" = "set",
+    ): KeyEvent => ({
       id: `e${at}`,
       entity: "block",
       entity_id: "a",
-      action: "set",
+      action,
       key,
       value,
       batch: "b",
@@ -421,24 +427,60 @@ describe("opsToKeyEvents", () => {
       at,
       v: KEY_EVENT_VERSION,
     })
-    const scene = coalesceTypingKeys([
-      row("props.scene", { n: 1 }, 1, 4),
-      row("props.scene", { n: 2 }, 2, 5),
-      row("props.scene", { n: 3 }, 3, 5),
-    ])
-    expect(scene).toHaveLength(1)
-    expect(scene[0]).toMatchObject({ id: "e3", value: { n: 3 }, base_seq: 4 })
 
-    // A props key off the list keeps every event.
-    const align = coalesceTypingKeys([
-      row("props.align", "left", 1, 4),
-      row("props.align", "right", 2, 5),
-    ])
-    expect(align.map((event) => event.id)).toEqual(["e1", "e2"])
+    it("collapses two sets of one key to the last value, keeping the first base", () => {
+      const out = coalesceTypingKeys([
+        row("props.xel.r1", { x: 1 }, 1, 4),
+        row("props.xel.r1", { x: 2 }, 2, 5),
+      ])
+      expect(out).toHaveLength(1)
+      expect(out[0]).toMatchObject({ id: "e2", value: { x: 2 }, base_seq: 4 })
+    })
 
-    // A run is one key: text then scene does not merge.
-    const mixed = coalesceTypingKeys([row("text", "x", 1, 4), row("props.scene", {}, 2, 5)])
-    expect(mixed.map((event) => event.id)).toEqual(["e1", "e2"])
+    it("keeps both of two keys on one block, and each run stays open", () => {
+      const out = coalesceTypingKeys([
+        row("props.xel.r1", { x: 1 }, 1, 4),
+        row("props.xel.r2", { x: 1 }, 2, 6),
+        row("props.xel.r1", { x: 2 }, 3, 5),
+      ])
+      expect(out.map((event) => [event.id, event.key, event.base_seq])).toEqual([
+        ["e3", "props.xel.r1", 4],
+        ["e2", "props.xel.r2", 6],
+      ])
+    })
+
+    it("collapses a set then an unset of one key to the unset", () => {
+      const out = coalesceTypingKeys([
+        row("props.xel.r1", { x: 1 }, 1, 4),
+        row("props.xel.r1", null, 2, 5, "unset"),
+      ])
+      expect(out).toHaveLength(1)
+      expect(out[0]).toMatchObject({ id: "e2", action: "unset", base_seq: 4 })
+    })
+
+    it("keeps every event of a key without the prefix", () => {
+      const out = coalesceTypingKeys([
+        row("props.align", "left", 1, 4),
+        row("props.align", "right", 2, 5),
+        row("props.xel_meta", { v: 1 }, 3, 6),
+        row("props.xel_meta", { v: 2 }, 4, 7),
+      ])
+      expect(out.map((event) => event.id)).toEqual(["e1", "e2", "e3", "e4"])
+    })
+
+    it("leaves the text rule as it was: any other row on the block ends a text run", () => {
+      const out = coalesceTypingKeys([
+        row("text", "x", 1, 4),
+        row("text", "xy", 2, 5),
+        row("props.xel.r1", {}, 3, 6),
+        row("text", "xyz", 4, 7),
+      ])
+      expect(out.map((event) => [event.id, event.base_seq])).toEqual([
+        ["e2", 4],
+        ["e3", 6],
+        ["e4", 7],
+      ])
+    })
   })
 })
 

@@ -700,44 +700,63 @@ export function opsToKeyEvents(
   return events
 }
 
-/** The props keys whose settled edits coalesce like typing: large values
- * (a diagram scene of 30 to 300 KB) that one session writes many times. Any
- * other props key keeps every event. */
-const COALESCED_PROP_KEYS: readonly string[] = [`${PROPS_PREFIX}scene`]
+/** The props keys whose settled edits coalesce like typing, by prefix: a
+ * diagram block holds one key per Excalidraw element (`props.xel.<id>`),
+ * which one session writes many times. Any other props key keeps every
+ * event. */
+const COALESCED_PROP_PREFIXES: readonly string[] = [`${PROPS_PREFIX}xel.`]
 
 /**
- * Coalesce a typing run of key events (`coalesceTyping`): consecutive `set`
- * rows of one key (`text`, or one of `COALESCED_PROP_KEYS`) on one block from
- * one device, each within `windowMs` of the last, become the final one,
- * keeping the first's `base_seq`. Any other row on the block ends the run.
+ * Coalesce a typing run of key events (`coalesceTyping`), from one device,
+ * each within `windowMs` of the last; the run becomes its final event,
+ * keeping the first's `base_seq`.
+ *
+ * - `set text`: one open run per block. Any other row on the block ends it.
+ * - A key under `COALESCED_PROP_PREFIXES`: one open run per (block, key), of
+ *   `set` and `unset` rows. A row of another such key leaves it open; any
+ *   other row on the block ends it.
  */
 export function coalesceTypingKeys(events: readonly KeyEvent[], windowMs = 30_000): KeyEvent[] {
   const out: KeyEvent[] = []
-  const open = new Map<string, number>()
-  const typing = (event: KeyEvent) =>
-    event.entity === "block" &&
-    event.action === "set" &&
-    (event.key === "text" || COALESCED_PROP_KEYS.includes(event.key))
+  /** The open text run of each block, by its index in `out`. */
+  const text = new Map<string, number>()
+  /** The open prefixed runs of each block: key → index in `out`. */
+  const props = new Map<string, Map<string, number>>()
+  const typing = (event: KeyEvent) => event.action === "set" && event.key === "text"
+  const prefixed = (event: KeyEvent) =>
+    (event.action === "set" || event.action === "unset") &&
+    COALESCED_PROP_PREFIXES.some((prefix) => event.key.startsWith(prefix))
+  const joins = (at: number | undefined, event: KeyEvent): at is number =>
+    at !== undefined && out[at].device === event.device && event.at - out[at].at <= windowMs
   for (const event of events) {
     if (event.entity !== "block") {
       out.push(event)
       continue
     }
-    const at = open.get(event.entity_id)
-    if (typing(event) && at !== undefined) {
-      const previous = out[at]
-      if (
-        previous.key === event.key &&
-        previous.device === event.device &&
-        event.at - previous.at <= windowMs
-      ) {
-        out[at] = { ...event, base_seq: previous.base_seq }
+    const block = event.entity_id
+    if (prefixed(event)) {
+      // A prefixed row ends the block's text run, as any other row does.
+      text.delete(block)
+      const runs = props.get(block) ?? new Map<string, number>()
+      props.set(block, runs)
+      const at = runs.get(event.key)
+      if (joins(at, event)) {
+        out[at] = { ...event, base_seq: out[at].base_seq }
         continue
       }
+      out.push(event)
+      runs.set(event.key, out.length - 1)
+      continue
+    }
+    props.delete(block)
+    const at = text.get(block)
+    if (typing(event) && joins(at, event)) {
+      out[at] = { ...event, base_seq: out[at].base_seq }
+      continue
     }
     out.push(event)
-    if (typing(event)) open.set(event.entity_id, out.length - 1)
-    else open.delete(event.entity_id)
+    if (typing(event)) text.set(block, out.length - 1)
+    else text.delete(block)
   }
   return out
 }
