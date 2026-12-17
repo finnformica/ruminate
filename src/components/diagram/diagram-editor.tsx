@@ -60,7 +60,9 @@ export function DiagramEditor({
         aria-label={name}
         data-testid="diagram-editor"
         className={cx(
-          "flex size-full flex-col overflow-hidden",
+          // Clipped, not hidden: Excalidraw focuses its text field, and a
+          // hidden overflow still scrolls to it, pushing the header out.
+          "flex size-full flex-col overflow-clip",
           wide
             ? cx(surface({ tier: "modal" }), "max-h-[860px] max-w-[1200px]")
             : "pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)]",

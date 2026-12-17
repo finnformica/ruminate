@@ -65,7 +65,8 @@ export function DiagramPage({
       ) : null}
       <div
         className={cx(
-          "relative w-full overflow-hidden rounded-lg border border-border-secondary",
+          // Clipped, not hidden: a focus inside must not scroll the canvas.
+          "relative w-full overflow-clip rounded-lg border border-border-secondary",
           // Short enough on a phone that a finger can still scroll the page
           // past it: the canvas takes every touch on it to pan and zoom.
           wide ? "h-[min(70vh,640px)]" : "h-[45vh]",
