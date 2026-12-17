@@ -1,9 +1,11 @@
 # Diagrams
 
 Drawings in notes, made with [Excalidraw](https://github.com/excalidraw/excalidraw)
-(MIT, pinned at 0.18.1). Type `/diagram` on a line, or choose **New
-diagram** in the New menu. Requested by Finn, 2026-12-16: "Add in excalidraw,
-to ruminate, have it simple and usable".
+(MIT, pinned at 0.18.1). Type `/diagram` on a line: a diagram is made in a
+note, as an image is, and the New menu does not offer one (Finn,
+2026-12-17: "it should operate much the same as the image"). Requested by
+Finn, 2026-12-16: "Add in excalidraw, to ruminate, have it simple and
+usable".
 
 This is phase 1: view, open and edit. There are no pictures inside a diagram
 and no blocks inside a diagram yet.
@@ -20,15 +22,17 @@ A diagram is one block of type `diagram` (`src/blocks/registry.ts`,
 | `props` | the drawing, one key per element (below); the preview; `align` and `size` |
 
 - **Nested in a note**, a diagram is a figure (`src/blocks/figure.ts`): its
-  preview in the figure frame, with its title as the caption. A click opens
-  it in its editor, over the note (below); so does Enter on its selected
-  row. The row is not selected by the click. It opens as its page (the
-  focused view, `?block=<id>`) from the row's focus action (`f`) and the
-  breadcrumb, never from a click.
-- **Held by the root**, a diagram is a note (docs/tenant-root.md): the notes
-  page lists it, and `/notes/<id>` opens it. New menu > New diagram makes one
-  this way (`src/data/new-diagram.ts`). Untitled, the lists name it "Empty
-  diagram" (`noteFromNode`).
+  preview in the figure frame, with its title as the caption. It behaves as
+  an image row: a click on the preview (or the placeholder card) selects the
+  row and opens the diagram in its editor, over the note (below), as a
+  picture's click opens its lightbox; so does Enter on its selected row. A
+  click on the row beside the preview is the row's, as on any row (Finn,
+  2026-12-17). It opens as its page (the focused view, `?block=<id>`) from
+  the row's focus action (`f`).
+- **Held by the root** (promoted, or written by an agent), a diagram is a
+  note (docs/tenant-root.md): the notes page lists it, and `/notes/<id>`
+  opens it as its page. No menu makes one. Untitled, the lists name it
+  "Empty diagram" (`noteFromNode`).
 - **Focused**, a diagram's text is the page title (`titlesFocus`), as a
   heading's is. A childless one gets the editor's usual empty row beneath
   it on entry (`ensureFocusChild`), which is then a real child.
@@ -152,8 +156,9 @@ dark canvas is the light drawing under that filter, so the two match (Finn,
 
 `DiagramEditor` (`src/components/diagram/diagram-editor.tsx`) is the canvas
 in edit mode over everything, with **Done**: a modal over the note from
-640 px up, the whole screen below that. A click on a diagram in a note opens
-it (Finn, 2026-12-17: "it should instead just open a modal to edit it").
+640 px up, the whole screen below that. A click on a diagram's preview in a
+note opens it (Finn, 2026-12-17: "clicking on the actual diagram preview
+should open in a modal similar to how the image block works").
 Escape with nothing selected, Done, or a click on the scrim closes it; the
 canvas settles, then the preview is made again.
 

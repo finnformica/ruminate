@@ -620,37 +620,6 @@ if (gardenId) {
   )
 }
 
-// A diagram the root holds: a note whose page is the drawing (tenant root
-// step 2 opens it as a page).
-const flowId = nextId()
-commit(
-  [
-    {
-      op: "create",
-      id: flowId,
-      type: "diagram",
-      text: "Watering flow",
-      props: propsJson(
-        drawing([
-          box(0, 0, 200, 80, "#a5d8ff"),
-          label(20, 25, "Rain barrel"),
-          box(300, 0, 200, 80, "#b2f2bb"),
-          label(320, 25, "Drip line"),
-          arrow(205, 40, 90, 0),
-        ]),
-      ),
-    },
-    {
-      op: "link",
-      source: CORPUS_ROOT_ID,
-      destination: flowId,
-      sortKey: generateKeyBetween(lastChildKey(CORPUS_ROOT_ID), null),
-    },
-    ...blockOps(flowId, flowId, [b("ul", "Check the barrel filter each month")]),
-  ],
-  atOf(-1, 18),
-)
-
 const fixtures: ShotsFixtures = {
   kind: "demo",
   anchorDay: ANCHOR_DAY,
