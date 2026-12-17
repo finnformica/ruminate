@@ -15,7 +15,7 @@ import {
   type QualifierOption,
   type QualifierTrigger,
 } from "../utils/qualifier-suggestions"
-import { BoardIcon16, ImageIcon16, LinkIcon16, NoteIcon16 } from "./icons"
+import { BoardIcon16, DiagramIcon16, ImageIcon16, LinkIcon16, NoteIcon16 } from "./icons"
 import { NoteFavicon } from "./note-favicon"
 
 /**
@@ -196,10 +196,11 @@ export function useQualifierSuggestions({
 
 /**
  * The `type:` values that show an ICON rather than a markdown glyph: the
- * note types, which have no markdown at all, and the two block types whose
+ * note types, which have no markdown at all, the block types whose
  * markdown is punctuation rather than a marker — an image and a link block,
  * drawn with the icons the mobile edit bar uses for them, since `![]` and
- * `[]()` read as noise in a list of markers.
+ * `[]()` read as noise in a list of markers — and a diagram, whose
+ * markdown is its preview's picture or its title (docs/diagrams.md).
  */
 const TYPE_VALUE_ICONS: Record<string, React.ReactNode> = {
   note: <NoteIcon16 />,
@@ -207,6 +208,7 @@ const TYPE_VALUE_ICONS: Record<string, React.ReactNode> = {
   board: <BoardIcon16 />,
   image: <ImageIcon16 />,
   link: <LinkIcon16 />,
+  diagram: <DiagramIcon16 />,
 }
 
 /**

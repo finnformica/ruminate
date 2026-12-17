@@ -193,6 +193,7 @@ describe("the qualifier popover", () => {
       // noise in a list of markers.
       image: null,
       link: null,
+      diagram: null,
       text: "¶",
       note: null,
       board: null,

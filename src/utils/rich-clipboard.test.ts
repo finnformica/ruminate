@@ -148,6 +148,8 @@ describe("every block type's html survives a foreign app", () => {
     tracker: "as note: a tracker's title",
     query:
       "its markdown and html are the query text alone (docs/query-block.md): the results are never copied, and the line reads back as text",
+    diagram:
+      "its markdown is its preview as a picture, or its title (docs/diagrams.md): the drawing is the graph's, and the line reads back as an image or text",
     link: "its html is the link in a paragraph, which reads back as the inline link — title and address kept; the hover card makes a block of it again",
   }
   const text = "some **bold** text"
