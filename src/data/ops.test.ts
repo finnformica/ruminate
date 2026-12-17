@@ -287,6 +287,44 @@ describe("docToOps", () => {
     expect(kinds(docToOps("a", parse(A), placeholder))).toEqual(["unlink", "delete"])
   })
 
+  it("a diagram with a drawing is kept; an empty untitled one is deleted", () => {
+    const element = { id: "e1", type: "rectangle", version: 1, versionNonce: 1 }
+    const drawn = withRoot("blk_dia0000000", "", "diagram", JSON.stringify({ "xel.e1": element }))
+    expect(kinds(docToOps("a", parse(A), drawn))).toEqual(["unlink"])
+    const empty = withRoot("blk_dia0000000", "", "diagram", JSON.stringify({ align: "left" }))
+    expect(kinds(docToOps("a", parse(A), empty))).toEqual(["unlink", "delete"])
+  })
+
+  it("a doc save never writes a diagram's drawing: an older doc keeps the graph's", () => {
+    const element = (version: number) => ({ id: "e1", type: "rectangle", version, versionNonce: 1 })
+    const old = { "xel.e1": element(1), "xel.e2": element(1), image: "img_old" }
+    const snapshot = withRoot("blk_dia0000000", "Flow", "diagram", JSON.stringify(old))
+    const shown = noteDoc("a", snapshot) as BlockDoc
+    // The page has drawn since: the graph holds a newer drawing.
+    const drawn = { "xel.e1": element(2), image: "img_new" }
+    const now = applyOps(
+      snapshot,
+      [{ op: "setProps", id: "blk_dia0000000", props: JSON.stringify(drawn) }],
+      NOW,
+    )
+    // A save of the older doc (an undo puts one back) writes nothing back.
+    expect(docToOps("a", shown, now)).toEqual([])
+    // Its own keys (the figure layout) it still writes, beside the drawing.
+    const laidOut: BlockDoc = {
+      ...shown,
+      blocks: {
+        ...shown.blocks,
+        blk_dia0000000: {
+          ...shown.blocks.blk_dia0000000,
+          props: { ...old, align: "right" },
+        },
+      },
+    }
+    const ops = docToOps("a", laidOut, now)
+    expect(ops).toHaveLength(1)
+    expect(JSON.parse((ops[0] as { props: string }).props)).toEqual({ ...drawn, align: "right" })
+  })
+
   it("a created block carries the note as its notes_id; the note itself has none", () => {
     const snapshot = graphOf({})
     const ops = docToOps("a", parse("- one\n  id:: blk_one0000000\n"), snapshot)

@@ -1035,6 +1035,49 @@ describe("tenant scoping — the adversarial suite", () => {
       expect(short.status).toBe(400)
     })
 
+    it("leaves a diagram's elements out of the first screen, for the snapshot to bring", async () => {
+      const { env } = await seededEnv()
+      const element = { id: "e1", type: "rectangle", version: 1, versionNonce: 1 }
+      const rows = {
+        nodes: [
+          { id: "blk_notebbbbbb", type: "note", text: "bob's note", props: null, updated_at: 100 },
+          {
+            id: "blk_diagram001",
+            type: "diagram",
+            text: "Flow",
+            props: JSON.stringify({
+              "xel.e1": element,
+              xel_meta: { v: 1, appState: {} },
+              image: "img_p",
+            }),
+            updated_at: 100,
+            notes_id: "blk_notebbbbbb",
+          },
+        ],
+        links: [
+          {
+            source_id: "blk_notebbbbbb",
+            destination_id: "blk_diagram001",
+            kind: "child",
+            sort_key: "a0",
+            updated_at: 100,
+          },
+        ],
+      }
+      expect(
+        (await push(env, "bob-token", { events: keyEventsOf(rows), cursor: "c1" })).status,
+      ).toBe(200)
+      const screen = (await (await get(env, "bob-token", "/api/replica/first-screen")).json()) as {
+        rows: { entity_id: string; key: string }[]
+      }
+      const keys = screen.rows
+        .filter((row) => row.entity_id === "blk_diagram001")
+        .map((row) => row.key)
+      expect(keys).toContain("props.image")
+      expect(keys).toContain("props.xel_meta")
+      expect(keys).not.toContain("props.xel.e1")
+    })
+
     it("serves the first screen — the notes, their order, a preview each, the pins — to the tenant alone", async () => {
       // What a fresh device takes before the snapshot (docs/events-log-cache.md,
       // "Sync is the log"): Alice's note, the one child that names it, and

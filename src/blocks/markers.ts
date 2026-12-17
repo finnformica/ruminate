@@ -102,8 +102,12 @@ export const isHeading = (type: BlockType): boolean => defOf(type).family === "h
  * its caption, a paragraph set in title type all read wrong at the top of a
  * page — so the view leads with the block itself as the outline's root row
  * and everything beneath it is exactly where it was.
+ *
+ * A diagram is the other block that names a page (docs/diagrams.md): its
+ * text is its title, and its page draws the drawing beneath the title,
+ * above its children.
  */
-export const titlesFocus = (type: BlockType): boolean => isHeading(type)
+export const titlesFocus = (type: BlockType): boolean => isHeading(type) || type === "diagram"
 
 /** A list item: bullet, numbered, or a checkbox (Enter continues the list). */
 export const isListItem = (type: BlockType): boolean => defOf(type).listItem

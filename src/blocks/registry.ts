@@ -1,4 +1,5 @@
 import { linkLine, linkPropsOf } from "./link"
+import { diagramLine } from "./diagram"
 import { imageLine, imageUrlOfBlock, parseImageLine } from "./image"
 import type { Block, BlockProps, BlockType } from "./types"
 
@@ -30,6 +31,7 @@ type BlockFamily =
   | "image"
   | "link"
   | "query"
+  | "diagram"
   | "note"
 
 interface SlashContext {
@@ -350,6 +352,28 @@ export const BLOCK_TYPE_DEFS: readonly BlockTypeDef[] = [
     turnInto: true,
     search: { value: "query" },
   },
+  // A diagram (docs/diagrams.md): a drawing, its text the title. Its
+  // markdown is the preview as a picture, or the title alone; a round trip
+  // reads that back as an image block or a paragraph, since the drawing is
+  // the graph's and not the markdown's.
+  {
+    id: "diagram",
+    family: "diagram",
+    label: "Diagram",
+    keywords: ["drawing", "sketch", "excalidraw", "whiteboard", "canvas"],
+    marker: "",
+    toLines: (block) => [diagramLine(block)],
+    listItem: false,
+    // The drawing is the marker: Backspace at the title's start must not
+    // quietly turn the block into a paragraph (delete the row instead).
+    marked: false,
+    splitsAs: "text",
+    // Not offered by "Turn into": a paragraph is not a drawing. The slash
+    // menu makes the row a diagram, its text kept as the title.
+    turnInto: false,
+    slash: () => true,
+    search: { value: "diagram" },
+  },
   {
     id: "note",
     family: "note",
@@ -442,6 +466,7 @@ const SEARCH_FAMILY_ORDER: readonly BlockFamily[] = [
   "code",
   "image",
   "link",
+  "diagram",
 ]
 
 /** Every `type:` value that names blocks, and the types each matches. */

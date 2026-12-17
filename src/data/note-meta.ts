@@ -1,4 +1,5 @@
 import type { Heading, Note, NoteId, NoteType, Task } from "../schema"
+import { isDrawingKey } from "../blocks/diagram"
 import { isHeading } from "../blocks/markers"
 import type { Block, BlockDoc } from "../blocks/types"
 import { toDateStringUtc } from "../utils/date"
@@ -128,7 +129,8 @@ export function noteFromNode(id: NoteId, snapshot: GraphSnapshot): Note | null {
 
   const dates = new Set<string>()
   for (const [key, value] of Object.entries(props)) {
-    if (key === "updated_at") continue
+    // A diagram page's elements (docs/diagrams.md) are drawing, never a date.
+    if (key === "updated_at" || isDrawingKey(key)) continue
     const date = dateOf(value)
     if (date) dates.add(date)
   }

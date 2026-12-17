@@ -13,6 +13,7 @@ import type { BlockEditorApi } from "./block-item"
 import { LinkCard } from "./link-card"
 import { CodeHighlight } from "./code-highlight"
 import { CodePanel } from "./code-panel"
+import { DiagramFigure } from "./diagram-figure"
 import { ImageFigure } from "./image-figure"
 import { QueryBlock, QueryText } from "./query-results"
 
@@ -341,6 +342,23 @@ export const BLOCK_KINDS: Readonly<Record<BlockType, BlockKind>> = {
     )),
   },
   query,
+  // A diagram (docs/diagrams.md): a figure, as a picture is — its preview
+  // in the frame, its title the caption beneath, set to the side the
+  // figure keeps to. A click opens it as its page.
+  diagram: {
+    slot: "none",
+    typography: (_depth, block) =>
+      cx("text-sm leading-relaxed text-text-secondary", CAPTION_ALIGN[figureAlignOf(block)]),
+    placeholder: "Add a title",
+    wrap: figureWrap("diagram-block", (content, { block, occurrence, api, editing }) => (
+      <DiagramFigure
+        block={block}
+        occurrence={occurrence}
+        api={api}
+        caption={editing || block.text.trim() !== "" ? lineOf(content) : null}
+      />
+    )),
+  },
   link: {
     // No key, as a picture has none: the card starts at the text column.
     slot: "none",

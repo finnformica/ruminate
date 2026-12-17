@@ -48,6 +48,7 @@ import type { BlockActions } from "./block-actions"
 import { rootKeys } from "../../blocks/view"
 import { subtreeKeysWithChildren } from "../../blocks/default-collapsed"
 import { NoteTitle } from "./note-title"
+import { DiagramPage } from "../diagram/diagram-page"
 import { useCoarsePointer } from "../../hooks/coarse-pointer"
 import { useSetPinned } from "../../hooks/pins"
 import { rekeyFolds, type Folds } from "../../data/view-state"
@@ -2537,6 +2538,7 @@ export function BlockEditor({
       onImageUpload && !readOnly ? (key, files) => void insertImages(key, files) : undefined,
     requestImage: onImageUpload && !readOnly ? requestImage : undefined,
     openImage: (id) => setLightbox(id),
+    openDiagram: (key) => navigateFocus(idOfKey(key)),
     requestBoard: onRequestBoard && !readOnly ? requestBoard : undefined,
     linkToBlock: readOnly ? undefined : linkToBlock,
     updateLink: readOnly ? undefined : updateLink,
@@ -3159,6 +3161,13 @@ export function BlockEditor({
             onArrowDown={focusFirstRow}
             onCreateBelow={newRootBlock}
           />
+        </div>
+      ) : null}
+      {focusRoot && focusRoot.type === "diagram" ? (
+        // A diagram's page (docs/diagrams.md): its drawing between its title
+        // and its children, outside every row, so the rows' keys never see it.
+        <div className="mb-4">
+          <DiagramPage id={focusRoot.id} title={focusRoot.text} readOnly={readOnly} />
         </div>
       ) : null}
       {coarse ? (

@@ -1,8 +1,9 @@
 import type { LinkRow, NodeRow } from "../../worker/handlers/replica-payload"
-import type { BlockDoc } from "../blocks/types"
+import type { BlockDoc, BlockProps } from "../blocks/types"
 import type { NoteId } from "../schema"
 import { linkPropsOf } from "../blocks/link"
 import { imagePropsOf } from "../blocks/image"
+import { hasDrawing, isDrawingKey } from "../blocks/diagram"
 import {
   CHILD_KIND,
   CORPUS_ROOT_ID,
@@ -13,6 +14,7 @@ import {
   keyAtEnd,
   opensAsNote,
   parseProps,
+  propsJson,
   reconcileSortKeys,
   rootChildIds,
   sortKeyBetween,
@@ -512,10 +514,37 @@ export function docToOps(
 }
 
 /**
+ * A diagram's props as a doc save writes them: the doc's, with the drawing
+ * (`isDrawingKey`: its elements, settings and preview) as the graph holds it. The drawing is written by the
+ * diagram's page alone (docs/diagrams.md), by ops of its own; a doc is a
+ * copy that can be older than the drawing (an undo puts back a doc from
+ * before the last edit to it), and must never write an older drawing back.
+ * The old props, as stored, when nothing else differs.
+ */
+function withHeldDrawing(held: string | null, props: string | null): string | null {
+  const graph = parseProps(held) ?? {}
+  const next: BlockProps = {}
+  for (const [key, value] of Object.entries(parseProps(props) ?? {})) {
+    if (!isDrawingKey(key)) next[key] = value
+  }
+  for (const [key, value] of Object.entries(graph)) {
+    if (isDrawingKey(key)) next[key] = value
+  }
+  const sorted = (value: BlockProps) =>
+    JSON.stringify(
+      Object.keys(value)
+        .sort()
+        .map((key) => [key, value[key]]),
+    )
+  return sorted(next) === sorted(graph) ? held : propsJson(next)
+}
+
+/**
  * A block with nothing in it: no text but whitespace, and no picture (an
  * image row's text is its caption; its picture is in its props, and a
  * placeholder whose upload failed has none) or address (a link block's text
- * is its title; its address is in its props). Blank blocks are what backing
+ * is its title; its address is in its props) or drawing (a diagram's text
+ * is its title; its drawing is in its props). Blank blocks are what backing
  * out of an empty line leaves behind, so the outline deletes them rather
  * than parking them in the basket.
  *
@@ -537,6 +566,7 @@ function isBlankNode(snapshot: GraphSnapshot, id: string): boolean {
   if (node.type === "link" && linkPropsOf({ props: parseProps(node.props) }).url !== "") {
     return false
   }
+  if (node.type === "diagram" && hasDrawing({ props: parseProps(node.props) })) return false
   return true
 }
 
@@ -681,7 +711,10 @@ export function partsToOps(
     if (old.type !== node.type && node.id !== noteId) {
       sets.push({ op: "setType", id: node.id, type: node.type })
     }
-    if (old.props !== node.props) sets.push({ op: "setProps", id: node.id, props: node.props })
+    if (old.props !== node.props) {
+      const props = old.type === "diagram" ? withHeldDrawing(old.props, node.props) : node.props
+      if (props !== old.props) sets.push({ op: "setProps", id: node.id, props })
+    }
   }
 
   // Parents after this batch: the snapshot's links, minus what is unlinked

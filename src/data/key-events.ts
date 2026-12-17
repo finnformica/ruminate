@@ -60,6 +60,7 @@ import {
   type StampedState,
 } from "./events"
 import { CHILD_KIND, parseProps, type GraphSnapshot } from "./graph"
+import { ELEMENT_PREFIX, isElementKey } from "../blocks/diagram"
 import { decodeHlc } from "./hlc"
 import type { Op } from "./ops"
 import { trackerSeriesKeys } from "./tracker"
@@ -745,7 +746,7 @@ const nullableInteger = z.int().nullable()
 
 /** The known props keys of each block type, each with the shape the app
  * writes it in (`src/blocks/figure.ts`, `image.ts`, `link.ts`, the note's
- * metadata in docs/metadata.md, a tracker's series in
+ * metadata in docs/metadata.md, a diagram's drawing in `diagram.ts`, a tracker's series in
  * `src/data/tracker.ts`). Other keys are allowed with any JSON value, held
  * to `KEY_PATTERN`. */
 const BLOCK_PROP_SCHEMAS = {
@@ -779,7 +780,38 @@ const BLOCK_PROP_SCHEMAS = {
     size: z.number().optional(),
   }),
   code: z.object({ language: z.string().optional() }),
+  // A diagram (docs/diagrams.md, `src/blocks/diagram.ts`): its settings,
+  // and a preview with an image block's keys and shapes. Its elements are
+  // keys of their own, `xel.<id>`, held to `DIAGRAM_ELEMENT` by prefix.
+  diagram: z.object({
+    xel_meta: z
+      .object({
+        v: z.literal(1),
+        appState: z.object({
+          viewBackgroundColor: z.string().optional(),
+          gridSize: z.number().nullable().optional(),
+        }),
+      })
+      .optional(),
+    image: z.string().optional(),
+    width: z.number().optional(),
+    height: z.number().optional(),
+    thumbhash: z.string().optional(),
+    align: z.enum(["left", "right"]).optional(),
+    size: z.number().optional(),
+  }),
 } as const
+
+/** A diagram's element, `props.xel.<id>` (`src/blocks/diagram.ts`): an
+ * Excalidraw element, of which its id, type and versions are checked; the
+ * rest is Excalidraw's. A key's name is a prefix, not a fixed key, so it is
+ * checked by `propShapeOf` rather than through `BLOCK_PROP_SCHEMAS`. */
+const DIAGRAM_ELEMENT = z.looseObject({
+  id: z.string().min(1).max(MAX_ID_LENGTH),
+  type: z.string().min(1).max(MAX_LABEL_LENGTH),
+  version: z.number(),
+  versionNonce: z.number(),
+})
 
 /** Every known props key with the union of the shapes its types give it —
  * what a `set props.<key>` is held to, since a key event does not say its
@@ -793,6 +825,19 @@ for (const schema of Object.values(BLOCK_PROP_SCHEMAS)) {
   }
 }
 
+/** The shape a props key is held to, by its name: a known key's, an
+ * element's for a diagram element key (whose id must be the key's), or
+ * none for any other key. */
+function propShapeOf(name: string): z.ZodType | undefined {
+  if (isElementKey(name)) {
+    const id = name.slice(ELEMENT_PREFIX.length)
+    return DIAGRAM_ELEMENT.refine((element) => element.id === id, {
+      message: `props.${name} is not the element ${id}`,
+    })
+  }
+  return KNOWN_PROP_VALUES[name]
+}
+
 /** Is `props` a props object a block of `type` may carry? */
 export function validateProps(
   type: string,
@@ -800,6 +845,12 @@ export function validateProps(
 ): { ok: true } | { ok: false; message: string } {
   for (const key of Object.keys(props)) {
     if (!KEY_PATTERN.test(key)) return { ok: false, message: `props key "${key}" is not a key` }
+  }
+  for (const [key, value] of Object.entries(liveEntries(props))) {
+    if (!isElementKey(key)) continue
+    if (!propShapeOf(key)?.safeParse(value).success) {
+      return { ok: false, message: `props.${key} is not a diagram element` }
+    }
   }
   const schema = (BLOCK_PROP_SCHEMAS as Record<string, z.ZodObject<z.ZodRawShape>>)[type]
   if (!schema) return { ok: true }
@@ -923,7 +974,7 @@ const keyEventSchema = envelopeSchema
           ctx.addIssue({ code: "custom", message: "a props key set to null is an unset" })
           return
         }
-        const known = KNOWN_PROP_VALUES[name]
+        const known = propShapeOf(name)
         if (known && !known.safeParse(event.value).success) {
           ctx.addIssue({ code: "custom", message: `props.${name} is not of its shape` })
         }

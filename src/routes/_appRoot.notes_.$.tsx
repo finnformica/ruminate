@@ -20,6 +20,7 @@ import { parse } from "../blocks/parse"
 import type { BlockDoc, ChangeHint } from "../blocks/types"
 import { BlockNoteEditor } from "../components/block-editor/block-note-editor"
 import { NoteTitle } from "../components/block-editor/note-title"
+import { DiagramPage } from "../components/diagram/diagram-page"
 import { NewMenu } from "../components/new-menu"
 import { NoteActionsMenu } from "../components/note-actions-menu"
 import { UnassignedBasket } from "../components/unassigned-basket"
@@ -991,6 +992,11 @@ function NotePage({
                     onCreateBelow={() => setNewRootSignal((n) => n + 1)}
                     focusSignal={titleFocusSignal}
                   />
+                ) : null}
+                {showsTitle && noteId && !isRoot ? (
+                  // A diagram held by the root is a note (docs/diagrams.md):
+                  // its drawing stands between its title and its children.
+                  <DiagramPage id={noteId} title={note?.title ?? ""} readOnly={readOnlyShare} />
                 ) : null}
                 <BlockNoteEditor
                   key={noteId}

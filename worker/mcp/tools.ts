@@ -50,6 +50,7 @@ import * as z from "zod/mini"
 import { BLOCK_TYPES } from "../../src/blocks/types"
 import { generateNKeysBetween } from "fractional-indexing"
 import { blockId } from "../../src/blocks/id"
+import { keepDrawing, trimDrawing } from "../../src/blocks/diagram"
 import { imagePropsOf } from "../../src/blocks/image"
 import {
   isNoteType,
@@ -712,11 +713,23 @@ function blockCreateOps(
  * unbounded response hiding inside a point read. When it is cut the block says
  * so (`hasMoreChildren`), and `list_children` — which pages — is where the
  * rest is.
+ *
+ * A diagram's drawing — one props key per element — is cut to one summary
+ * key, `drawing: { elements, bytes }`, everywhere but `get_block` with
+ * `include_scene` (docs/diagrams.md).
  */
-const blockOut = (graph: ScopedGraph, id: string, extra: Record<string, unknown> = {}) => {
+const blockOut = (
+  graph: ScopedGraph,
+  id: string,
+  extra: Record<string, unknown> = {},
+  { drawing = false }: { drawing?: boolean } = {},
+) => {
   const row = nodeOf(graph, id)
   if (!row) return null
-  const props = propsOf(graph, id)
+  const stored = propsOf(graph, id)
+  // A diagram's drawing (docs/diagrams.md) is one key per element: read as
+  // a summary, `{ elements, bytes }`, unless `get_block` asks for it.
+  const props = stored && !drawing ? trimDrawing(stored) : stored
   const all = childrenOf(graph, id)
   const childIds = all.slice(0, MAX_EMBEDDED_IDS)
   return {
@@ -1040,7 +1053,7 @@ export const TOOLS: ToolDef[] = [
         id: note.id,
         title: note.displayName,
         type: note.type,
-        props: note.props,
+        props: note.props ? trimDrawing(note.props) : note.props,
         updatedAt: note.updatedAt,
         rootBlockIds,
         blocks,
@@ -1081,11 +1094,21 @@ export const TOOLS: ToolDef[] = [
       "`list_children` / `list_parents` page through the rest.",
     permission: "read",
     annotations: readOnly,
-    schema: z.object({ block_id: requiredArg("A block id, or a note id.") }),
+    schema: z.object({
+      block_id: requiredArg("A block id, or a note id."),
+      include_scene: z
+        ._default(z.boolean("must be true or false."), false)
+        .register(z.globalRegistry, {
+          description:
+            "For a diagram: its elements, as `props.xel.<id>` (one key per Excalidraw " +
+            "element) and `props.xel_meta`. Without it a diagram's drawing reads as " +
+            "`props.drawing: { elements, bytes }`.",
+        }),
+    }),
     load: (args, { tenant, grant }) => blockView(tenant, grant, args.block_id),
     run(args, { graph }) {
       const id = args.block_id
-      const block = blockOut(graph, id)
+      const block = blockOut(graph, id, {}, { drawing: args.include_scene })
       if (!block) return { ok: false, message: BLOCK_OUT_OF_SCOPE }
 
       // A block can hang under many parents and appear in many notes, so both
@@ -1142,7 +1165,8 @@ export const TOOLS: ToolDef[] = [
       const id = args.block_id
       const row = nodeOf(context.graph, id)
       if (!row) return { ok: false, message: BLOCK_OUT_OF_SCOPE }
-      if (row.type !== "image") {
+      // A diagram's preview is stored as an image block's picture is.
+      if (row.type !== "image" && row.type !== "diagram") {
         return { ok: false, message: `${id} is not an image block (its type is \`${row.type}\`).` }
       }
       const picture = imagePropsOf({ props: propsOf(context.graph, id) })
@@ -1640,6 +1664,12 @@ export const TOOLS: ToolDef[] = [
         const merged = { ...(parseProps(row.props) ?? {}), ...(setProps ?? {}) }
         for (const key of unsetProps ?? []) delete merged[key]
         props = merged
+      }
+      // A diagram's drawing read as its summary (`blockOut`) and handed back
+      // as `props` is not a request to erase it: a replace that names no
+      // element keeps the drawing the block holds.
+      if (props !== undefined && row.type === "diagram") {
+        props = keepDrawing(parseProps(row.props) ?? {}, props)
       }
       if (props !== undefined) {
         const valid = validateProps(type ?? row.type, props)

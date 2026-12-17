@@ -1,0 +1,207 @@
+# Diagrams
+
+Drawings in notes, made with [Excalidraw](https://github.com/excalidraw/excalidraw)
+(MIT, pinned at 0.18.1). Type `/diagram` on a line, or choose **New
+diagram** in the New menu. Requested by Finn, 2026-12-16: "Add in excalidraw,
+to ruminate, have it simple and usable".
+
+This is phase 1: view, open and edit. There are no pictures inside a diagram
+and no blocks inside a diagram yet.
+
+## The block
+
+A diagram is one block of type `diagram` (`src/blocks/registry.ts`,
+`src/blocks/diagram.ts`). It is not a note type and has no route of its own.
+
+| field   | holds                                                                     |
+| ------- | ------------------------------------------------------------------------- |
+| `type`  | `diagram`                                                                 |
+| `text`  | the title on its own page, and the caption in a note                      |
+| `props` | the drawing, one key per element (below); the preview; `align` and `size` |
+
+- **Nested in a note**, a diagram is a figure (`src/blocks/figure.ts`): its
+  preview in the figure frame, with its title as the caption. A click opens
+  it as its page (the focused view, `?block=<id>`).
+- **Held by the root**, a diagram is a note (docs/tenant-root.md): the notes
+  page lists it, and `/notes/<id>` opens it. New menu > New diagram makes one
+  this way (`src/data/new-diagram.ts`). This needs tenant root step 2 (PR
+  #343): before it, the lists and `noteView` read the type, and a root-held
+  diagram does not open as a page.
+
+In markdown (export, copy) a diagram is its preview as a picture,
+`![title](/api/images/img_…)`, or its title alone when it has no preview. A
+round trip reads that back as an image block or a paragraph: the drawing is
+the graph's, not the markdown's.
+
+## Storage: one key per element
+
+The drawing is stored **element by element**, as props keys of the block:
+
+| key                                     | holds                                                                  |
+| --------------------------------------- | ---------------------------------------------------------------------- |
+| `xel.<elementId>`                       | one live element, Excalidraw's own JSON (a deleted element has no key) |
+| `xel_meta`                              | `{ v: 1, appState: { viewBackgroundColor?, gridSize? } }`              |
+| `image`, `width`, `height`, `thumbhash` | the preview, with an image block's keys and shapes (docs/images.md)    |
+
+Every props key is a register of its own in the event log
+(docs/event-sourcing.md, "Per-key events"), a last-writer-wins register by
+HLC stamp. So:
+
+- **An edit writes only the elements it changed.** A settled edit is one
+  `setProps` op, and `opsToKeyEvents` turns it into one event per changed key
+  (`src/data/key-events.ts`). On a 50-element scene (22.4 KB of elements), one
+  shape moved is 1 event of 654 bytes; a select-all move is 50 events, 32.8 KB
+  (`src/blocks/diagram.test.ts`, "the log cost of a settle").
+- **Two devices merge element by element.** An edit to one shape on one
+  device and to another shape on another keeps both. The same shape edited on
+  both: the later stamp wins that shape.
+- **No selection, scroll, zoom or files are stored.** They are one reader's
+  view, not the drawing. `files` (pictures inside a diagram) is phase 1b.
+
+The order of the elements is each element's own fractional `index`
+(Excalidraw's). On read, the elements are sorted by it, and
+`restoreElements(…, { repairBindings: true })` makes invalid indices good
+(`syncInvalidIndices`) and repairs bindings that a merge left out of step
+(an arrow's `startBinding` against the box's `boundElements`).
+
+The cost of this layout: a diagram is one `events_log_cache` row per element,
+and a removed element leaves a row with a null value (the cache is the fold of
+the log, key by key). The in-memory snapshot holds a block's props as one JSON
+string either way (`derivedProps`).
+
+### The checks
+
+- `props.xel.<id>` is held to an element by prefix (`propShapeOf` in
+  `src/data/key-events.ts`): an object with `id`, `type`, `version` and
+  `versionNonce`, whose `id` is the key's. `validateProps` checks the same.
+- `xel_meta` and the preview keys are in `BLOCK_PROP_SCHEMAS.diagram`.
+
+### What is written where
+
+- **Only the diagram's page writes the drawing.** A save of the outline (the
+  doc, `docToOps`) keeps the graph's drawing keys on a diagram node
+  (`withHeldDrawing` in `src/data/ops.ts`). An outline undo puts back a doc
+  from before the last drawing edit, and must never write an older drawing
+  back. Undo inside the editor is Excalidraw's own; the outline's undo does
+  not undo a drawing session.
+- **The blank rule**: a diagram with at least one element is not blank, so
+  removing its row unlinks it rather than deleting it.
+
+## The first screen
+
+A root-held diagram is a note, and a new device reads every row of every note
+in its first screen (`readFirstScreenRows`, `worker/handlers/cache-reads.ts`).
+The element keys are left out there (`key NOT GLOB 'props.xel.*'`); the
+snapshot brings them. `noteFromNode` skips them in its date scan.
+
+## The settle
+
+The canvas reports every change as it happens; the log keeps every write. So
+the canvas writes only when an edit has **settled**
+(`src/components/diagram/settle.ts`):
+
+- one second after the last change, with no pointer down;
+- at once when edit mode ends, the canvas closes, the window loses focus or
+  the tab is hidden.
+
+A change that is not the drawing's (a selection, a scroll, a zoom) is left
+out by the scene version and the two app state parts. The write is the
+**settle diff** (`settledProps`): an element whose `version` or
+`versionNonce` differs from its stored copy, or that is new, is set; a stored
+element that is gone from the canvas, or deleted on it, is unset; nothing
+changed, no op.
+
+## Pulls
+
+When the drawing changes underneath an open canvas (another device, an
+agent), the canvas merges it in with `reconcileElements` and
+`updateScene({ captureUpdate: NEVER })`, as Excalidraw's own collaboration
+does. An element the last drawing held and the new one does not was removed
+elsewhere, and goes from the canvas too.
+
+## Size
+
+The size is the total of the element keys' values (`drawingBytes`). Past
+500 KB the editor says so once; past 1.5 MB the drawing opens read-only (each
+edit costs the log, and D1 refuses one value over 2 MB).
+
+## The preview
+
+The row in a note draws a PNG, never the live canvas: the canvas loads only
+when a diagram opens. When an edit session that changed the drawing ends, the
+page exports the drawing (`exportToBlob`, twice its size, at most 2400 px a
+side, on white) and stores it through the image pipeline (`uploadImage`,
+docs/images.md) with an image block's keys. A drawing with no preview (an
+agent drew it, or the upload failed) gets one when its page opens. Signed
+out, offline or with images off, the row keeps its preview, or a placeholder
+card.
+
+## The page and the editor
+
+`DiagramPage` (`src/components/diagram/diagram-page.tsx`) draws the canvas in
+view mode (pan and zoom) between the title and the outline of the block's
+children. **Edit** opens edit mode: in place from 640 px up, and below that a
+full-screen editor with **Done**. An empty drawing opens in edit mode on a
+wide screen. Escape with nothing selected leaves edit mode.
+
+The canvas (`src/components/diagram/excalidraw-canvas.tsx`) is Excalidraw with
+its UI turned off by props alone — no CSS over it and no editor UI of our own:
+
+```tsx
+<Excalidraw
+  viewModeEnabled={!editing}
+  zenModeEnabled
+  aiEnabled={false}
+  UIOptions={{
+    canvasActions: {
+      changeViewBackgroundColor: false,
+      clearCanvas: false,
+      export: false,
+      loadScene: false,
+      saveToActiveFile: false,
+      toggleTheme: false,
+      saveAsImage: false,
+    },
+    tools: { image: false },
+  }}
+>
+  <MainMenu />
+</Excalidraw>
+```
+
+No `WelcomeScreen` and no `Footer` child. What stays: the canvas, the shape
+toolbar, and the menu button, which no prop hides (its menu is empty). A
+pasted or dropped picture is refused.
+
+The canvas wrapper stops `keydown` from reaching the outline and the app's
+shortcuts, as the code language field does (`code-language.tsx`).
+
+## Loading and offline
+
+- Excalidraw is the app's one `React.lazy` chunk (`diagram-canvas.tsx`). The
+  service worker precaches it with the rest of the build, so a diagram opens
+  offline.
+- Its fonts are served from the app, `public/excalidraw/fonts/`
+  (`window.EXCALIDRAW_ASSET_PATH = "/excalidraw/"`), copied from the package
+  without Xiaolai (13 MB of CJK glyphs, which falls back to Excalidraw's CDN).
+  Excalifont, Nunito and Comic Shanns are precached; the others load when a
+  drawing uses them. Copy them again when the package version changes.
+- `vite.config.ts` sets `optimizeDeps.esbuildOptions.target: "es2022"` (the
+  package is ESM only) and defines `process.env.IS_PREACT`. `tsconfig.json`
+  maps Excalidraw's type subpaths (`paths`), which `node` resolution cannot
+  follow.
+
+## MCP
+
+`read_note`, `list_children`, `list_parents` and `get_block` read a diagram's
+drawing as one summary key, `props.drawing: { elements, bytes }`
+(`trimDrawing`). `get_block` with `include_scene: true` returns the element
+keys. `update_block` may set elements (`set_props: { "xel.<id>": … }`), held
+to the element check; `props` handed back with the summary keeps the drawing
+(`keepDrawing`). `get_image` serves the preview. Search hits carry no props.
+
+## Not yet
+
+- Pictures inside a diagram (phase 1b: upload through the image pipeline,
+  `fileId` to the `img_` id, `addFiles` on open).
+- Blocks inside a diagram (phase 2: embeddable elements, one child link each).

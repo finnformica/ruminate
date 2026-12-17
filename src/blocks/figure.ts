@@ -3,7 +3,8 @@ import type { Block, BlockProps, BlockType } from "./types"
 /**
  * **Figures**: the block types whose row is a thing set in the text rather
  * than a line of it — a picture (`image`, docs/images.md), a link block's card
- * (`link`, docs/links.md) and a code block's panel (`code`). A board is a
+ * (`link`, docs/links.md), a code block's panel (`code`) and a diagram's
+ * preview (`diagram`, docs/diagrams.md). A board is a
  * row like a note's, not a figure (docs/boards.md). What they share is their
  * LAYOUT, which
  * this module holds: two props on the block say how the figure sits in its
@@ -23,7 +24,7 @@ export type FigureAlign = "left" | "center" | "right"
 export const FIGURE_ALIGNS: readonly FigureAlign[] = ["left", "center", "right"]
 
 /** The block types laid out as figures. */
-const FIGURE_TYPES: readonly BlockType[] = ["image", "link", "code"]
+const FIGURE_TYPES: readonly BlockType[] = ["image", "link", "code", "diagram"]
 
 export function isFigureType(type: BlockType): boolean {
   return FIGURE_TYPES.includes(type)

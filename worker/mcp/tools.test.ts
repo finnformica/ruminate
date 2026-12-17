@@ -1033,6 +1033,60 @@ describe("create_blocks", () => {
     ).toMatch(/Metadata refused/)
   })
 
+  it("reads a diagram's drawing as a summary, whole only with include_scene", async () => {
+    const element = (id: string, version = 1) => ({
+      id,
+      type: "rectangle",
+      version,
+      versionNonce: 1,
+      x: 0,
+      y: 0,
+    })
+    const drawing = { "xel.e1": element("e1"), "xel.e2": element("e2"), image: "img_p" }
+    const made = await run(harness, grantOf({}), "create_blocks", {
+      parent_id: BETA,
+      blocks: [{ type: "diagram", text: "Flow", props: drawing }],
+    })
+    const id = made.blockIds[0]
+    const summary = { elements: 2, bytes: JSON.stringify(drawing["xel.e1"]).length * 2 }
+    const listed = (await run(harness, grantOf({}), "read_note", { note_id: BETA })).blocks.find(
+      (block: any) => block.id === id,
+    )
+    expect(listed.props).toEqual({ image: "img_p", drawing: summary })
+    const children = await run(harness, grantOf({}), "list_children", { block_id: BETA })
+    expect(children.children.find((block: any) => block.id === id).props.drawing).toEqual(summary)
+    expect((await run(harness, grantOf({}), "get_block", { block_id: id })).props).toEqual({
+      image: "img_p",
+      drawing: summary,
+    })
+    const whole = await run(harness, grantOf({}), "get_block", {
+      block_id: id,
+      include_scene: true,
+    })
+    expect(whole.props).toEqual(drawing)
+
+    // A read handed back as `props` keeps the drawing; one element set
+    // writes that element alone.
+    await run(harness, grantOf({}), "update_block", {
+      block_id: id,
+      props: { image: "img_p", align: "left", drawing: summary },
+    })
+    await run(harness, grantOf({}), "update_block", {
+      block_id: id,
+      set_props: { "xel.e2": element("e2", 2) },
+    })
+    expect(
+      (await run(harness, grantOf({}), "get_block", { block_id: id, include_scene: true })).props,
+    ).toEqual({ ...drawing, "xel.e2": element("e2", 2), align: "left" })
+    // An element under another element's key is refused.
+    expect(
+      await refuse(harness, grantOf({}), "update_block", {
+        block_id: id,
+        set_props: { "xel.e3": element("e1") },
+      }),
+    ).toMatch(/Metadata refused/)
+  })
+
   it("gives a new block the note it was written in", async () => {
     const data = await run(harness, grantOf({}), "create_blocks", {
       parent_id: BETA,

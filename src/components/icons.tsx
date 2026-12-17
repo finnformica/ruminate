@@ -668,6 +668,19 @@ export function KeyboardDownIcon16(props: IconProps) {
 }
 
 /** A picture: a framed landscape. */
+/** A diagram (docs/diagrams.md): a box and a circle joined by a line. */
+export function DiagramIcon16(props: IconProps) {
+  return (
+    <Icon size={16} {...props}>
+      <g fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round">
+        <rect x={1.75} y={1.75} width={5.5} height={5.5} rx={1.25} />
+        <circle cx={11.5} cy={11.5} r={2.75} />
+        <path d="M7.25 7.25L9.5 9.5" />
+      </g>
+    </Icon>
+  )
+}
+
 export function BoardIcon16(props: IconProps) {
   return (
     <Icon size={16} {...props}>

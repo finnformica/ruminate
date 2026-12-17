@@ -142,7 +142,8 @@ const HOP_DOWN =
  * docs/tenant-root.md), one preview child per note (the first in sibling order, which an
  * untitled note is named by) with its link, and the pinned nodes. Every
  * row of each, tombstoned keys included, as the snapshot carries them: the
- * device imports them as rows. Cost: the notes, not the blocks.
+ * device imports them as rows — but a diagram's elements, which the
+ * snapshot brings. Cost: the notes, not the blocks.
  */
 export async function readFirstScreenRows(tenant: TenantDb, rootId: string): Promise<CacheRow[]> {
   const columns = "c.entity, c.entity_id, c.key, c.value, c.hlc, c.seq, c.updated_at"
@@ -168,8 +169,12 @@ export async function readFirstScreenRows(tenant: TenantDb, rootId: string): Pro
       "blocks (id) AS (SELECT id FROM notes UNION SELECT id FROM root " +
       "UNION SELECT far FROM previews UNION SELECT id FROM pinned), " +
       "links (id) AS (SELECT link_id FROM root_edges UNION SELECT link_id FROM previews) " +
+      // A diagram's elements (`props.xel.*`, docs/diagrams.md) are left to
+      // the snapshot: a diagram page is a note, and its drawing would ride
+      // the first screen of every new device. Its preview rides it.
       `SELECT ${columns} FROM blocks b CROSS JOIN events_log_cache c ` +
       "ON c.user_id = :tenant AND c.entity = 'block' AND c.entity_id = b.id " +
+      "AND c.key NOT GLOB 'props.xel.*' " +
       "UNION ALL " +
       `SELECT ${columns} FROM links lk CROSS JOIN events_log_cache c ` +
       "ON c.user_id = :tenant AND c.entity = 'link' AND c.entity_id = lk.id " +

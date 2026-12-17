@@ -169,6 +169,9 @@ export interface BlockEditorApi {
   requestImage?: (key: string) => void
   /** Expand an image block's picture (the lightbox). */
   openImage?: (id: string) => void
+  /** Open a diagram as its page (docs/diagrams.md): the row focused, its
+   * drawing above its children. */
+  openDiagram?: (key: string) => void
   /** Put a board at this row (the slash menu's "Board", docs/boards.md):
    * one that exists, or a new one, as the picker decides — with the row's
    * text as the pick leaves it (the `/phrase` gone), written first as its
@@ -561,14 +564,16 @@ export function BlockItem({
       api.requestBoard?.(occurrence.key, result.text)
       return
     }
-    if (result.type !== undefined && !defOf(result.type).turnInto) {
+    if (result.type !== undefined && result.type !== "diagram" && !defOf(result.type).turnInto) {
       // A row that is not a type change (an image asks for a file): the
       // `/phrase` goes, and the picker decides what (if anything) is added.
       api.onBlockChange(block.id, { text: result.text }, "structural")
       api.requestImage?.(occurrence.key)
       return
     }
-    // Its own undo step, so Cmd/Ctrl+Z puts the typed `/phrase` back.
+    // Its own undo step, so Cmd/Ctrl+Z puts the typed `/phrase` back. A
+    // diagram is made here too: the row becomes one, its text the title,
+    // and a click on it opens it to draw (docs/diagrams.md).
     api.onBlockChange(
       block.id,
       result.type !== undefined ? { text: result.text, type: result.type } : { text: result.text },

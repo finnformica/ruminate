@@ -45,7 +45,11 @@ function changelogVersion(): string {
 export default defineConfig({
   // A string small enough to sit in the app bundle, so the dialog can decide
   // whether it has anything to show before fetching the changelog itself.
-  define: { __CHANGELOG_VERSION__: JSON.stringify(changelogVersion()) },
+  define: {
+    __CHANGELOG_VERSION__: JSON.stringify(changelogVersion()),
+    // Excalidraw's build asks which React it runs on (docs/diagrams.md).
+    "process.env.IS_PREACT": JSON.stringify("false"),
+  },
   test: {
     // Keep vitest out of transient agent worktrees (checked out under
     // `.claude/worktrees/` by Claude Code sessions), which otherwise get
@@ -98,6 +102,11 @@ export default defineConfig({
         // nowhere else to get them — without them the store never opens,
         // nothing loads, and nothing written is kept.
         globPatterns: ["**/*.{html,css,js,woff2,wasm}"],
+        // The diagram canvas's lazy chunk is precached with the rest (a
+        // diagram opens offline), and so are the fonts its default text
+        // uses (docs/diagrams.md). Its other fonts load when a drawing asks
+        // for one; its language packs are never used (the app is English).
+        globIgnores: ["excalidraw/fonts/{Virgil,Cascadia,Liberation,Lilita}/**", "**/locales/**"],
         // No `skipWaiting` in the worker: with registerType "prompt" the new
         // service worker must *wait* until the user clicks "Update Ruminate",
         // which posts SKIP_WAITING to the waiting worker and reloads.
@@ -130,6 +139,8 @@ export default defineConfig({
     // Per @sqlite.org/sqlite-wasm's docs: keep the wasm loader out of the dev
     // prebundle so its asset URLs resolve correctly.
     exclude: ["@sqlite.org/sqlite-wasm"],
+    // Excalidraw is ESM only and written for ES2022 (docs/diagrams.md).
+    esbuildOptions: { target: "es2022" },
   },
   build: {
     // This is a rich editor app (the full markdown/unified + block editor stack),

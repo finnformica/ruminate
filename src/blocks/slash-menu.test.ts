@@ -110,7 +110,16 @@ describe("slashMenuItems", () => {
       "Quote",
       "Code",
       "Query",
+      "Diagram",
     ])
+  })
+
+  test("offers a diagram by its name and its other words", () => {
+    for (const query of ["diag", "draw", "excalidraw", "sketch"]) {
+      expect(slashMenuItems(query, NOW)).toContainEqual(
+        expect.objectContaining({ kind: "block", type: "diagram" }),
+      )
+    }
   })
 
   test("date rows carry the resolved date", () => {
