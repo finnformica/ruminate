@@ -7,7 +7,7 @@ import {
   CHILD_KIND,
   CORPUS_ROOT_ID,
   buildGraphSnapshot,
-  isNoteType,
+  wasNoteType,
   isRootHeld,
   noteDoc,
   type GraphSnapshot,
@@ -167,7 +167,7 @@ function readLog(log: readonly LoggedKeyEvent[]): Read {
   for (const event of log) {
     if (!isSnapshot(event) || event.entity !== "block") continue
     if (event.action === "create" && typeof event.value === "number") tombstones.add(editOf(event))
-    if (event.action === "set" && event.key === "type" && isNoteType(String(event.value))) {
+    if (event.action === "set" && event.key === "type" && wasNoteType(String(event.value))) {
       notes.add(editOf(event))
     }
   }
@@ -353,7 +353,7 @@ function graphOf(state: LogState): GraphSnapshot {
   }
   const before0035: LinkRow[] = []
   for (const node of rows.nodes) {
-    if (node.deleted_at !== undefined || named.has(node.id) || !isNoteType(node.type)) continue
+    if (node.deleted_at !== undefined || named.has(node.id) || !wasNoteType(node.type)) continue
     before0035.push({
       source_id: CORPUS_ROOT_ID,
       destination_id: node.id,

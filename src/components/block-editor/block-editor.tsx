@@ -5,7 +5,6 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 
 import type React from "react"
 import type { ClipboardEvent, FocusEvent, KeyboardEvent, MouseEvent, TouchEvent } from "react"
 import { isDatabaseModeAtom, newBlockMarkerAtom } from "../../global-state"
-import { isNoteType } from "../../data/graph"
 import { sharedOriginAtom } from "../../data/shared-mode"
 import { shareDialogAtom } from "../share-note-dialog"
 import type { Block, BlockDoc, ChangeHint } from "../../blocks/types"
@@ -53,6 +52,7 @@ import { useSetPinned } from "../../hooks/pins"
 import { rekeyFolds, type Folds } from "../../data/view-state"
 import { pinnedAtOfProps } from "../../data/pins"
 import { isHeading, leadingMarker, titlesFocus, typeOfMarker } from "../../blocks/markers"
+import { isNoteFamily } from "../../blocks/registry"
 import {
   movesOf,
   rowPivotOf,
@@ -140,6 +140,7 @@ function Subtree({
 
 import {
   emptyBlock,
+  insertBlocksAfter,
   insertBlocksAsFirstChildren,
   insertAfter,
   insertFirstChild,
@@ -270,10 +271,14 @@ function embeddedPasteFragment(
   /** The row pasted onto: the fragment lands as its block's first children. */
   targetKey: string,
   resolveBlocks?: (ids: string[]) => Record<string, string | null>,
+  /** The insertion parent's children when the fragment lands beside the
+   * row rather than under it (the notes page's top level); absent, the
+   * row's own children. */
+  siblings?: readonly string[],
 ): BlockDoc | null {
   const target = idOfKey(targetKey)
   // Direct children of the insertion parent (the twin check's scope).
-  const parentChildren = doc.blocks[target]?.children ?? []
+  const parentChildren = siblings ?? doc.blocks[target]?.children ?? []
 
   const roots = embedded.filter(
     (block) => !(block.id !== undefined && parentChildren.includes(block.id)),
@@ -427,6 +432,18 @@ function sameRoots(prev: BlockDoc, next: BlockDoc): boolean {
   )
 }
 
+/** Every root kept, in the same order, and more added — what a paste or a
+ * drop at the top level of the notes page does (`pasteRoots`). */
+function addsRoots(prev: BlockDoc, next: BlockDoc): boolean {
+  const kept = new Set(next.rootBlockIds)
+  const order = next.rootBlockIds.filter((id) => prev.rootBlockIds.includes(id))
+  return (
+    next.rootBlockIds.length > prev.rootBlockIds.length &&
+    prev.rootBlockIds.every((id) => kept.has(id)) &&
+    order.every((id, index) => id === prev.rootBlockIds[index])
+  )
+}
+
 /** Same roots in any order — a move among them (`movableRoots`). */
 function sameRootSet(prev: BlockDoc, next: BlockDoc): boolean {
   const ids = new Set(prev.rootBlockIds)
@@ -482,6 +499,7 @@ export function BlockEditor({
   onActivate,
   fixedRoots = false,
   movableRoots = false,
+  pasteRoots = false,
   tapOpens = false,
   emptyable = false,
   context,
@@ -630,6 +648,13 @@ export function BlockEditor({
    * refused.
    */
   movableRoots?: boolean
+  /**
+   * With `fixedRoots`, a paste or a drop may still add roots, never remove
+   * one: the notes page, where a row added at the top level becomes a page
+   * (docs/tenant-root.md, step 3). A select-mode paste onto a root row puts
+   * the blocks beside it, at the top level, not inside it.
+   */
+  pasteRoots?: boolean
   /**
    * A tap (or a click) on any row, at any depth, opens it by the focus path
    * (`focusBlock`, what F runs), in place of an edit or a selection: the
@@ -842,6 +867,9 @@ export function BlockEditor({
     setFocusState(request)
   }
   const rawHistory = useBlockHistory(onChange, knownBlock)
+  // Set while a paste or a drop commits: under `pasteRoots` those may add
+  // roots (`commitPasted`).
+  const pastingRef = useRef(false)
   // Under `fixedRoots` a change to the root list has nowhere to land (see the
   // prop): it is refused here, at the one funnel every edit goes through,
   // with a notice — so a split at the end of a matched block, a Backspace on
@@ -850,7 +878,11 @@ export function BlockEditor({
     ? {
         ...rawHistory,
         commit: (prev: BlockDoc, next: BlockDoc, op: BlockOp) => {
-          if (!sameRoots(prev, next) && !(movableRoots && sameRootSet(prev, next))) {
+          if (
+            !sameRoots(prev, next) &&
+            !(movableRoots && sameRootSet(prev, next)) &&
+            !(pasteRoots && pastingRef.current && addsRoots(prev, next))
+          ) {
             toast(FIXED_ROOTS_NOTICE)
             return
           }
@@ -858,6 +890,16 @@ export function BlockEditor({
         },
       }
     : rawHistory
+  /** Commit a paste's or a drop's step: the one edit `pasteRoots` lets add a
+   * root. */
+  const commitPasted = (prev: BlockDoc, next: BlockDoc) => {
+    pastingRef.current = true
+    try {
+      history.commit(prev, next, { type: "structural" })
+    } finally {
+      pastingRef.current = false
+    }
+  }
 
   // The view: the rows on screen, in order, indented by depth, folds applied
   // (`buildRows`). In focus under a title, the focused block leads as the view's
@@ -1995,7 +2037,7 @@ export function BlockEditor({
         nextKey = keyOf(parentKeyOf(key), image.id)
       }
       beginPendingImage(imageId, file)
-      history.commit(current, next, { type: "structural" })
+      commitPasted(current, next)
       current = next
       docRef.current = next
       setAnchorKey(null)
@@ -2205,7 +2247,7 @@ export function BlockEditor({
     const target = current.blocks[targetId]
     if (!target) return
     const whole = wholeTextLink(target.text)
-    const inPlace = whole !== null && whole.url === href && !isNoteType(target.type)
+    const inPlace = whole !== null && whole.url === href && !isNoteFamily(target.type)
     const text = (inPlace ? whole.title : title).trim()
     let next: BlockDoc
     let id: string
@@ -2326,7 +2368,7 @@ export function BlockEditor({
     if (previous === null || previous === focus?.key || readOnly) return
     const current = docRef.current
     const block = current.blocks[idOfKey(previous)]
-    if (!block || block.type === "code" || isNoteType(block.type)) return
+    if (!block || block.type === "code" || isNoteFamily(block.type)) return
     const text = linkifyPastedText(block.text)
     if (text === block.text) return
     history.commit(current, updateBlock(current, block.id, { text }), { type: "structural" })
@@ -2616,7 +2658,7 @@ export function BlockEditor({
       const lastPath = lastRoot === undefined ? [] : lastBlockPath(sub, lastRoot)
       const result = spliceBlocks(doc, key, sub)
       if (!result) return
-      history.commit(doc, result.doc, { type: "structural" })
+      commitPasted(doc, result.doc)
       // The pasted blocks took the row's place among its siblings. Every row
       // above the caret's is opened, so the caret is on screen.
       let lastKey = keyOf(parentKeyOf(key), result.lastId)
@@ -2884,6 +2926,18 @@ export function BlockEditor({
    * a big subtree lands as one line rather than dumping its whole tree into
    * the view, commit the step, and select the last root.
    */
+  const placeBeside = (target: string, sub: BlockDoc, current: BlockDoc) => {
+    const result = insertBlocksAfter(current, target, sub)
+    if (!result) return
+    for (const id of sub.rootBlockIds) {
+      if ((result.doc.blocks[id]?.children.length ?? 0) > 0)
+        setCollapsedState(siblingKey(target, id), true)
+    }
+    commitPasted(current, result.doc)
+    setAnchorKey(null)
+    setFocus(null)
+    setSelected(siblingKey(target, result.lastId))
+  }
   const placeUnder = (target: string, sub: BlockDoc, current: BlockDoc) => {
     const result = insertBlocksAsFirstChildren(current, idOfKey(target), sub)
     if (!result) return
@@ -2919,6 +2973,10 @@ export function BlockEditor({
     const text = event.clipboardData?.getData("text/plain") ?? ""
     const normalized = text.replace(/\r\n?/g, "\n")
     const targetId = idOfKey(target)
+    // On the notes page a page row is pasted beside, not into: the blocks
+    // land at the top level, and each becomes a page (`pasteRoots`).
+    const beside = pasteRoots && parentKeyOf(target) === null
+    const place = beside ? placeBeside : placeUnder
     // Pasting onto a selected block puts the content INSIDE it — in the graph
     // that is a link from the target down to what you pasted, which is what
     // "paste here" means when a block is the thing selected (a sibling would
@@ -2929,6 +2987,10 @@ export function BlockEditor({
       // flavor entirely.
       if (normalized.trim() === "") return
       const fresh = emptyBlock("text", normalized.replace(/\s*\n+\s*/g, " ").trim())
+      if (beside) {
+        place(target, { props: null, rootBlockIds: [fresh.id], blocks: { [fresh.id]: fresh } }, doc)
+        return
+      }
       const next = insertFirstChild(doc, targetId, fresh)
       if (next === doc) return
       setCollapsedState(target, false)
@@ -2948,7 +3010,7 @@ export function BlockEditor({
       if (embedded && embedded.length > 0) {
         // A block can't be put inside itself: that root is dropped, and when
         // it was the whole paste a toast says so.
-        const others = embedded.filter((block) => block.id !== targetId)
+        const others = beside ? embedded : embedded.filter((block) => block.id !== targetId)
         if (others.length === 0) {
           toast("A block can't be put inside itself")
           return
@@ -2956,14 +3018,20 @@ export function BlockEditor({
         // A Ruminate payload: link, duplicate, or skip per block — the
         // fragment arrives with its ids already settled, so it bypasses the
         // remint below (reminting would undo the link).
-        const fragment = embeddedPasteFragment(others, doc, target, resolveBlocks)
+        const fragment = embeddedPasteFragment(
+          others,
+          doc,
+          target,
+          resolveBlocks,
+          beside ? doc.rootBlockIds : undefined,
+        )
         if (!fragment) {
           // Every pasted block already hangs directly under the target: nothing
           // to do, but say so — a paste that does nothing looks broken.
           toast(others.length > 1 ? "Those blocks are already here" : "That block is already here")
           return
         }
-        placeUnder(target, fragment, doc)
+        place(target, fragment, doc)
         return
       }
       const converted = htmlToMarkdown(html)
@@ -2977,7 +3045,7 @@ export function BlockEditor({
     // that already exist here (content copied with its `id::` lines) are
     // reminted so the paste never clobbers an existing block.
     const sub = remintCollidingIds(sectionUnderHeadings(pasted.doc, pasted.headingLevels), doc)
-    placeUnder(target, sub, doc)
+    place(target, sub, doc)
   }
 
   // The rows a DOM text selection touches, in view order, each as one block

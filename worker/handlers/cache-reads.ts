@@ -98,24 +98,6 @@ export async function readRowsByIds(
   return rows.map(toRow)
 }
 
-/** The live blocks written in a note (`notes_id`), grouped. On the
- * `notes_id` index. */
-export async function readLiveWrittenIn(
-  tenant: TenantDb,
-  noteId: string,
-): Promise<CacheEntityState[]> {
-  const rows = await tenant.exec(
-    `SELECT * FROM (SELECT ${GROUPED} FROM events_log_cache n ` +
-      "CROSS JOIN events_log_cache c ON c.user_id = :tenant AND c.entity = 'block' " +
-      "AND c.entity_id = n.entity_id " +
-      "WHERE n.user_id = :tenant AND n.key = 'notes_id' AND n.value = json_quote(?1) " +
-      "AND c.value IS NOT NULL " +
-      "GROUP BY c.entity, c.entity_id) WHERE json_type(fields, '$.deleted') = 'null'",
-    [noteId],
-  )
-  return rows.map(groupedEntity)
-}
-
 /**
  * One hop DOWN from the rows of `v` (a column `id`): the live child links
  * out of each (`s`, the link's `source_id` row) and the live node at the far

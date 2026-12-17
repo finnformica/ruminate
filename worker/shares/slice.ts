@@ -85,7 +85,6 @@ export function shareViewOf(grant: ShareGrant): ShareView | null {
 
 /** What a slice node is now — the parts of it a push may not change. */
 export interface SliceNode {
-  notes_id: string | null
   props: string | null
 }
 
@@ -109,10 +108,7 @@ export async function closureIds(
   const nodes = new Map<string, SliceNode>()
   const liveRoots = new Set<string>()
   for (const row of rows.map(groupedEntity)) {
-    nodes.set(row.entity_id, {
-      notes_id: typeof row.fields.notes_id === "string" ? row.fields.notes_id : null,
-      props: derivedProps(row.fields),
-    })
+    nodes.set(row.entity_id, { props: derivedProps(row.fields) })
     // `granted` is the root when it is live, and `visible` starts from it.
     if (row.entity_id === view.rootId) liveRoots.add(row.entity_id)
   }
@@ -138,16 +134,8 @@ export async function sliceRows(
       "rows whole, its deleted row among them */",
     params,
   )
-  const inside = new Set(nodeRows.map((row) => String(row.entity_id)))
-  // `notes_id` names where a block was born, which can be a note outside
-  // the share (a block the owner mirrored in from elsewhere). An id
-  // outside the closure is never serialized, so it is blanked here.
   // A slice row carries no `seq`: the owner's cursor is the owner's.
-  const nodes = rowsOfGrouped(nodeRows, { live: true }).nodes.map(({ seq: _seq, ...row }) => {
-    if (row.notes_id === undefined || inside.has(row.notes_id)) return row
-    const { notes_id: _outside, ...rest } = row
-    return rest
-  })
+  const nodes = rowsOfGrouped(nodeRows, { live: true }).nodes.map(({ seq: _seq, ...row }) => row)
   const linkRows = await owner.exec(
     closureCte +
       `SELECT ${GROUPED} FROM visible v ${HOP_DOWN}` +
@@ -239,17 +227,16 @@ const changedOwnerProp = (
  *
  * - **Every row stays inside the slice.** A node row must name a node in
  *   the closure, or a NEW id (one the owner's partition has never held) that
- *   is anchored to the slice: written in a shared note (`notes_id` names a
- *   live root) or linked beneath a slice node in the same push. A link row
+ *   is anchored to the slice: linked beneath a slice node in the same push.
+ *   A link row
  *   must have both ends in the closure or among those new ids. Anything
  *   else — an id outside the slice, a tombstoned id revived from outside,
  *   an unanchored new row — refuses the WHOLE push, so nothing lands
  *   half-applied.
- * - **A row keeps its home and the owner's props.** A slice node keeps its
- *   home note (`notes_id`, which lands only on a new row) and the owner's
- *   own props (`OWNER_PROPS`); a new row never carries them. Its type is an
- *   edit like any other: `write` may make any block any type, a note or a
- *   board included, as the owner's own editor may.
+ * - **A row keeps the owner's props.** A slice node keeps the owner's own
+ *   props (`OWNER_PROPS`); a new row never carries them. Its type is an
+ *   edit like any other: `write` may make any block any type, a board
+ *   included, as the owner's own editor may.
  * - **Verbs.** A node tombstone needs `delete`; every other row needs
  *   `write`. Unlinking (a link tombstone) is an edit, not a delete: the
  *   block stays, in the owner's Unassigned basket.
@@ -311,16 +298,15 @@ export function planSliceWrite(
     }
   }
 
-  // A new node must be anchored: born in a shared note, or linked beneath
-  // the slice in this very push. Otherwise it would be an orphan the grantee
-  // dropped into the owner's corpus, visible to nobody.
+  // A new node must be anchored: linked beneath the slice in this very
+  // push. Otherwise it would be an orphan the grantee dropped into the
+  // owner's corpus, in nobody's view but the owner's Unassigned basket.
   for (const node of payload.nodes) {
     if (!newIds.has(node.id) || isTombstone(node)) continue
-    const bornInSlice = node.notes_id !== undefined && slice.roots.has(node.notes_id)
     const linkedIn = payload.links.some(
       (link) => !isTombstone(link) && link.destination_id === node.id && inside(link.source_id),
     )
-    if (!bornInSlice && !linkedIn) {
+    if (!linkedIn) {
       return refuse({
         status: 403,
         error: "outside_share",
@@ -368,9 +354,6 @@ export function planSliceWrite(
   const nodes = payload.nodes.map((node) => {
     const landed: NodeRow = { ...node, updated_at: clamp(node.updated_at) }
     if (isTombstone(node)) landed.deleted_at = clamp(node.deleted_at as number)
-    // An existing row keeps the home note it has; the landing statement
-    // keeps the stored value when none is sent.
-    if (slice.nodes.has(node.id)) delete landed.notes_id
     return landed
   })
   const links = payload.links.map((link) => {

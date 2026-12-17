@@ -64,15 +64,12 @@ grant, and that choice decides everything else:
 
 ### What is deliberately not in the slice
 
-- **The Unassigned basket.** The MCP scope includes blocks _written in_ a
-  granted note (`notes_id`) so an agent sees what the person sees. A share
-  does not: "downstream of the roots" is reachability, and a block the owner
-  removed from the outline is, from the grantee's side, gone. The grantee's
-  note page hides the basket for shared notes.
-- **`notes_id` values outside the closure.** A block the owner mirrored into
-  a shared note from a private one was _born_ in the private note, and its
-  `notes_id` would name that note's id. The slice blanks it. Nothing the
-  grantee receives names an id they cannot reach.
+- **The Unassigned basket.** There is one, the owner's, beneath their notes
+  page (docs/tenant-root.md, step 3). A share does not carry it:
+  "downstream of the roots" is reachability, and a block the owner removed
+  from the outline is, from the grantee's side, gone.
+- **`notes_id`.** The register is history (docs/tenant-root.md, step 3): a
+  slice carries none.
 - **Parents.** A link from the owner's private note into a shared block is
   the private note's row; the slice carries only links with both ends inside.
 
@@ -136,14 +133,12 @@ and is planned by a pure function (`planSliceWrite`), refused as a whole if
 any row would leave the slice:
 
 - A node row must name a node in the closure, or a **new** id — one the
-  owner's partition has never held — that is **anchored**: written in a shared
-  note (`notes_id` names a live root) or linked beneath a slice node in the
-  same push. An unanchored new row would be an orphan dropped into someone
+  owner's partition has never held — that is **anchored**: linked beneath a
+  slice node in the same push. An unanchored new row would be an orphan dropped into someone
   else's corpus, visible to nobody; a tombstoned id revived from outside would
   be a write to a row the grantee cannot see.
 - A link row must have both ends in the closure or among those new ids.
-- A row keeps its home note (`notes_id` lands only on a new row) and the
-  owner's own props — `font`, `width` (docs/metadata.md) — which a push may
+- A row keeps the owner's own props — `font`, `width` (docs/metadata.md) — which a push may
   carry unchanged but never change; a new row never carries them. A type is
   an edit like any other: `write` may make any block any type, a note or a
   board included, exactly as the owner's own editor may. No type is
@@ -203,13 +198,17 @@ someone else's rows does not belong in it. So shared notes live in memory
   page shows a notice with the owner and the verbs, renders read-only without
   `write`, and hides Rename, Delete and the basket as the verbs dictate. A
   shared block has no Pin: its props are the owner's.
-- **A shared block is a note here.** A root may be a block, and a block has
-  no page of its own to open; so on the way into the snapshot a root that is
-  not a note is given the note type. It lists in the sidebar, opens at
+- **A shared root is a page here: the slice rule.** A page of one's own is
+  a block the tenant root holds (docs/tenant-root.md), and a slice carries
+  no root of the owner's. So a slice has its own rule: its root is a page,
+  whatever its type — a note, or a block shared from its menu — named in the
+  merged graph (`GraphSnapshot.sharedRoots`), and its display kind is its
+  type, as for a page of one's own (a `board` opens as a board, a `tracker`
+  as a tracker, any other type as a note). It lists in the sidebar, opens at
   `/notes/<id>` with its text as the title and its children as the outline,
-  and searches like any note. A push puts the row's own type back while it
-  still carries the note type it is shown with, so the owner's block never
-  becomes a note by being shared; a type the grantee gave it lands as given.
+  and searches like any note. Nothing is retyped on the way in or out, so
+  the owner's block never becomes a note by being shared; a type the
+  grantee gives it lands as given.
 - **Reading a share without write**: the same block editor as the reader's
   own notes, with editing off (`BlockEditor.browse`): the highlight moves, a
   click highlights, folds open and close and are kept per device, the

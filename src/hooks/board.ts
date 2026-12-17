@@ -51,7 +51,7 @@ import {
   releasePendingImage,
   uploadImage,
 } from "../data/images"
-import { BOARD_TYPE, LEGACY_BOARD_PROP, NOTE_TYPE, parseProps } from "../data/graph"
+import { BOARD_TYPE, LEGACY_BOARD_PROP, PAGE_TYPE, parseProps } from "../data/graph"
 import { fetchLinkPreview } from "../data/link-previews"
 import { notePropsOps } from "../data/note-meta"
 import { applyOps, deleteBlockOps, type Op } from "../data/ops"
@@ -96,8 +96,9 @@ export function useMakeBoard(): (noteId: NoteId, create?: { title: string }) => 
 }
 
 /**
- * **Make this a note** (docs/boards.md): the board's root given the `note`
- * type back, and nothing else — the same rows, the same outline. The old
+ * **Make this a note** (docs/boards.md): the board's block given the plain
+ * page type (`PAGE_TYPE`), and nothing else — the same rows, the same
+ * outline. The old
  * `board` property is cleared with it, so a board from before
  * migrations/0020 stops being one too (`isLegacyBoard`; the key goes with
  * that helper).
@@ -110,7 +111,7 @@ export function useMakeNote(): (noteId: NoteId) => void {
       const snapshot = store.get(graphSnapshotAtom)
       if (!snapshot.nodes.has(noteId)) return
       apply([
-        { op: "setType", id: noteId, type: NOTE_TYPE },
+        { op: "setType", id: noteId, type: PAGE_TYPE },
         ...notePropsOps(noteId, { [LEGACY_BOARD_PROP]: null }, snapshot),
       ])
     },
@@ -121,8 +122,8 @@ export function useMakeNote(): (noteId: NoteId) => void {
 /**
  * A board (docs/boards.md) as the page draws it: whether the note is there,
  * its features as they stand, and its pictures — the ones the outline
- * reaches, in document order, and the ones in the note's Unassigned basket,
- * apart, as the note page draws the basket beneath the outline. Derived
+ * reaches, in document order, and the ones the board holds itself
+ * (Unassigned), apart. Derived
  * from the live graph, so an edit in the outline — or on another device —
  * is on the board at once.
  */
@@ -360,9 +361,9 @@ export function useBoardWrites(boardId: NoteId, exists: boolean): BoardWrites {
 
   const clearValue = React.useCallback(
     (value: BoardValue, imageId: string) => {
-      write(clearValueOps(store.get(graphSnapshotAtom), value.id, imageId))
+      write(clearValueOps(store.get(graphSnapshotAtom), boardId, value.id, imageId))
     },
-    [store, write],
+    [store, boardId, write],
   )
 
   // The Values editor's writes: a rename shows in the row, and a delete

@@ -14,7 +14,6 @@ import {
   BOARD_TYPE,
   childIdsOf,
   isLegacyBoard,
-  isNoteType,
   keyAtEnd,
   noteDoc,
   parentIdsOf,
@@ -23,10 +22,10 @@ import {
   sortKeyBetween,
   type GraphSnapshot,
 } from "./graph"
-import { unassignedIds } from "./basket"
 import type { NotesFeature, NotesSuggestion } from "./auto-notes"
 import type { TagFeature, TagSuggestion } from "./auto-tag"
 import { applyOps, deleteBlockOps, type Op } from "./ops"
+import { rootLinkOps } from "./tenant-root"
 
 /**
  * **Boards** (docs/boards.md): a note read as a wall of pictures, with a
@@ -36,10 +35,9 @@ import { applyOps, deleteBlockOps, type Op } from "./ops"
  * A board is a note whose root node is of type `board` (`BOARD_TYPE`):
  * made by **New board**, drawn with its own icon, opened on its own page.
  * Beneath that one type nothing here is a new kind of thing. Its pictures
- * are the image blocks written in the note: the ones its outline reaches,
- * and the ones nothing reaches yet, which sit in the note's Unassigned
- * basket (`basket.ts`) as any such block does. A picture added from the
- * board is written in the note with no parent, so it starts in the basket.
+ * are the image blocks its outline reaches. A picture added from the board
+ * is a child of the board itself, with no value yet: the board's own
+ * **Unassigned** pictures (`unassignedImageIds`).
  * A FEATURE is a direct child of the page whose props carry `feature`
  * (`FEATURE_PROP`: its type, whether it takes several values, and notes
  * for the model) and whose text is its label — the block is the
@@ -47,8 +45,9 @@ import { applyOps, deleteBlockOps, type Op } from "./ops"
  * block ("Mauritius" under "Location"), created the first time it is
  * picked; and setting a value on a picture is a `link` from the value
  * block to the picture — the same parent that select-mode paste gives a
- * block in the editor, and what takes the picture out of the basket.
- * Clearing its last value unlinks it, and the basket has it again. A LINK
+ * block in the editor — and the `unlink` from the board that takes it out
+ * of Unassigned. Clearing its last value links it under the board again
+ * (docs/tenant-root.md, step 3: there is no per-note basket). A LINK
  * feature's values are link blocks rather than bullets (docs/links.md):
  * the page a picture came from, as its card, with the pictures from that
  * page beneath it; nothing else about it differs. A board made before
@@ -57,7 +56,7 @@ import { applyOps, deleteBlockOps, type Op } from "./ops"
  * Features editor first touches them. So the outline shows exactly what
  * the board shows, a board can be written by hand in the outline and the
  * form picks it up, and nothing here is a rule of its own: it is the
- * editor's basket, read and written the editor's way.
+ * outline, read and written the editor's way.
  *
  * Every function is pure: a snapshot in, a batch of ops out, applied
  * through the one storage seam (`src/data/store.ts`) like the editor's.
@@ -294,10 +293,10 @@ export function boardFeature(
 }
 
 /**
- * The board's pictures, each once: every image block the outline reaches,
- * in document order, then the ones in the note's Unassigned basket —
- * written in the note, reached by nothing, so not yet given a value — most
- * recently changed first, as the basket lists them beneath the outline.
+ * The board's pictures, each once: every image block the outline reaches
+ * under a value or a block, in document order, then the board's Unassigned
+ * pictures — held by the board itself, so not yet given a value — most
+ * recently changed first.
  */
 export function boardImageIds(snapshot: GraphSnapshot, boardId: NoteId): string[] {
   const outline = outlineImageIds(snapshot, boardId)
@@ -306,9 +305,11 @@ export function boardImageIds(snapshot: GraphSnapshot, boardId: NoteId): string[
 }
 
 /** The image blocks the note's outline reaches, in document order, once
- * each — the rows a filter and a sort on the note can narrow. */
+ * each — the rows a filter and a sort on the note can narrow. A picture the
+ * board holds itself is Unassigned (`unassignedImageIds`), not here. */
 export function outlineImageIds(snapshot: GraphSnapshot, boardId: NoteId): string[] {
   const out: string[] = []
+  const unassigned = new Set(unassignedImageIds(snapshot, boardId))
   const seen = new Set<string>()
   const doc = noteDoc(boardId, snapshot)
   if (!doc) return out
@@ -317,7 +318,7 @@ export function outlineImageIds(snapshot: GraphSnapshot, boardId: NoteId): strin
     for (const id of ids) {
       const block = doc.blocks[id]
       if (!block || path.has(id)) continue
-      if (!seen.has(id) && snapshot.nodes.get(id)?.type === IMAGE_TYPE) {
+      if (!seen.has(id) && !unassigned.has(id) && snapshot.nodes.get(id)?.type === IMAGE_TYPE) {
         seen.add(id)
         out.push(id)
       }
@@ -330,13 +331,12 @@ export function outlineImageIds(snapshot: GraphSnapshot, boardId: NoteId): strin
   return out
 }
 
-/** The pictures in the note's Unassigned basket, most recently changed
- * first: image blocks written in the note that no note reaches. */
+/** The board's Unassigned pictures, most recently changed first: the image
+ * blocks the board holds itself, which no value has taken yet. */
 export function unassignedImageIds(snapshot: GraphSnapshot, boardId: NoteId): string[] {
   const ids: string[] = []
-  for (const id of unassignedIds(snapshot)) {
-    const node = snapshot.nodes.get(id)
-    if (node && node.type === IMAGE_TYPE && node.notes_id === boardId) ids.push(id)
+  for (const id of childIdsOf(snapshot, boardId)) {
+    if (snapshot.nodes.get(id)?.type === IMAGE_TYPE && !ids.includes(id)) ids.push(id)
   }
   const stamp = (id: string) => snapshot.nodes.get(id)?.updated_at ?? 0
   return ids.sort((a, b) => stamp(b) - stamp(a) || (a < b ? -1 : 1))
@@ -353,15 +353,31 @@ export function imageValues(
 }
 
 /**
- * A picture added from the board: an image block written in the note, with
- * no picture yet (`imageUploadedOps` fills it in when the bytes land, as
- * the editor does) and no parent, so it sits in the note's Unassigned
- * basket until a value takes it. Nothing when there is no such note to
- * write it in.
+ * A picture added from the board: an image block with no picture yet
+ * (`imageUploadedOps` fills it in when the bytes land, as the editor does),
+ * held by the board itself, last, so it is Unassigned until a value takes
+ * it. Nothing when there is no such board.
  */
 export function addImageOps(snapshot: GraphSnapshot, boardId: NoteId, imageId: string): Op[] {
   if (!isBoard(snapshot, boardId)) return []
-  return [{ op: "create", id: imageId, type: IMAGE_TYPE, text: "", props: null, notesId: boardId }]
+  return [
+    { op: "create", id: imageId, type: IMAGE_TYPE, text: "", props: null },
+    { op: "link", source: boardId, destination: imageId, sortKey: keyAtEnd(snapshot, boardId) },
+  ]
+}
+
+/** The link that puts a picture back under the board when the ops about to
+ * be applied leave it with no parent: the board's Unassigned again. */
+function backToBoardOps(
+  snapshot: GraphSnapshot,
+  boardId: NoteId,
+  imageId: string,
+  unlinked: ReadonlySet<string>,
+): Op[] {
+  if (parentIdsOf(snapshot, imageId).some((parent) => !unlinked.has(parent))) return []
+  return [
+    { op: "link", source: boardId, destination: imageId, sortKey: keyAtEnd(snapshot, boardId) },
+  ]
 }
 
 /** Where a picture was taken, as its block carries it: `lat`/`lon`. */
@@ -443,7 +459,7 @@ function featureKeys(snapshot: GraphSnapshot, boardId: NoteId, count: number): s
 }
 
 /** The block a feature is made as: a bullet carrying the prop, named by
- * its label, written in the note. */
+ * its label. */
 function featureBlockOp(boardId: NoteId, id: string, label: string, spec: FeatureSpec): Op {
   return {
     op: "create",
@@ -451,7 +467,6 @@ function featureBlockOp(boardId: NoteId, id: string, label: string, spec: Featur
     type: FEATURE_BLOCK_TYPE,
     text: label,
     props: propsJson(withFeatureSpec(null, spec)),
-    notesId: boardId,
   }
 }
 
@@ -482,8 +497,9 @@ export function defaultFeatureOps(snapshot: GraphSnapshot, boardId: NoteId): Op[
  * A board made from nothing — **New board**, or `/board` in a note
  * (docs/boards.md, "A board in a note"): its root node, typed `board` and
  * named by `title` (its id when the title is blank, as an untitled note
- * is), stamped as edited now, and the default features written onto it
- * (`defaultFeatureOps`), as one batch. Nothing when the id is taken.
+ * is), stamped as edited now, held by the root (a page, `rootLinkOps`), and
+ * the default features written onto it (`defaultFeatureOps`), as one
+ * batch. Nothing when the id is taken.
  */
 export function newBoardOps(snapshot: GraphSnapshot, boardId: NoteId, title: string): Op[] {
   if (snapshot.nodes.has(boardId)) return []
@@ -494,8 +510,9 @@ export function newBoardOps(snapshot: GraphSnapshot, boardId: NoteId, title: str
     text: title.trim() || boardId,
     props: propsJson({ updated_at: new Date().toISOString() }),
   }
+  const made = [create, ...rootLinkOps(snapshot, [boardId])]
   // The defaults, against the board as the batch so far leaves it.
-  return [create, ...defaultFeatureOps(applyOps(snapshot, [create], Date.now()), boardId)]
+  return [...made, ...defaultFeatureOps(applyOps(snapshot, made, Date.now()), boardId)]
 }
 
 /**
@@ -508,7 +525,7 @@ export function newBoardOps(snapshot: GraphSnapshot, boardId: NoteId, title: str
  */
 export function boardRow(snapshot: GraphSnapshot, boardId: NoteId): Block | null {
   const node = snapshot.nodes.get(boardId)
-  if (!node || !isNoteType(node.type)) return null
+  if (!node || !isBoard(snapshot, boardId)) return null
   const props = parseProps(node.props)
   return {
     id: boardId,
@@ -538,7 +555,7 @@ export interface BoardPlacement {
  * that removes the row only unlinks it again (`partsToOps`).
  *
  * Refused, as nothing: a parent or a board the graph lacks, a node that is
- * not a note root, a board under itself, and a board already under that
+ * not a board, a board under itself, and a board already under that
  * parent — one row per parent, so the picker's guard and this one agree.
  */
 export function linkBoardOps(
@@ -547,8 +564,7 @@ export function linkBoardOps(
   boardId: NoteId,
   placement: BoardPlacement = {},
 ): Op[] {
-  const board = snapshot.nodes.get(boardId)
-  if (!board || !isNoteType(board.type)) return []
+  if (!isBoard(snapshot, boardId)) return []
   if (parentId === boardId || !snapshot.nodes.has(parentId)) return []
   const links = snapshot.childLinks.get(parentId) ?? []
   if (links.some((link) => link.destination_id === boardId)) return []
@@ -730,7 +746,7 @@ export function setValueOps(
     } else {
       valueId = blockId()
       ops.push(
-        { op: "create", id: valueId, ...made, notesId: boardId },
+        { op: "create", id: valueId, ...made },
         {
           op: "link",
           source: featureId,
@@ -759,6 +775,10 @@ export function setValueOps(
       destination: imageId,
       sortKey: existed ? keyAtEnd(snapshot, valueId) : sortKeyBetween(null, null),
     })
+  }
+  // A value takes the picture out of the board's Unassigned.
+  if (childIdsOf(snapshot, boardId).includes(imageId)) {
+    ops.push({ op: "unlink", source: boardId, destination: imageId })
   }
   return ops
 }
@@ -913,17 +933,20 @@ export function notesSuggestionOps(
  * A picture back to how it was uploaded — the inspector's **Reset**: its
  * caption cleared and every value taken off, all features at once, one
  * batch with one Undo. The values stay for the other pictures; a picture
- * left with no parent is back in the basket. Nothing when it has no
- * caption and carries no value.
+ * left with no parent is back in the board's Unassigned. Nothing when it
+ * has no caption and carries no value.
  */
 export function resetImageOps(snapshot: GraphSnapshot, boardId: NoteId, imageId: string): Op[] {
   if (!isBoard(snapshot, boardId)) return []
   const ops: Op[] = [...setCaptionOps(snapshot, imageId, "")]
+  const cleared = new Set<string>()
   for (const state of boardFeatures(snapshot, boardId)) {
     for (const value of imageValues(snapshot, state, imageId)) {
-      ops.push(...clearValueOps(snapshot, value.id, imageId))
+      ops.push({ op: "unlink", source: value.id, destination: imageId })
+      cleared.add(value.id)
     }
   }
+  if (cleared.size > 0) ops.push(...backToBoardOps(snapshot, boardId, imageId, cleared))
   return ops
 }
 
@@ -966,8 +989,8 @@ export function renameValueOps(
  * A value deleted from the Values editor: the block's own delete
  * (`deleteBlockOps`, the outline's Delete), so the value goes from the
  * feature and off every picture that carried it, as one batch — a picture
- * left with no parent is back in the basket, as a clear leaves it; one
- * with other values keeps them. A tombstone has no way back, so the editor
+ * left with no parent is back in the board's Unassigned, as a clear leaves
+ * it; one with other values keeps them. A tombstone has no way back, so the editor
  * asks first. Nothing for a value that is not the feature's.
  */
 export function deleteValueOps(
@@ -978,14 +1001,28 @@ export function deleteValueOps(
 ): Op[] {
   const state = boardFeature(snapshot, boardId, featureId)
   if (!state || !state.values.some((value) => value.id === valueId)) return []
-  return deleteBlockOps(valueId, snapshot)
+  const gone = new Set([valueId])
+  return [
+    ...deleteBlockOps(valueId, snapshot),
+    ...valueImageIds(snapshot, valueId).flatMap((id) =>
+      backToBoardOps(snapshot, boardId, id, gone),
+    ),
+  ]
 }
 
 /** Take a value back off a picture. The value stays for the others; a
- * picture left with no parent is back in the basket. */
-export function clearValueOps(snapshot: GraphSnapshot, valueId: string, imageId: string): Op[] {
+ * picture left with no parent is back in the board's Unassigned. */
+export function clearValueOps(
+  snapshot: GraphSnapshot,
+  boardId: NoteId,
+  valueId: string,
+  imageId: string,
+): Op[] {
   if (!parentIdsOf(snapshot, imageId).includes(valueId)) return []
-  return [{ op: "unlink", source: valueId, destination: imageId }]
+  return [
+    { op: "unlink", source: valueId, destination: imageId },
+    ...backToBoardOps(snapshot, boardId, imageId, new Set([valueId])),
+  ]
 }
 
 /**

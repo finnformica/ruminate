@@ -15,7 +15,6 @@ describe("figure layout props", () => {
     // A board is a row like a note's, not a figure.
     expect(isFigureType("board")).toBe(false)
     expect(isFigureType("text")).toBe(false)
-    expect(isFigureType("note")).toBe(false)
   })
 
   it("reads align and size leniently, and centres a figure that says nothing", () => {

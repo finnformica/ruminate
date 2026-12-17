@@ -43,7 +43,7 @@
 //
 // ## By stamp
 //
-// Each register of an entity — a block's `type`, `text`, `notes_id`, its
+// Each register of an entity — a block's `type`, `text`, its
 // liveness (`deleted`) and each `props.<name>`; a link's `sort_key` and
 // liveness — is a last-writer-wins register on the stamp of the event that
 // set it (`keyEventStamp`, src/data/hlc.ts; docs/event-only-sync.md). A

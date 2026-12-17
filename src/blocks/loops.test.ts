@@ -131,7 +131,7 @@ describe("a graph that holds a loop", () => {
   it("shows a detached loop in the basket via a promoted root", () => {
     const snapshot = loopedGraph()
     const detached = applyOps(snapshot, [{ op: "unlink", source: "n", destination: "a" }], 3)
-    expect(basketRootIds("n", detached)).toEqual(["a"])
-    expect(Object.keys(basketDoc("n", detached).blocks).sort()).toEqual(["a", "b", "c"])
+    expect(basketRootIds(detached)).toEqual(["a"])
+    expect(Object.keys(basketDoc(detached).blocks).sort()).toEqual(["a", "b", "c"])
   })
 })

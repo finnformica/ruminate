@@ -132,6 +132,16 @@ describe("toolsFor", () => {
     expect(names(grantOf({ permissions: "read", note_ids: null }))).not.toContain("create_note")
   })
 
+  it("lists promote_block and demote_block only for write + every-note scope", () => {
+    const names = (grant: Grant) => toolsFor(grant).map((tool) => tool.name)
+    const every = names(grantOf({ permissions: "read,write", note_ids: null }))
+    expect(every).toContain("promote_block")
+    expect(every).toContain("demote_block")
+    const scoped = names(grantOf({ permissions: "read,write", note_ids: JSON.stringify([ALPHA]) }))
+    expect(scoped).not.toContain("promote_block")
+    expect(scoped).not.toContain("demote_block")
+  })
+
   it("keeps a stable order, as the spec asks", () => {
     const grant = grantOf({})
     expect(toolsFor(grant).map((t) => t.name)).toEqual(TOOLS.map((t) => t.name))
@@ -264,7 +274,8 @@ describe("read_note", () => {
 
     expect(block).not.toHaveProperty("props")
     expect(block).not.toHaveProperty("childIds")
-    expect(block.writtenInNoteId).toBe(BETA)
+    // A block carries no home note (docs/tenant-root.md, step 3).
+    expect(block).not.toHaveProperty("writtenInNoteId")
   })
 
   it("reads only the top levels when asked, and says where it stopped", async () => {
@@ -367,15 +378,14 @@ describe("traversal", () => {
     expect(block.childIds).toHaveLength(2)
     expect(block.parentIds).toEqual([ALPHA])
     expect(block.noteIds).toEqual([ALPHA])
-    expect(block.writtenInNoteId).toBe(ALPHA)
-    // `type` says what it is; there is no second flag saying the same thing.
-    expect(block.type).not.toBe("note")
+    expect(block).not.toHaveProperty("writtenInNoteId")
   })
 
-  it("treats a note as a block too", async () => {
+  it("treats a note as a block too: a plain page is a `text` block the root holds", async () => {
     const block = await run(harness, grantOf({}), "get_block", { block_id: ALPHA })
-    expect(block.type).toBe("note")
+    expect(block.type).toBe("text")
     expect(block.text).toBe("Alpha")
+    expect(block.parentIds).toEqual([CORPUS_ROOT_ID])
   })
 })
 
@@ -597,8 +607,8 @@ describe("every collection is bounded", () => {
 
 describe("unassigned blocks", () => {
   /** Unlink ALPHA's only top-level row, which parks the heading and its
-   * children in the note's Unassigned section — the app's never-lose-work
-   * rule: nothing is deleted, it just falls out of reach. */
+   * children in the one Unassigned basket — the app's never-lose-work rule:
+   * nothing is deleted, it just falls out of reach. */
   async function orphanAlpha() {
     const heading = (await run(harness, grantOf({}), "list_children", { block_id: ALPHA }))
       .children[0]
@@ -606,8 +616,8 @@ describe("unassigned blocks", () => {
     return heading
   }
 
-  /** The basket is not free — it is a question about every block WRITTEN in
-   * the note, not about the blocks the outline returned — so it is asked for.
+  /** The basket is not free — it is a question about every block in the
+   * corpus, not about the blocks the outline returned — so it is asked for.
    * Every read below asks. */
   const basket = { include: ["unassigned"] }
 
@@ -649,11 +659,17 @@ describe("unassigned blocks", () => {
     expect(data.blocks).toEqual([])
   })
 
-  it("reports nothing for another note", async () => {
-    await orphanAlpha()
-    expect(
-      (await run(harness, grantOf({}), "read_note", { note_id: BETA, ...basket })).unassigned,
-    ).toEqual([])
+  it("is the one basket, the same whatever note is read", async () => {
+    const heading = await orphanAlpha()
+    const fromBeta = (await run(harness, grantOf({}), "read_note", { note_id: BETA, ...basket }))
+      .unassigned
+    expect(fromBeta.map((block: any) => block.id)).toContain(heading.id)
+  })
+
+  it("holds a demoted note that nothing else holds", async () => {
+    await run(harness, grantOf({}), "demote_block", { block_id: BETA })
+    const data = await run(harness, grantOf({}), "read_note", { note_id: ALPHA, ...basket })
+    expect(data.unassigned.map((block: any) => block.id)).toContain(BETA)
   })
 
   it("stops reporting a block once it is linked back into the outline", async () => {
@@ -718,23 +734,26 @@ describe("note scope", () => {
     expect(await textsOf(grantOf({}), BETA)).toContain("beta content #home")
   })
 
-  it("sees an Unassigned block of its note, AND what hangs beneath it", async () => {
-    // Make one: unlink the heading, which leaves it and its
-    // children out of reach but still written in ALPHA — the note's basket,
-    // which the person still sees at the foot of the note.
+  it("sees none of the Unassigned basket: it is the root's, not the note's", async () => {
+    // Unlink the heading, which leaves it and its children out of reach of
+    // every note: in the one basket beneath the notes page.
     const heading = (await run(harness, grantOf({}), "list_children", { block_id: ALPHA }))
       .children[0]
     const beneath = (await run(harness, grantOf({}), "list_children", { block_id: heading.id }))
       .children[0]
     await run(harness, grantOf({}), "unlink_block", { parent_id: ALPHA, block_id: heading.id })
 
-    // The basket root, and the block under it, are both still reachable.
-    expect((await run(harness, scoped(), "get_block", { block_id: heading.id })).text).toBe(
-      "Heading",
+    expect(await refuse(harness, scoped(), "get_block", { block_id: heading.id })).toMatch(
+      /No such block/,
     )
-    expect((await run(harness, scoped(), "get_block", { block_id: beneath.id })).id).toBe(
-      beneath.id,
+    expect(await refuse(harness, scoped(), "get_block", { block_id: beneath.id })).toMatch(
+      /No such block/,
     )
+    const read = await run(harness, scoped(), "read_note", {
+      note_id: ALPHA,
+      include: ["unassigned"],
+    })
+    expect(read.unassigned).toEqual([])
   })
 
   it("does not let the basket widen the scope to another note", async () => {
@@ -863,9 +882,12 @@ describe("create_note", () => {
     expect(childIdsOf(snapshot, CORPUS_ROOT_ID)).toEqual([ALPHA, BETA, data.noteId])
   })
 
-  it("defaults to a plain note", async () => {
+  it("defaults to a plain note: a `text` block the root holds", async () => {
     const data = await run(harness, grantOf({}), "create_note", { title: "Gamma" })
     expect(data.note.type).toBe("note")
+    const snapshot = await loadSnapshot(harness.tenant(USER))
+    expect(snapshot.nodes.get(data.noteId)?.type).toBe("text")
+    expect(snapshot.nodes.get(data.noteId)).not.toHaveProperty("notes_id")
   })
 
   it("makes a board or a tracker when `type` says so", async () => {
@@ -879,6 +901,14 @@ describe("create_note", () => {
       type: "tracker",
     })
     expect(tracker.note.type).toBe("tracker")
+    // Each held once by the root, last.
+    const snapshot = await loadSnapshot(harness.tenant(USER))
+    expect(childIdsOf(snapshot, CORPUS_ROOT_ID)).toEqual([
+      ALPHA,
+      BETA,
+      board.noteId,
+      tracker.noteId,
+    ])
   })
 
   it("adds blocks to the new note in the same call", async () => {
@@ -1033,23 +1063,28 @@ describe("create_blocks", () => {
     ).toMatch(/Metadata refused/)
   })
 
-  it("gives a new block the note it was written in", async () => {
+  it("writes no home note on a new block", async () => {
     const data = await run(harness, grantOf({}), "create_blocks", {
       parent_id: BETA,
       blocks: [{ text: "fresh" }],
     })
     const block = await run(harness, grantOf({}), "get_block", { block_id: data.blockIds[0] })
-    expect(block.writtenInNoteId).toBe(BETA)
+    expect(block).not.toHaveProperty("writtenInNoteId")
+    const snapshot = await loadSnapshot(harness.tenant(USER))
+    expect(snapshot.nodes.get(data.blockIds[0])).not.toHaveProperty("notes_id")
   })
 
-  it("inherits the note from the parent BLOCK, not just from a note", async () => {
-    const bullet = (await run(harness, grantOf({}), "read_note", { note_id: BETA })).blocks[0]
+  it("adds under any block, one in the Unassigned basket too", async () => {
+    const heading = (await run(harness, grantOf({}), "list_children", { block_id: ALPHA }))
+      .children[0]
+    await run(harness, grantOf({}), "unlink_block", { parent_id: ALPHA, block_id: heading.id })
     const data = await run(harness, grantOf({}), "create_blocks", {
-      parent_id: bullet.id,
+      parent_id: heading.id,
       blocks: [{ text: "nested" }],
     })
-    const block = await run(harness, grantOf({}), "get_block", { block_id: data.blockIds[0] })
-    expect(block.writtenInNoteId).toBe(BETA)
+    expect(
+      (await run(harness, grantOf({}), "list_children", { block_id: heading.id })).children,
+    ).toContainEqual(expect.objectContaining({ id: data.blockIds[0] }))
   })
 
   it("refuses a malformed block, naming the one that is wrong", async () => {
@@ -1399,6 +1434,85 @@ describe("get_image", () => {
     )
     expect(toolsFor(grantOf({ permissions: "write" })).map((tool) => tool.name)).not.toContain(
       "get_image",
+    )
+  })
+})
+
+// -----------------------------------------------------------------------------
+// A note is a position (docs/tenant-root.md, step 3)
+// -----------------------------------------------------------------------------
+
+describe("promote_block and demote_block", () => {
+  const headingOf = async () =>
+    (await run(harness, grantOf({}), "list_children", { block_id: ALPHA })).children[0]
+
+  it("promotes a nested block: the root holds it, last, and it stays where it was", async () => {
+    const heading = await headingOf()
+    const data = await run(harness, grantOf({}), "promote_block", { block_id: heading.id })
+    expect(data.blockId).toBe(heading.id)
+    const snapshot = await loadSnapshot(harness.tenant(USER))
+    expect(childIdsOf(snapshot, CORPUS_ROOT_ID)).toEqual([ALPHA, BETA, heading.id])
+    expect(childIdsOf(snapshot, ALPHA)).toEqual([heading.id])
+    // Its type is not touched: a promoted heading is a heading.
+    expect(snapshot.nodes.get(heading.id)?.type).toBe("h1")
+    const notes = (await run(harness, grantOf({}), "list_notes")).notes
+    expect(notes.map((note: any) => note.id)).toContain(heading.id)
+  })
+
+  it("demotes a note: the root lets it go, and nothing is deleted", async () => {
+    const heading = await headingOf()
+    await run(harness, grantOf({}), "promote_block", { block_id: heading.id })
+    const data = await run(harness, grantOf({}), "demote_block", { block_id: heading.id })
+    // Still held by ALPHA, so not in the basket.
+    expect(data.orphaned).toBe(false)
+    const snapshot = await loadSnapshot(harness.tenant(USER))
+    expect(childIdsOf(snapshot, CORPUS_ROOT_ID)).toEqual([ALPHA, BETA])
+    expect(childIdsOf(snapshot, ALPHA)).toEqual([heading.id])
+  })
+
+  it("demotes a note held by nothing else into the Unassigned basket", async () => {
+    const data = await run(harness, grantOf({}), "demote_block", { block_id: BETA })
+    expect(data.orphaned).toBe(true)
+    const notes = (await run(harness, grantOf({}), "list_notes")).notes
+    expect(notes.map((note: any) => note.id)).not.toContain(BETA)
+    expect(await textsOf(grantOf({}), ALPHA)).toContain("Heading")
+  })
+
+  it("refuses a note to promote and a block to demote, saying which", async () => {
+    const heading = await headingOf()
+    expect(await refuse(harness, grantOf({}), "promote_block", { block_id: ALPHA })).toMatch(
+      /already/,
+    )
+    expect(await refuse(harness, grantOf({}), "demote_block", { block_id: heading.id })).toMatch(
+      /not a note/,
+    )
+    expect(
+      await refuse(harness, grantOf({}), "promote_block", { block_id: "blk_nothing" }),
+    ).toMatch(/No such block/)
+  })
+
+  it("lets a note be linked under a block: one block in two places", async () => {
+    const heading = await headingOf()
+    await run(harness, grantOf({}), "link_block", { parent_id: heading.id, block_id: BETA })
+    const snapshot = await loadSnapshot(harness.tenant(USER))
+    expect(isRootHeld(snapshot, BETA)).toBe(true)
+    expect(childIdsOf(snapshot, heading.id)).toContain(BETA)
+  })
+
+  it("lets update_block retitle a plain note, but not change a board's kind", async () => {
+    await run(harness, grantOf({}), "update_block", { block_id: BETA, text: "Beta, retitled" })
+    expect((await run(harness, grantOf({}), "get_block", { block_id: BETA })).text).toBe(
+      "Beta, retitled",
+    )
+    const board = await run(harness, grantOf({}), "create_note", { title: "Wall", type: "board" })
+    expect(
+      await refuse(harness, grantOf({}), "update_block", { block_id: board.noteId, type: "ul" }),
+    ).toMatch(/is a board/)
+  })
+
+  it("refuses to delete a note with delete_block", async () => {
+    expect(await refuse(harness, grantOf({}), "delete_block", { block_id: BETA })).toMatch(
+      /delete_note/,
     )
   })
 })

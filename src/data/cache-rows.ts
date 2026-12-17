@@ -217,7 +217,6 @@ export function nodeRowOf(state: CacheEntityState): NodeRow {
   const deletedAt = deletedAtOf(state)
   if (deletedAt !== undefined) row.deleted_at = deletedAt
   if (state.seq !== null) row.seq = state.seq
-  if (typeof fields.notes_id === "string") row.notes_id = fields.notes_id
   return row
 }
 

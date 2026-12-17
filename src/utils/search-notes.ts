@@ -71,8 +71,8 @@ function testNoteFilter(filter: Filter, note: Note) {
       })
       break
     case "type":
-      // `note` is every note — every block the root holds, a board and a
-      // tracker too (docs/tenant-root.md); `board` and `tracker` are kinds.
+      // `board` and `tracker` are kinds; `note`, kept from before the note
+      // type went (docs/tenant-root.md, step 3), is every page.
       value = filter.values.some((type) => type === "note" || type === note.type)
       break
     case "in":

@@ -254,12 +254,12 @@ const graphed: BlockDoc = {
   rootBlockIds: ["a", "b"],
   upstream: [],
   blocks: {
-    n: { id: "n", type: "note", text: "Note", children: ["a", "b"], upstream: [] },
+    n: { id: "n", type: "text", text: "Note", children: ["a", "b"], upstream: [] },
     a: { id: "a", type: "ul", text: "a", children: ["s"], upstream: ["n"] },
     b: { id: "b", type: "ul", text: "b", children: [], upstream: ["n"] },
     s: { id: "s", type: "todo", text: "shared", children: [], upstream: ["a", "p"] },
     p: { id: "p", type: "ul", text: "p", children: ["s"], upstream: ["q"] },
-    q: { id: "q", type: "note", text: "Other", children: ["p"], upstream: [] },
+    q: { id: "q", type: "text", text: "Other", children: ["p"], upstream: [] },
   },
 }
 

@@ -221,29 +221,23 @@ export function useNoteDoc({
 }
 
 /**
- * A note's Unassigned basket (`src/data/basket.ts`): the blocks written in
- * the note that nothing reaches, as a doc, and the way back — the same shape as
- * `useNoteDoc`, over `basketToOps` instead of `docToOps`, so the basket's
- * rows edit exactly like the outline's. Empty (no roots) when every block
- * of the note is reached.
+ * The Unassigned basket (`src/data/basket.ts`): every block the root does
+ * not reach, as a doc, and the way back — the same shape as `useNoteDoc`,
+ * over `basketToOps` instead of `docToOps`, so the basket's rows edit
+ * exactly like the outline's. Empty (no roots) when the root reaches every
+ * block.
  */
-export function useBasketDoc(noteId: NoteId | undefined) {
+export function useBasketDoc() {
   const snapshot = useAtomValue(graphSnapshotAtom)
   const store = useStore()
   const apply = useApplyOps()
 
-  const doc = useMemo(
-    () => (noteId === undefined ? null : basketDoc(noteId, snapshot)),
-    [noteId, snapshot],
-  )
+  const doc = useMemo(() => basketDoc(snapshot), [snapshot])
 
   const setDoc = useCallback(
-    (next: BlockDoc) => {
-      if (noteId === undefined) return
-      apply(basketToOps(noteId, next, store.get(graphSnapshotAtom)))
-    },
-    [noteId, store, apply],
+    (next: BlockDoc) => apply(basketToOps(next, store.get(graphSnapshotAtom))),
+    [store, apply],
   )
 
-  return { doc, count: doc?.rootBlockIds.length ?? 0, setDoc }
+  return { doc, count: doc.rootBlockIds.length, setDoc }
 }

@@ -1,7 +1,7 @@
 # The tenant root: a note is a position
 
-Status: **step 2 of 3, 2026-12-15** (step 1 on 2026-12-13). Finn asked for the notion of a note as
-a special block type to go. A note is a **position**: a block is top level
+Status: **done: step 3 of 3, 2026-12-17** (step 1 on 2026-12-13, step 2 on
+2026-12-15). Finn asked for the notion of a note as a special block type to go. A note is a **position**: a block is top level
 when the tenant root holds it with a `child` link. This document is the
 model, the root id rule, what step 1 ships, what steps 2 and 3 will do, and
 the open questions with the default taken for each.
@@ -217,32 +217,119 @@ Where the code made step 2 differ from the plan:
 
 ## 5. Step 3: one kind of block
 
-- `notes_id` is not written or read. The register stays in the log as
-  history, and in the cache as rows nothing reads, until a later migration
-  drops the rows.
-- `isNoteType` goes. Where it meant "top level" the check is "the root holds
-  it"; where it meant "a board" or "a tracker" the check is the display
-  kind.
-- One Unassigned basket, under the notes page: every live block the root
-  does not reach through any chain of links. The per-note baskets go.
-- `NOTE_TYPE` (`note`) is a type with no meaning of its own. Whether it
-  stays as the type of a plain page, or such a block becomes `text`, is an
-  open question (section 6).
+Shipped 2026-12-17, with migration 0037. The root link is the only notion
+of a page. What it took:
+
+- **The `note` type is gone** from the type list (`BlockType`,
+  `BLOCK_TYPES`), the registry and the block kinds. A stored `note` reads as
+  `text` (`asBlockType`), so an older build's write still draws. A new plain
+  page is made with type `text` (`PAGE_TYPE`, `src/data/graph.ts`), its
+  title its text. Migration 0037 writes `type` = `text` for every live
+  `note` block through the event log (section 5.1).
+- **`notes_id` is not written or read.** A create writes three key events,
+  not four. The register stays in the log as history, in the cache as rows
+  nothing reads, and in the validators, which still accept it from a build
+  before step 3. The schema ladder keeps migration 0006 as it is.
+- **`isNoteType` is gone from every file.** "Top level" is `isRootHeld`
+  (or `opensAsNote`, which adds a shared slice's root). A board and a
+  tracker are display kinds by type (`isBoard`, `isTracker`,
+  `isNoteFamily`). The only reads of the old note types are history, through
+  `wasNoteType`: a calendar day folded before 0035, and the restore of a
+  delete made before 0035 (Recently deleted).
+- **A page is made by its root link** (`rootLinkOps`,
+  `src/data/tenant-root.ts`), which every maker writes with its `create`: a
+  title typed on an empty page (`docToOps`), New note, New board, a tracker,
+  a restore and the MCP server's `create_note`. `withRootLinks` at the write
+  seam is gone: a type no longer says a create is a page.
+- **One Unassigned basket**, beneath the notes page: every live block the
+  root does not reach through any chain of links (`unassignedIds`,
+  `basketRootIds`, `src/data/basket.ts`). The per-note baskets are gone. A
+  note page draws no basket.
+- **A paste or a drop at the top level of the notes page makes a page.**
+  The Root frame's editor takes `pasteRoots`: a select-mode paste onto a
+  top-level row puts the blocks beside it, at the top level, and an
+  edit-mode paste or a picture dropped there adds top-level rows. Each new
+  top-level row is a page where it landed (`rootLinksAt`, `rootToOps`). A
+  block Ruminate's clipboard carries keeps its id, so a cut and a paste
+  moves a block to the top level; a copy and a paste puts it in two
+  places. No other edit adds or removes a top-level row there. Promote and
+  Demote stay.
+- **MCP**: `promote_block` and `demote_block` reshape the tree as the two
+  gestures do. Search's `type:<block type>` matches blocks of that stored
+  type, as the client's does, and `root:yes` / `root:no` asks whether the
+  root holds a block (docs/mcp-server.md).
+- **Shared slices**: a slice carries no root of the owner's, so its rule is
+  its own: the slice's root is a page (`GraphSnapshot.sharedRoots`), whatever
+  its type, and its kind is its type, as for a page of one's own. The
+  owner's rows are never retyped: `asNotes` and `Slice.rootTypes` are gone
+  (docs/sharing.md).
+- **Icons**: a board and a tracker keep their kind's icon by type. A plain
+  page draws as its type's row, as any block does. Icons by block type are a
+  later change.
+
+### 5.1 Migration 0037
+
+`migrations/0037_note_type_goes.sql`, on D1, through the event log, the
+pattern of 0035 and 0036 (re-runnable, appends only, two-term compound
+SELECTs, its own stamp, device `migration:0037`):
+
+1. One `set` of `type` = `text` for every live block of type `note`. A
+   deleted `note` keeps its type: Recently deleted reads it for a delete
+   made before 0035.
+2. A link from its board for every picture a board added that no value has
+   taken (a live image whose `notes_id` names a live board, held by no live
+   block): the five events a `link` op writes, after the board's last
+   child. Before step 3 such a picture was found in the board's Unassigned
+   basket by `notes_id`; from step 3 the board holds it itself
+   (docs/boards.md).
+3. The cache rows, by stamp, and the `cache_seq` watermark.
+
+Rehearsed on the local copy of production from 2026-10-30: 17 `set` events
+over 5 tenants (5 for Finn's tenant), 0 board links, 0 live `note` blocks
+after it, the root's live links unchanged (20), every new cache row equal to
+its event, and 0 events on a second pass. The preview clone of the pull
+request is the proof on today's data.
+
+### 5.2 Where the code made step 3 differ from the plan
+
+- **Boards needed a home for untagged pictures.** A board found its
+  untagged pictures in its own basket by `notes_id`. With one basket and no
+  `notes_id`, a picture added from a board is a child of the board; a value
+  takes it from the board (`setValueOps` unlinks the board), and clearing its
+  last value, or deleting the value, puts it back under the board. The
+  board's Unassigned section is the pictures it holds itself.
+- **`reservedNoteIds` is gone.** It kept a row from taking another note's id.
+  A page is a block now, so a row with a page's id is that page in one more
+  place. `docToParts` still re-mints a row that claims the doc's own id.
+- **A restore made before step 2 found the note's basket by `notes_id`.**
+  It now takes the blocks of the delete's stamp that no live block holds,
+  when no other note shares the stamp.
+- **A pinned block opens in the first page that reaches it.** One no page
+  reaches is in the basket and is not in the Pinned list. A fresh device
+  lists a pinned block when its page is in the graph, not at the first
+  screen: the first screen carried the block's `notes_id`.
+- **Search does not repeat a page's title.** A page of type `text`, a board
+  and a tracker are found by title as notes; a page of another type (a
+  promoted heading) is also a block hit of its own type, as in step 2.
 
 ## 6. Open questions, with the default taken
 
-| #   | Question                                                       | Default                                                                                                                                               |
-| --- | -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | Root id: a constant, or derived from the user id?              | The constant `corpus_root`. The tenant column scopes it; a derived id adds a function every reader must agree on and buys nothing.                    |
-| 2   | Where a promoted block sits in the root's order.               | Last. A drag on the notes page moves it.                                                                                                              |
-| 3   | The type Promote writes in step 1.                             | `note`, only when the type is not a note kind. Temporary: step 2 stops it.                                                                            |
-| 4   | The type Demote writes in step 1.                              | `text`, only on a `note`. The block's old type is not remembered: a remembered type is a special case for a transition.                               |
-| 5   | A demoted note that nothing else holds.                        | It lands in the root's Unassigned basket (3.4), not deleted and not invisible.                                                                        |
-| 6   | Demote on a board or a tracker in step 1.                      | Not offered: without the root on the read side it changes nothing. Step 2 offers it on every top-level row (done).                                    |
-| 7   | Notes the MCP server makes between step 1 and step 2.          | Step 2's migration runs the backfill again; the Worker's row door writes the root link from then on.                                                  |
-| 8   | A note held by a block and by the root.                        | Both links stay. The block is in two places, as any multi-parent block is. The notes page lists it once.                                              |
-| 9   | The order the migration gives the notes the root did not hold. | Title order, after the held ones: the order the notes page shows today, so the page does not change on the day.                                       |
-| 10  | The stamp and clock of the migration's events.                 | The migration's own clock, so a revived root link wins over its tombstone. The calendar shows every note as changed on that day, once.                |
-| 11  | The `note` type after step 3.                                  | Stays as the type of a plain page, so the type registry and the markdown export are unchanged. Reopen if a plain page needs no type of its own.       |
-| 12  | Whether a device needs a new local ladder step.                | No. The events arrive by the ordinary pull and fold into the cache; a data migration on D1 has no local step (migrations/0016, 0020 set the pattern). |
-| 13  | Key events validation for the root block.                      | None beyond the general rules: the root is a block with a type and empty text. `validateProps` is per block type and the root has no props.           |
+| #   | Question                                                       | Default                                                                                                                                                 |
+| --- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Root id: a constant, or derived from the user id?              | The constant `corpus_root`. The tenant column scopes it; a derived id adds a function every reader must agree on and buys nothing.                      |
+| 2   | Where a promoted block sits in the root's order.               | Last. A drag on the notes page moves it.                                                                                                                |
+| 3   | The type Promote writes in step 1.                             | `note`, only when the type is not a note kind. Temporary: step 2 stops it.                                                                              |
+| 4   | The type Demote writes in step 1.                              | `text`, only on a `note`. The block's old type is not remembered: a remembered type is a special case for a transition.                                 |
+| 5   | A demoted note that nothing else holds.                        | It lands in the root's Unassigned basket (3.4), not deleted and not invisible.                                                                          |
+| 6   | Demote on a board or a tracker in step 1.                      | Not offered: without the root on the read side it changes nothing. Step 2 offers it on every top-level row (done).                                      |
+| 7   | Notes the MCP server makes between step 1 and step 2.          | Step 2's migration runs the backfill again; the Worker's row door writes the root link from then on.                                                    |
+| 8   | A note held by a block and by the root.                        | Both links stay. The block is in two places, as any multi-parent block is. The notes page lists it once.                                                |
+| 9   | The order the migration gives the notes the root did not hold. | Title order, after the held ones: the order the notes page shows today, so the page does not change on the day.                                         |
+| 10  | The stamp and clock of the migration's events.                 | The migration's own clock, so a revived root link wins over its tombstone. The calendar shows every note as changed on that day, once.                  |
+| 11  | The `note` type after step 3.                                  | Gone (Finn, 2026-12-15). A plain page is a `text` block the root holds; migration 0037 retypes the live `note` blocks. A stored `note` reads as `text`. |
+| 12  | Whether a device needs a new local ladder step.                | No. The events arrive by the ordinary pull and fold into the cache; a data migration on D1 has no local step (migrations/0016, 0020 set the pattern).   |
+| 13  | Key events validation for the root block.                      | None beyond the general rules: the root is a block with a type and empty text. `validateProps` is per block type and the root has no props.             |
+| 14  | How a block becomes a page without a menu.                     | By position: a paste or a drop at the top level of the notes page (section 5). Promote stays.                                                           |
+| 15  | Where a board's untagged picture lives.                        | Under the board itself; a value takes it, and clearing the last value puts it back (section 5.2).                                                       |
+| 16  | What a page is in a shared slice.                              | The slice's root, whatever its type; its kind is its type (section 5).                                                                                  |
+| 17  | The MCP search `type:` qualifier.                              | The block's stored type, as the client's; `root:yes` / `root:no` asks whether the root holds it.                                                        |

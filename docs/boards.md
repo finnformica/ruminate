@@ -12,10 +12,10 @@ and the ⋯ menu, where **Open note** opens the note beneath it.
 
 ## One type, and nothing else new in the data
 
-A board is a note whose root node is of type `board` rather than `note`
-(`BOARD_TYPE`, beside `NOTE_TYPE` in `src/data/graph.ts`;
-docs/graph-schema-v2.md). With the tracker's (docs/trackers.md) these are
-the note types — `NOTE_TYPES`, and `isNoteType` is the question — so
+A board is a page (a block the tenant root holds, docs/tenant-root.md)
+of type `board` (`BOARD_TYPE` in `src/data/graph.ts`;
+docs/graph-schema-v2.md). The type is its display kind, as `tracker` is a
+tracker's (docs/trackers.md); the root says it is a page, so
 everywhere a note is listed, counted,
 ordered, deleted, shared or walked, a board is one; the registry knows the
 type (`src/blocks/registry.ts`, the `note` family), so a board linked under
@@ -70,7 +70,7 @@ outline and the form picks them up.
 | on the board       | in the graph                                                                                                                                                                                                                                 |
 | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | the board          | a note whose root node is of type `board`                                                                                                                                                                                                    |
-| its pictures       | the image blocks written in the note (docs/images.md): the ones the outline reaches, and the ones in its Unassigned basket                                                                                                                   |
+| its pictures       | the image blocks the board's outline reaches (docs/images.md): under a value, and the ones the board holds itself (Unassigned)                                                                                                                   |
 | a feature          | a direct child of the page whose props carry `feature` (`FEATURE_PROP`, `src/data/boards.ts`): its type, whether a picture may carry several of its values, and what it means to the model. Its text is its label; the block is its identity |
 | a feature's values | the feature block's children, in order (`Mauritius`, `Lisbon` under `Location`)                                                                                                                                                              |
 | a picture's value  | a `child` link from the value block to the picture: the value is a second parent, exactly as copy and select-mode paste make                                                                                                                 |
@@ -227,8 +227,8 @@ them — the way to a link feature's, which has no picker.
 - **A delete** (`deleteValueOps`) is the outline's own Delete
   (`deleteBlockOps`) on the value block: it goes from the feature and off
   every picture that carried it, as one batch; a picture with other values
-  keeps them, and one nothing else holds is back in the Unassigned basket,
-  as a clear leaves it. A tombstone has no way back, so it asks first — the
+  keeps them, and one nothing else holds goes back under the board,
+  Unassigned, as a clear leaves it. A tombstone has no way back, so it asks first — the
   app's confirmation (docs/design-principles.md, Confirmation), naming the
   value and how many pictures it comes off, with a red **Delete**.
 
@@ -246,10 +246,12 @@ under a feature block is a picture, never a value.
 ## Reading
 
 The board's pictures are the note's own rows, read off the live graph: the
-ones the outline reaches, in document order (`outlineImageIds`), and the
-basket's beneath them, most recently changed first (`unassignedImageIds`),
-under an **Unassigned** heading — as the note page draws its basket beneath
-the outline.
+ones the outline reaches under a value or a block, in document order
+(`outlineImageIds`), and the ones the board holds itself beneath them, most
+recently changed first (`unassignedImageIds`), under an **Unassigned**
+heading. Before step 3 of docs/tenant-root.md these sat in the note's own
+Unassigned basket, found by the note they were written in (`notes_id`);
+migration 0037 linked each under its board.
 
 **Narrowing the wall is narrowing the note.** The header's Sort and Filter
 are the note page's own (`src/components/view-controls.tsx`), reading and
@@ -288,11 +290,10 @@ both (`testAncestorFilter`, `src/utils/block-search.ts`; docs/query-language.md,
 The filter's **words** — its text outside the qualifiers, set from the
 Filter menu's **Text** branch — are what searches captions: the engine
 fuzzy-matches them over each row's own text, which for a picture is its
-caption. The basket's pictures are in no index, so only the words reach
-them, matched with the engine's own matcher and threshold over the
-basket's captions directly (`useBoardMatches`); its qualifiers do not,
-as the note page draws its basket whole beneath a narrowed outline. An
-untagged picture is still found by what it says.
+caption. The Unassigned pictures are drawn apart from the narrowed
+outline, so only the words reach them, matched with the engine's own
+matcher and threshold over their captions directly (`useBoardMatches`);
+its qualifiers do not. An untagged picture is still found by what it says.
 
 ## Writing
 
@@ -302,8 +303,8 @@ Every write is a batch of ops through the one storage seam
 each):
 
 - **Adding a picture** (`addImageOps`) is the editor's own flow: an image
-  block with no picture yet, written in the note with no parent — the
-  basket's — drawing the file already in hand while the upload happens
+  block with no picture yet, held by the board itself — Unassigned —
+  drawing the file already in hand while the upload happens
   behind it; the asset id is written when it lands (`imageUploadedOps`), and
   a failed upload takes the row back out. The button, the camera, a drop
   anywhere on the page, or a paste. Whichever way it came, the first new
@@ -326,7 +327,9 @@ each):
   open, and says **No preview available** where the description would be. Signed out there is no session to fetch
   through, and the card keeps its address alone.
 - **Clearing a value** (`clearValueOps`) unlinks. The value stays for the
-  others; a picture left with no parent is back in the basket.
+  others; a picture left with no parent goes back under the board,
+  Unassigned. **Setting a value** (`setValueOps`) takes the picture from
+  the board, so a picture is Unassigned or under its values, never both.
 - **Renaming a value** (`renameValueOps`) sets its block's text, and
   **deleting one** (`deleteValueOps`) is the block's delete, off every
   picture that carried it — both from the Values editor (above, under

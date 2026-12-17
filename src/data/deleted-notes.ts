@@ -1,6 +1,6 @@
 import { isTombstoned, type LinkRow, type NodeRow } from "../../worker/handlers/replica-payload"
 import type { NoteId } from "../schema"
-import { CHILD_KIND, CORPUS_ROOT_ID, ROOT_TYPE, isNoteType, sortKeyBetween } from "./graph"
+import { CHILD_KIND, CORPUS_ROOT_ID, ROOT_TYPE, sortKeyBetween, wasNoteType } from "./graph"
 import { emittedNoteTitle } from "./note-identity"
 import type { Op } from "./ops"
 
@@ -18,11 +18,14 @@ import type { Op } from "./ops"
  *
  * Which blocks "were stamped with it": one flush can land several deletes
  * under one stamp, so the stamp alone is not enough. The blocks a note takes
- * with it are the ones it reaches and the ones written in it (its basket),
- * so a restore walks the retained links out from the note, and from the
- * basket's roots, taking only blocks that share the note's stamp — a block
- * deleted on its own earlier stays deleted, and a live block is left as it
- * is, still linked from the revived note as it was before.
+ * with it are the ones it reaches, so a restore walks the retained links
+ * out from the note, taking only blocks that share the note's stamp — a
+ * block deleted on its own earlier stays deleted, and a live block is left
+ * as it is, still linked from the revived note as it was before. A delete
+ * before step 2 of docs/tenant-root.md also took the note's basket, which
+ * no link reaches; it comes back by the stamp alone, when no other note
+ * shares it (the register that named the basket's note is history, and is
+ * not read).
  */
 
 /** The corpus rows a restore reads: `getAllRows` (views are not needed). */
@@ -60,7 +63,7 @@ function rootLinksIn(rows: CorpusRows): Map<string, boolean> {
  * the type of that time decides, so an old delete can still be undone.
  */
 const wasNote = (node: NodeRow, rootLinks: ReadonlyMap<string, boolean>) =>
-  rootLinks.get(node.id) ?? isNoteType(node.type)
+  rootLinks.get(node.id) ?? wasNoteType(node.type)
 
 /** The deleted notes the rows hold, newest deletion first. */
 export function deletedNotesOf(rows: CorpusRows): DeletedNote[] {
@@ -109,7 +112,6 @@ export function restoreNoteOps(noteId: NoteId, rows: CorpusRows): Op[] {
       type: node.type,
       text: node.text,
       props: node.props,
-      ...(node.notes_id ? { notesId: node.notes_id } : {}),
     })
   }
   for (const link of rows.links) {
@@ -123,8 +125,8 @@ export function restoreNoteOps(noteId: NoteId, rows: CorpusRows): Op[] {
       sortKey: link.sort_key,
     })
   }
-  // A note deleted before the root held every note comes back as a note:
-  // the root holds it, last in its order, as `withRootLinks` puts a new one.
+  // A note deleted before the root held every note comes back as a page:
+  // the root holds it, last in its order, as `rootLinkOps` puts a new one.
   if (!rootLinks.has(noteId)) {
     const root = nodes.get(CORPUS_ROOT_ID)
     if (!root || isTombstoned(root)) {
@@ -149,7 +151,7 @@ export function restoreNoteOps(noteId: NoteId, rows: CorpusRows): Op[] {
 
 /** The note and every block its delete took with it (see the module note):
  * the nodes sharing its stamp that the retained links reach from it or from
- * the roots of its basket — never another note (`wasNote`); a demoted note
+ * its basket by the stamp alone — never another note (`wasNote`); a demoted note
  * or board is a block, and comes back with the note that held it. */
 function revivedIdsOf(note: NodeRow, rows: CorpusRows): Set<string> {
   const stamp = note.deleted_at
@@ -164,11 +166,20 @@ function revivedIdsOf(note: NodeRow, rows: CorpusRows): Set<string> {
   }
   const revived = new Set<string>([note.id])
   const stack: string[] = [note.id]
-  for (const node of rows.nodes) {
-    if (node.notes_id !== note.id || node.deleted_at !== stamp || wasNote(node, rootLinks)) continue
-    if (revived.has(node.id)) continue
-    revived.add(node.id)
-    stack.push(node.id)
+  // The basket's roots: blocks of the stamp that no live block holds (a
+  // block deleted on its own from a live parent in the same flush is not).
+  const held = new Set<string>()
+  for (const link of rows.links) {
+    const source = nodes.get(link.source_id)
+    if (!isTombstoned(link) && source && !isTombstoned(source)) held.add(link.destination_id)
+  }
+  const batch = rows.nodes.filter((node) => node.deleted_at === stamp)
+  if (!batch.some((node) => node.id !== note.id && wasNote(node, rootLinks))) {
+    for (const node of batch) {
+      if (revived.has(node.id) || held.has(node.id) || wasNote(node, rootLinks)) continue
+      revived.add(node.id)
+      stack.push(node.id)
+    }
   }
   while (stack.length > 0) {
     const id = stack.pop() as string

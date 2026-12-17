@@ -122,6 +122,7 @@ export function BlockNoteEditor({
   onPivot,
   fixedRoots,
   movableRoots,
+  pasteRoots,
   tapOpens,
 }: {
   doc: BlockDoc
@@ -207,6 +208,9 @@ export function BlockNoteEditor({
    * Root frame's note rows (`BlockEditor.fixedRoots`, `movableRoots`). */
   fixedRoots?: boolean
   movableRoots?: boolean
+  /** A paste or a drop may add roots (`BlockEditor.pasteRoots`): the notes
+   * page, where such a row becomes a page. */
+  pasteRoots?: boolean
   /** A tap on a row opens it (`BlockEditor.tapOpens`): every row of the
    * Root frame, as Settings → Editor asks. */
   tapOpens?: boolean
@@ -487,6 +491,7 @@ export function BlockNoteEditor({
       onEditingChange={onEditingChange}
       fixedRoots={fixedRoots}
       movableRoots={movableRoots}
+      pasteRoots={pasteRoots}
       tapOpens={tapOpens}
     />
   )

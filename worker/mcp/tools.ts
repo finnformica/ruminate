@@ -52,18 +52,18 @@ import { generateNKeysBetween } from "fractional-indexing"
 import { blockId } from "../../src/blocks/id"
 import { imagePropsOf } from "../../src/blocks/image"
 import {
-  isNoteType,
+  BOARD_TYPE,
   isRootHeld,
-  NOTE_TYPE,
-  NOTE_TYPES,
+  PAGE_TYPE,
   parseProps,
   propsJson,
   sortKeyBetween,
+  TRACKER_TYPE,
   type GraphSnapshot,
 } from "../../src/data/graph"
 import { propsEqual, validateProps } from "../../src/data/key-events"
 import { newBoardOps } from "../../src/data/boards"
-import { withRootLinks } from "../../src/data/tenant-root"
+import { demoteOps, promoteOps, rootLinkOps } from "../../src/data/tenant-root"
 import { newTrackerOps } from "../../src/data/tracker"
 import { noteFromNode } from "../../src/data/note-meta"
 import { generateNoteId } from "../../src/utils/note-id"
@@ -318,19 +318,21 @@ const depthArg = (least: 0 | 1, fallback: number, description: string) => {
  * The division is not about how big each answer is — `blockCount` is one
  * number — it is about what has to be READ to produce it. Every one of these
  * is a fact about every block in the note: its size, the to-dos anywhere in
- * it, its headings, and which of the blocks
- * written in it nothing links to any more. None can be known from the note's
- * own row or from the blocks `depth` and `limit` asked for.
+ * it, its headings — and the corpus's Unassigned basket, which is a fact
+ * about every block there is. None can be known from the note's own row or
+ * from the blocks `depth` and `limit` asked for.
  *
  * So `read_note` costs what it returns, and an agent that wants more says so.
  * That is the difference between a `depth` an agent can rely on and a `depth`
  * that bounds the response while the call reads the note anyway.
  *
  * `unassigned` is in this list for the same reason as the rest, and it is the
- * one that looks like it should not be: the section is usually empty and
- * always small. But "which blocks written in this note does no note reach?"
- * can only be answered by looking at every block written in it — the emptiness
- * is what you learn by paying, not a reason not to pay.
+ * one that looks like it should not be: the basket is usually empty and
+ * always small. But "which blocks does the root not reach?" can only be
+ * answered by looking at every block — the emptiness is what you learn by
+ * paying, not a reason not to pay. There is one basket (docs/tenant-root.md,
+ * step 3), the same whatever note is read, and a note-scoped token sees none
+ * of it.
  */
 const INCLUDABLE = ["counts", "tasks", "headings", "unassigned"] as const
 
@@ -353,7 +355,10 @@ const includeArg = () =>
         "Extra parts of the note: `counts` (`blockCount`, its true size), " +
         "`tasks`, `headings`, `unassigned`. Each is a fact about EVERY block in " +
         "the note, so asking for any of them reads the whole note however small " +
-        "a `depth` you gave. Omit unless you need them.",
+        "a `depth` you gave. `unassigned` is the corpus's one Unassigned basket " +
+        "(every block no note reaches), the same whatever note you read; it " +
+        "reads the whole corpus, and is empty for a token scoped to notes. Omit " +
+        "unless you need them.",
     })
 
 /** A 0-based position among a parent's children. Omitted = the end. */
@@ -390,10 +395,17 @@ const preview = (text: string, words = 20): string => {
   return parts.length > words ? `${parts.slice(0, words).join(" ")}…` : parts.join(" ")
 }
 
-/** The block types a tool may write. `note` and `board` are not among
- * them: a note is made by a person, never by an agent (docs/mcp-server.md),
- * so no tool can mint one by naming the type. */
-const WRITABLE_TYPES = BLOCK_TYPES.filter((type) => !isNoteType(type))
+/** The display kinds of a page (docs/tenant-root.md): a board's and a
+ * tracker's type is what it opens as, so no block tool writes or changes
+ * one — `create_note` makes them. */
+const isKindType = (type: string): boolean => type === BOARD_TYPE || type === TRACKER_TYPE
+
+/** The kinds `create_note` makes: `note` is a plain page (a `text` block the
+ * root holds), `board` and `tracker` the two display kinds. */
+const NOTE_KINDS = ["note", "board", "tracker"] as const
+
+/** The block types a tool may write: every type but the two display kinds. */
+const WRITABLE_TYPES = BLOCK_TYPES.filter((type) => !isKindType(type))
 
 const blockTypeArg = (description: string) =>
   z.optional(
@@ -608,9 +620,6 @@ function linkable(context: ToolRunContext, parentId: string, blockId: string): T
   if (parentId === blockId) {
     return { ok: false, message: "A block cannot be put under itself." }
   }
-  if (isNoteType(nodeOf(graph, blockId)?.type ?? "")) {
-    return { ok: false, message: `${blockId} is a note; a note cannot be linked under a block.` }
-  }
   return sharedOutsideScope(context, blockId)
 }
 
@@ -638,8 +647,8 @@ function keyAt(
 }
 
 /**
- * The ops that add `specs` under `into`, nesting as `children` names,
- * every new block written in `notesId` — what `create_blocks` plans for an
+ * The ops that add `specs` under `into`, nesting as `children` names —
+ * what `create_blocks` plans for an
  * existing parent, and what `create_note` plans for the note it is minting
  * in the same call. Takes a plain `GraphSnapshot` rather than a `ScopedGraph`
  * so `create_note` can plan against a snapshot it built locally (the note
@@ -652,7 +661,6 @@ function keyAt(
 function blockCreateOps(
   snapshot: GraphSnapshot,
   into: string,
-  notesId: string,
   specs: NewBlock[],
   index: number | undefined,
 ): { ops: Op[]; created: string[] } {
@@ -679,7 +687,6 @@ function blockCreateOps(
         type: block.type ?? "text",
         text: block.text,
         props: propsJson(block.props ?? null),
-        notesId,
       })
       ops.push({ op: "link", source: parentId, destination: id, sortKey: keys[i] })
       const children = block.children ?? []
@@ -726,9 +733,6 @@ const blockOut = (graph: ScopedGraph, id: string, extra: Record<string, unknown>
     ...(props && Object.keys(props).length > 0 ? { props } : {}),
     ...(childIds.length > 0 ? { childIds } : {}),
     ...(all.length > childIds.length ? { childCount: all.length, hasMoreChildren: true } : {}),
-    // The note the block was written in — where it shows if nothing links to
-    // it any more. Absent for notes and for rows older than migration 0006.
-    ...(row.notes_id === undefined ? {} : { writtenInNoteId: row.notes_id }),
     updatedAt: row.updated_at,
     ...extra,
   }
@@ -1339,7 +1343,7 @@ export const TOOLS: ToolDef[] = [
         },
         text:
           parents.total === 0
-            ? `Nothing holds ${id}. It shows in its note's Unassigned basket.`
+            ? `Nothing holds ${id}. It shows in the Unassigned basket under the notes page.`
             : parents.page
                 .map((parent) => `${parent.id} (${parent.type})  ${preview(parent.text, 14)}`)
                 .join("\n") +
@@ -1375,14 +1379,16 @@ export const TOOLS: ToolDef[] = [
           .register(z.globalRegistry, { description: "The note's title." }),
         type: z
           ._default(
-            z.enum(NOTE_TYPES, {
+            z.enum(NOTE_KINDS, {
               error: (issue) =>
-                `must be one of ${NOTE_TYPES.join(", ")} (got ${JSON.stringify(issue.input)}).`,
+                `must be one of ${NOTE_KINDS.join(", ")} (got ${JSON.stringify(issue.input)}).`,
             }),
             "note",
           )
           .register(z.globalRegistry, {
-            description: "The note's kind: `note`, `board` or `tracker`. Defaults to `note`.",
+            description:
+              "The note's kind: `note` (a plain page, a `text` block), `board` or " +
+              "`tracker`. Defaults to `note`.",
           }),
         blocks: z.optional(
           z.array(NewBlockSchema, "must be an array of blocks.").register(z.globalRegistry, {
@@ -1407,11 +1413,7 @@ export const TOOLS: ToolDef[] = [
       // The exact write a person's own "New note" / "New board" / "New
       // tracker" path makes (`useCreateNote`, `newBoardOps`, `newTrackerOps`)
       // — a board also gets its default features, as theirs does.
-      // With its root link (`withRootLinks`, docs/tenant-root.md): the note
-      // is a note in the graph the summary below is read from, not only in
-      // the rows the row door writes.
-      const noteOps: Op[] = withRootLinks(
-        graph.snapshot,
+      const madeOps: Op[] =
         type === "board"
           ? newBoardOps(graph.snapshot, id, title)
           : type === "tracker"
@@ -1420,12 +1422,19 @@ export const TOOLS: ToolDef[] = [
                 {
                   op: "create",
                   id,
-                  type: NOTE_TYPE,
+                  type: PAGE_TYPE,
                   text: title,
                   props: propsJson({ updated_at: new Date().toISOString() }),
                 },
-              ],
-      )
+              ]
+      // With its root link (`rootLinkOps`, docs/tenant-root.md): the root
+      // holding it is what makes it a note, in the graph the summary below is
+      // read from and in the rows the row door writes. Planned after the
+      // create, so a maker that links it already adds nothing here.
+      const noteOps: Op[] = [
+        ...madeOps,
+        ...rootLinkOps(applyOps(graph.snapshot, madeOps, context.now), [id]),
+      ]
 
       // `blocks` is planned against the note AFTER its own creation —
       // AND, for a board, its default features — so a block this call
@@ -1434,8 +1443,7 @@ export const TOOLS: ToolDef[] = [
       // holds, and before this point `id` holds nothing yet.
       const afterCreate = applyOps(graph.snapshot, noteOps, context.now)
       const specs = args.blocks ?? []
-      const blockOps =
-        specs.length > 0 ? blockCreateOps(afterCreate, id, id, specs, undefined).ops : []
+      const blockOps = specs.length > 0 ? blockCreateOps(afterCreate, id, specs, undefined).ops : []
 
       const ops = [...noteOps, ...blockOps]
       const written = await applyOpsToReplica(context.tenant, graph.snapshot, ops, context.now)
@@ -1492,27 +1500,12 @@ export const TOOLS: ToolDef[] = [
 
       const parent = nodeOf(graph, parentId)
       if (!parent) return { ok: false, message: BLOCK_OUT_OF_SCOPE }
-      if (!isNoteType(parent.type)) {
+      if (!isRootHeld(graph.snapshot, parentId)) {
         const refusal = sharedOutsideScope(context, parentId)
         if (refusal) return refusal
       }
 
-      // The note a new block is "written in" (`notes_id`, migration 0006) —
-      // where it shows if it ever falls out of the outline. A block added
-      // under a note belongs to that note; one added under a block inherits
-      // the note that block was written in, which is what the editor does
-      // when you press Enter.
-      const notesId = isNoteType(parent.type) ? parent.id : parent.notes_id
-      if (notesId === undefined) {
-        return {
-          ok: false,
-          message:
-            `${parentId} does not belong to a note, so a block added under it ` +
-            `would have nowhere to live.`,
-        }
-      }
-
-      const { ops, created } = blockCreateOps(graph.snapshot, parentId, notesId, specs, index)
+      const { ops, created } = blockCreateOps(graph.snapshot, parentId, specs, index)
 
       const written = await applyOpsToReplica(context.tenant, graph.snapshot, ops, context.now)
       return {
@@ -1607,10 +1600,10 @@ export const TOOLS: ToolDef[] = [
 
       const row = nodeOf(graph, id)
       if (!row) return { ok: false, message: BLOCK_OUT_OF_SCOPE }
-      if (isNoteType(row.type)) {
+      if (isKindType(row.type)) {
         return {
           ok: false,
-          message: `${id} is a note, not a block. Retitle it with \`update_note\`.`,
+          message: `${id} is a ${row.type}, not a block. Retitle it with \`update_note\`.`,
         }
       }
       // "Something to change" is a rule about the call, and could live in the
@@ -1713,7 +1706,7 @@ export const TOOLS: ToolDef[] = [
     title: "Take a block out of one place",
     description:
       "Remove a block from under one parent. The block is NOT deleted: if that " +
-      "was the only place it appeared, it goes to its note's Unassigned section " +
+      "was the only place it appeared, it goes to the Unassigned basket " +
       "(see `read_note`), with everything beneath it, where it can be linked " +
       "back. If it also appears elsewhere, it simply stays there. To delete a " +
       "block for good, use `delete_block`.",
@@ -1748,8 +1741,72 @@ export const TOOLS: ToolDef[] = [
         ok: true,
         data: { parentId, blockId, orphaned, rowsWritten: written.nodes + written.links },
         text: orphaned
-          ? `Unlinked ${blockId}; it is now in its note's Unassigned section.`
+          ? `Unlinked ${blockId}; it is now in the Unassigned basket.`
           : `Unlinked ${blockId} from ${parentId}; it still appears elsewhere.`,
+      }
+    },
+  }),
+
+  tool({
+    name: "promote_block",
+    title: "Make a block a note",
+    description:
+      "Make a block a note: the root holds it, last in the notes list " +
+      "(docs/tenant-root.md). The block keeps its id, type, text, children and " +
+      "every place it already appears, so it is a note AND a row where it was. " +
+      "Undo with `demote_block`. Only listed for a token with `write` AND " +
+      "every-note scope.",
+    permission: "write",
+    everyNoteOnly: true,
+    annotations: edits,
+    schema: z.object({ block_id: requiredArg("The block to make a note.") }),
+    async run(args, context) {
+      const blockId = args.block_id
+      const { snapshot } = context.graph
+      if (nodeOf(context.graph, blockId) === null) return { ok: false, message: BLOCK_OUT_OF_SCOPE }
+      if (isRootHeld(snapshot, blockId)) {
+        return { ok: false, message: `${blockId} is a note already.` }
+      }
+      const ops = promoteOps(snapshot, blockId)
+      if (ops.length === 0) return { ok: false, message: `${blockId} cannot be made a note.` }
+      const written = await applyOpsToReplica(context.tenant, snapshot, ops, context.now)
+      return {
+        ok: true,
+        data: { blockId, rowsWritten: written.nodes + written.links },
+        text: `${blockId} is now a note.`,
+      }
+    },
+  }),
+
+  tool({
+    name: "demote_block",
+    title: "Make a note a block",
+    description:
+      "Take a note off the notes list: the root lets it go (docs/tenant-root.md). " +
+      "Nothing is deleted. The block stays wherever else it appears; held by " +
+      "nothing else, it goes to the Unassigned basket (see `read_note`). A board " +
+      "or a tracker keeps its kind. Undo with `promote_block`. Only listed for a " +
+      "token with `write` AND every-note scope.",
+    permission: "write",
+    everyNoteOnly: true,
+    annotations: edits,
+    schema: z.object({ block_id: requiredArg("The note to make a block.") }),
+    async run(args, context) {
+      const blockId = args.block_id
+      const { snapshot } = context.graph
+      if (nodeOf(context.graph, blockId) === null) return { ok: false, message: BLOCK_OUT_OF_SCOPE }
+      if (!isRootHeld(snapshot, blockId)) {
+        return { ok: false, message: `${blockId} is not a note; there is nothing to demote.` }
+      }
+      const ops = demoteOps(snapshot, blockId)
+      const written = await applyOpsToReplica(context.tenant, snapshot, ops, context.now)
+      const orphaned = parentsOf(context.graph, blockId).length <= 1
+      return {
+        ok: true,
+        data: { blockId, orphaned, rowsWritten: written.nodes + written.links },
+        text: orphaned
+          ? `${blockId} is a block now, in the Unassigned basket.`
+          : `${blockId} is a block now; it still appears elsewhere.`,
       }
     },
   }),
@@ -1829,8 +1886,7 @@ export const TOOLS: ToolDef[] = [
     title: "Delete a block",
     description:
       "Delete a block from everywhere it appears. By default what it held " +
-      "survives: its children keep their note and turn up in that note's " +
-      "Unassigned section. Pass `with_contents: true` to delete the block and " +
+      "survives: what only it held turns up in the Unassigned basket. Pass `with_contents: true` to delete the block and " +
       "everything beneath it that nothing else still holds. To take a block out " +
       "of one place without deleting it, use `unlink_block`.",
     permission: "delete",
@@ -1854,7 +1910,7 @@ export const TOOLS: ToolDef[] = [
 
       const row = nodeOf(context.graph, blockId)
       if (!row) return { ok: false, message: BLOCK_OUT_OF_SCOPE }
-      if (isNoteType(row.type) || isRootHeld(context.graph.snapshot, blockId)) {
+      if (isRootHeld(context.graph.snapshot, blockId)) {
         return { ok: false, message: `${blockId} is a note. Delete it with \`delete_note\`.` }
       }
       const refusal = sharedOutsideScope(context, blockId)

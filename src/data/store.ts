@@ -5,7 +5,6 @@ import { isDatabaseModeAtom, sampleGraphAtom } from "../global-state"
 import { databaseApplyOps, databaseGraphAtom } from "./database-mode"
 import { applyOps, type Op } from "./ops"
 import { namesOwnNodes, routeOps, sharedApplyOps, sharedOriginAtom } from "./shared-mode"
-import { withRootLinks } from "./tenant-root"
 
 /**
  * The storage seam: every change to the graph goes through here as a batch
@@ -21,10 +20,9 @@ import { withRootLinks } from "./tenant-root"
  * A batch may name the command behind it (`cause`), which the event log keeps
  * beside each change it amounts to (docs/event-sourcing.md); none does yet.
  *
- * A batch of the user's own that creates a note gets the note's root link
- * (`withRootLinks`, docs/tenant-root.md): the tenant root holds every note,
- * and this is the one place every such batch passes. A shared slice has no
- * root of the reader's to link into.
+ * A batch that makes a page carries its root link (`rootLinkOps`,
+ * docs/tenant-root.md): nothing here adds one, since a block's type no
+ * longer says it is a page.
  */
 export function useApplyOps() {
   return useAtomCallback(
@@ -32,13 +30,13 @@ export function useApplyOps() {
       if (ops.length === 0) return
       if (!get(isDatabaseModeAtom)) {
         const sample = get(sampleGraphAtom)
-        set(sampleGraphAtom, applyOps(sample, withRootLinks(sample, ops), Date.now()))
+        set(sampleGraphAtom, applyOps(sample, ops, Date.now()))
         return
       }
       const origin = get(sharedOriginAtom)
       const route = origin.size === 0 ? { kind: "own" as const } : routeOps(ops, origin)
       if (route.kind === "own") {
-        databaseApplyOps(withRootLinks(get(databaseGraphAtom), ops), extra.cause)
+        databaseApplyOps(ops, extra.cause)
         return
       }
       if (route.kind === "mixed" || namesOwnNodes(ops, origin, get(databaseGraphAtom))) {

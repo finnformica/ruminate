@@ -7,7 +7,6 @@ import {
   linksBelow,
   linksFrom,
   nodesByIds,
-  nodesWrittenIn,
   notesFragment,
   scopeNodeIds,
 } from "./mcp/graph-load"
@@ -193,7 +192,6 @@ describe("the MCP loaders", () => {
     const deep = await deepBlockOf(tenant, "blk_n1")
     expect(await scansOf(() => nodesByIds(tenant, [deep, "blk_n2"]))).toEqual([])
     expect(await scansOf(() => linksFrom(tenant, ["blk_n1", deep]))).toEqual([])
-    expect(await scansOf(() => nodesWrittenIn(tenant, "blk_n1"))).toEqual([])
     // Every note is one hop down from the root (docs/tenant-root.md), on the
     // `source_id` index, which is what keeps it off the blocks.
     expect(await scansOf(() => notesFragment(tenant))).toEqual([])

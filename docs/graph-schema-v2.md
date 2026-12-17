@@ -278,23 +278,21 @@ outbound links are left alone — retained, not cascaded, because they describe
 the shape a restore would put back — and the walk skips them at read time, so
 X's children are now reached by nothing.
 
-Nothing below X is ever deleted. Every block carries a **note id**
-(`notes_id`, the note it was written in — set once by `docToOps` at creation,
-never changed by linking the block elsewhere; pages have none), and a block
-no page reaches shows in that note's **Unassigned** basket beneath the
-outline (`src/data/basket.ts`, `src/components/unassigned-basket.tsx`):
-editable there, pasted back into the outline as a link (which takes it out of
-the basket), or removed there, which is the delete. "No page reaches it" is
-the test — not "it has no parent": two blocks that hold each other and have
-lost their link to the page both have a parent, yet neither can be seen, and
-reachability from the pages catches both. Deleting a whole note is the one
-deletion that takes content with it: the page, every block it alone reaches,
-and its basket.
+Nothing below X is ever deleted. A block the tenant root no longer reaches
+shows in the one **Unassigned** basket, beneath the notes page
+(`src/data/basket.ts`, `src/components/unassigned-basket.tsx`;
+docs/tenant-root.md, step 3): editable there, pasted back into an outline as
+a link (which takes it out of the basket), or removed there, which is the
+delete. "The root does not reach it" is the test — not "it has no parent":
+two blocks that hold each other and have lost their link to every page both
+have a parent, yet neither can be seen, and reachability from the root
+catches both. Deleting a whole page is the one deletion that takes content
+with it: the page and every block it alone reaches.
 
 Consequence: nothing is ever collected implicitly, and no orphan is ever
-invisible — each has a basket to be shown in. A block whose note is later
-deleted, but that another note holds, keeps a dead `notes_id`; it only
-matters if it is later orphaned, which a global "no note" view can cover.
+invisible — the basket shows every one. (Until step 3 of
+docs/tenant-root.md each note had a basket of its own, found by the note a
+block was written in, `notes_id`; that register is history.)
 
 **Decided 2026-10-20: folds per frame.** The depth rule stays the default.
 The reader's folds move from localStorage to the frame, in the URL, keyed by

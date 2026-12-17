@@ -50,9 +50,11 @@ A token either reaches **every note**, or exactly the notes the user ticked. The
 stated in notes because a note is what the user recognizes; what it means for the graph
 beneath is derived, never sent:
 
-> A node is visible when it is a granted note, when it is reachable from one through live
-> child links, or when it was written in one (`notes_id` — the note's Unassigned section,
-> which the person can see, so the agent can too).
+> A node is visible when it is a granted note, or when it is reachable from one through
+> live child links.
+
+The Unassigned basket is the root's alone (docs/tenant-root.md, step 3): no note reaches
+it, so a note-scoped token sees none of it.
 
 Everything follows from that one definition. A scoped token cannot list, search, read,
 traverse into, edit or delete anything outside it, and there is no argument it can send
@@ -95,13 +97,13 @@ tokens exist.
 ## 2. The tools
 
 Reads need `read`; the writers need `write`; the two deleting verbs need `delete`.
-`create_note` needs `write` and every-note scope — see "Creating a note needs write, and
-every note" above.
+`create_note`, `promote_block` and `demote_block` need `write` and every-note scope — see
+"Creating a note needs write, and every note" above: each changes which blocks are notes.
 
 | Tool             | Perm   | What it does                                                                                                                                                                         |
 | ---------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `list_notes`     | read   | Notes the token can reach, newest first. Filter by `type`; page with `cursor`.                                                                                                       |
-| `search`         | read   | Blocks, in the app's own query language (`in:`, `under:`, `type:`, `-`, `sort:`, free text). Page with `cursor`. See docs/mcp-search.md.                                             |
+| `search`         | read   | Blocks, in the app's own query language (`in:`, `under:`, `type:`, `root:`, `-`, `sort:`, free text). Page with `cursor`. See docs/mcp-search.md.                                    |
 | `read_note`      | read   | A note's blocks **as stored rows** — top 2 levels by default (`depth: 0` for all), bounded by `limit` too; page with `cursor`. `include` adds the parts that cost a whole-note read. |
 | `get_block`      | read   | One block by id: type, text, props, children, parents, the notes it is in. Its id lists are capped.                                                                                  |
 | `get_image`      | read   | A download link for the picture an `image` block holds: fifteen minutes, bound to the token. The bytes are fetched, never embedded.                                                  |
@@ -114,6 +116,8 @@ every note" above.
 | `link_block`     | write  | Put an existing block under a parent, at an index.                                                                                                                                   |
 | `unlink_block`   | write  | Take a block out of one place. Kept, not deleted.                                                                                                                                    |
 | `move_block`     | write  | Re-parent or reorder a block in one step.                                                                                                                                            |
+| `promote_block`  | write  | Make a block a note: the root holds it, last. It keeps every other place it appears. **Every-note scope only.**                                                                      |
+| `demote_block`   | write  | Take a note off the notes list: the root lets it go. Held by nothing else, it goes to Unassigned. **Every-note scope only.**                                                         |
 | `delete_block`   | delete | Delete a block everywhere, optionally with its contents.                                                                                                                             |
 | `delete_note`    | delete | Delete a note and the blocks only it holds.                                                                                                                                          |
 
@@ -165,16 +169,34 @@ appearances, `set_note_title` retitles. Changing one bullet costs a couple of hu
 tokens; the old read-note-then-replace-note round trip on that 281-block note cost about
 twenty-six thousand.
 
-### The Unassigned section
+### The Unassigned basket
 
-A block belongs to a note by being reachable from its page node. Remove the row holding
-it and the block is **kept, not deleted** — it still carries the note it was written in
-(`notes_id`), and shows in that note's Unassigned section beneath the outline, with
-everything under it. `read_note` returns it as `unassigned`, alongside the outline, so
-it needs no tool of its own. Linking it back with `link_block` takes it out again.
+A block is in the corpus by being reachable from the tenant root (docs/tenant-root.md).
+Remove the last row holding it and the block is **kept, not deleted**: it shows in the
+one Unassigned basket beneath the notes page, with everything under it. There is one
+basket, not one per note. `read_note` with `include: ["unassigned"]` returns it as
+`unassigned`, the same whatever note is read; it reads the whole corpus, and a
+note-scoped token gets an empty list. Linking a block back with `link_block` takes it out
+again.
 
-`delete_note` still removes a note's Unassigned blocks along with the note, as the app
-does.
+`delete_note` deletes the note and the blocks only it reaches; what it does not reach
+stays where it is.
+
+### Notes are a position
+
+A note is a block the root holds, of any type (docs/tenant-root.md). `create_note` makes
+a plain note as a `text` block, or a `board` or a `tracker`: those two types are display
+kinds, which no block tool writes or changes. `promote_block` and `demote_block` add and
+remove the root link, and nothing else: a promoted `h1` stays an `h1`. A block linked
+under another with `link_block` may be a note, which is then one block in two places.
+`delete_block` refuses a note; `delete_note` is the way.
+
+### Search: `type:` and `root:`
+
+`type:<block type>` matches blocks of that stored type, a note among them: `type:todo`
+finds a promoted to-do, `type:board` the boards. `root:yes` matches the blocks the root
+holds (the notes), `root:no` every other block. The two combine: `type:h1 root:yes` is
+every heading that is a note.
 
 ### Pictures
 

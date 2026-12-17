@@ -443,7 +443,7 @@ against corrupted (cyclic) graphs.
 
 Removing node X from the outline in the context of parent P retires the link
 row P→X and nothing else: X lives on wherever else it is held, or, held
-nowhere, in its note's Unassigned basket with everything beneath it
+nowhere, in the Unassigned basket with everything beneath it
 (graph-schema-v2.md, "Remove = unlink"). Only a blank X — whitespace for
 text, nothing beneath it, no picture — is retired with its link. Deleting X
 (the context menu's Delete; removing its row in the basket) retires X's row
@@ -738,7 +738,7 @@ save whose diff drops a node that is still linked from another note only
 unlinks it — the node row and the other note's link survive; and a node
 that fell out of the note with no other parent is unlinked, not deleted,
 unless it is blank. Nothing cascades: a removed block, and what a deleted
-block held, keep their note id and show in that note's Unassigned basket
+block held, show in the Unassigned basket beneath the notes page
 (`basket.ts`), from which a paste links them back.
 
 ### Linking by name

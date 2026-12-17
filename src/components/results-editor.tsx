@@ -1,5 +1,7 @@
+import { useStore } from "jotai"
 import React from "react"
-import { isNoteType } from "../data/graph"
+import { opensAsNote } from "../data/graph"
+import { graphSnapshotAtom } from "../global-state"
 import { useResultsDoc, type ResultRoot } from "../hooks/results-doc"
 import type { NoteId } from "../schema"
 import type { BlockMenuTarget, MenuEntry } from "./block-editor/block-context-menu"
@@ -62,15 +64,17 @@ export function ResultsEditor({
 }) {
   const { doc, collapsed, toggleCollapse, setDoc, noteOf } = useResultsDoc({ roots, resetKey })
 
+  const store = useStore()
   const noteEntries = useNoteMenuEntries()
   const blockEntries = useBlockViewMenuEntries()
   const menuEntries = React.useCallback(
     (target: BlockMenuTarget): MenuEntry[] => {
-      if (isNoteType(target.type)) return noteEntries(target.id)
+      // A page's row offers the page's menu (docs/tenant-root.md).
+      if (opensAsNote(store.get(graphSnapshotAtom), target.id)) return noteEntries(target.id)
       const noteId = noteOf.get(target.id)
       return noteId === undefined ? [] : blockEntries(target.id, noteId)
     },
-    [noteEntries, blockEntries, noteOf],
+    [store, noteEntries, blockEntries, noteOf],
   )
 
   const open = React.useCallback(

@@ -7,7 +7,6 @@ import {
   BOARD_TYPE,
   TRACKER_TYPE,
   isLegacyBoard,
-  isNoteType,
   noteDoc,
   opensAsNote,
   parseProps,
@@ -223,7 +222,7 @@ const sameRows = (a: object[], b: object[]) =>
  *
  * The notes are the root's children (docs/tenant-root.md), whatever their
  * type, in its order. `shared` adds the notes other people shared: a slice
- * carries no root, so its notes are its nodes of a note kind.
+ * carries no root, so its page is the slice's root (`sharedRoots`).
  */
 export function createNotesBuilder() {
   const cache = new Map<NoteId, { rows: object[]; note: Note }>()
@@ -234,8 +233,8 @@ export function createNotesBuilder() {
     const notes = new Map<NoteId, Note>()
     const ids = [...rootChildIds(snapshot)]
     for (const id of shared) {
-      // The type, for shared ids only: a slice carries no root (`asNotes` types its root a note).
-      if (isNoteType(snapshot.nodes.get(id)?.type ?? "")) ids.push(id)
+      // A slice carries no root: its page is the slice's root (`sharedRoots`).
+      if (snapshot.sharedRoots?.has(id)) ids.push(id)
     }
     for (const id of ids) {
       if (notes.has(id)) continue

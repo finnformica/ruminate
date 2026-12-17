@@ -132,7 +132,7 @@ const OWNER_KEY = "store_owner"
  *
  * Generation `5` is the stored note-root type value (migrations/0008): every
  * cache holds `type = 'page'` note rows, and the code now looks for `'note'`
- * (`NOTE_TYPE`), so a cache left in place renders a corpus with no notes in
+ * (then the note type), so a cache left in place renders a corpus with no notes in
  * it. Unlike the generations above, though, the wipe is NOT the delivery
  * channel here: 0008 advances each rewritten row's `seq`, so the ordinary
  * since-pull carries it — one row per note — and a cache converges on its own.

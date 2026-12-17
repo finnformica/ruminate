@@ -126,7 +126,7 @@ const append = (tenant: TenantDb, events: RuminateEvent[], now = 5_000) =>
 
 /** A writer of ROWS — what every real writer is. */
 const node = (id: string, type: string, text: string, at: number, extra: Partial<NodeRow> = {}) =>
-  ({ id, type, text, props: null, updated_at: at, notes_id: "note", ...extra }) as NodeRow
+  ({ id, type, text, props: null, updated_at: at, ...extra }) as NodeRow
 const child = (source: string, destination: string, sortKey: string, at: number): LinkRow => ({
   source_id: source,
   destination_id: destination,
@@ -410,7 +410,7 @@ describe("every writer's rows become events", () => {
   it("names what happened to each row: create, update, delete, restore — and nothing for a stale one", async () => {
     const { alice } = await open()
     await corpusPut(alice, {
-      nodes: [node("note", "note", "N", 100, { notes_id: undefined }), node("a", "text", "A", 100)],
+      nodes: [node("note", "note", "N", 100), node("a", "text", "A", 100)],
       links: [child("note", "a", "a0", 100)],
     })
     await corpusPut(alice, { nodes: [node("a", "h1", "A, retitled", 200)], links: [] })
@@ -444,14 +444,14 @@ describe("every writer's rows become events", () => {
     expect(rowsOf(log, ids[7])).toEqual(['set sort_key="a9"'])
     // What the writer believed it was changing travels with the change: the
     // row's seq as it stood, its last key row's.
-    expect(log.find((row) => row.event === ids[3])?.base_seq).toBe(8)
-    expect(await verifyLog(alice)).toMatchObject({ ok: true, keyEvents: 20 })
+    expect(log.find((row) => row.event === ids[3])?.base_seq).toBe(6)
+    expect(await verifyLog(alice)).toMatchObject({ ok: true, keyEvents: 18 })
   })
 
   it("keeps the entities as the row planner left them", async () => {
     const { driver, alice } = await open()
     await corpusPut(alice, {
-      nodes: [node("note", "note", "N", 100, { notes_id: undefined }), node("a", "text", "A", 110)],
+      nodes: [node("note", "note", "N", 100), node("a", "text", "A", 110)],
       links: [child("note", "a", "a0", 110)],
       deleteNodes: [],
     })
@@ -464,8 +464,7 @@ describe("every writer's rows become events", () => {
       props: null,
       updated_at: 900,
       deleted_at: 900,
-      notes_id: "note",
-      seq: 14,
+      seq: 12,
     })
     // No cascade: the link to a deleted block is retained, for a restore to use.
     expect(pulled.links[0].deleted_at).toBeUndefined()
@@ -490,7 +489,7 @@ describe("every writer's rows become events", () => {
       client: "build-abc",
       received_at: 1_000,
     })
-    expect(log[4]).toMatchObject({ actor: 222, origin: "share", received_at: 2_000 })
+    expect(log[3]).toMatchObject({ actor: 222, origin: "share", received_at: 2_000 })
   })
 
   it("stamps the browser's cursor in the same transaction as the events", async () => {
@@ -506,7 +505,7 @@ describe("every writer's rows become events", () => {
     const { driver, alice } = await open()
     await corpusPut(alice, {
       nodes: [
-        node("note", "note", "N", 100, { notes_id: undefined }),
+        node("note", "note", "N", 100),
         node("a", "image", "A", 100, { props: '{"size":40,"align":"left","nested":{"x":[1]}}' }),
       ],
       links: [child("note", "a", "a0", 100)],
@@ -663,13 +662,13 @@ describe("a client's own events, old-shaped", () => {
     await client(alice, [
       {
         ...w.block("a", "text", "A"),
-        patch: { type: "text", text: "A", props: '{"k":1,"j":2}', notes_id: "note" },
+        patch: { type: "text", text: "A", props: '{"k":1,"j":2}' },
       } as RuminateEvent,
     ])
     const reorder = w.edit("a", { props: '{"j":2,"k":1}' })
     const landed = await client(alice, [reorder])
-    expect(landed).toEqual({ appended: 0, stale: 0, seqs: [[reorder.id, 6]] })
-    expect(await readLog(alice)).toHaveLength(6)
+    expect(landed).toEqual({ appended: 0, stale: 0, seqs: [[reorder.id, 5]] })
+    expect(await readLog(alice)).toHaveLength(5)
   })
 
   it("carries the browser's cursor in the same transaction, like a push of rows", async () => {
@@ -797,7 +796,7 @@ describe("genesis (migration 0030)", () => {
       { id: "old-1", seq: 5, stamps: null },
       { id: "old-2", seq: 9, stamps: null },
     ])
-    expect(await nodeOf(driver, "new")).toMatchObject({ text: "the first write", seq: 25 })
+    expect(await nodeOf(driver, "new")).toMatchObject({ text: "the first write", seq: 24 })
     // …and the next write projected the snapshot into the cache, each
     // register at the snapshot's one stamp.
     expect(await nodeOf(driver, "old-1")).toMatchObject({
@@ -813,13 +812,13 @@ describe("genesis (migration 0030)", () => {
     expect(await driver.exec("SELECT hlc, seq FROM delta_mat_values WHERE user_id = 111")).toEqual([
       { hlc: eventStamp({ at: 1, seq: 5 } as RuminateEvent), seq: 5 },
     ])
-    expect(await verifyLog(alice)).toMatchObject({ ok: true, keyEvents: 25 })
+    expect(await verifyLog(alice)).toMatchObject({ ok: true, keyEvents: 24 })
 
     // 0031 drops the table; the view's events stay in the log as history.
     await driver.execScript(migration0031)
     expect(await driver.exec("SELECT name FROM sqlite_master WHERE name = 'views'")).toEqual([])
     expect(edits(await readLog(alice))).toContain("view.create v")
-    expect(await verifyLog(alice)).toMatchObject({ ok: true, keyEvents: 25 })
+    expect(await verifyLog(alice)).toMatchObject({ ok: true, keyEvents: 24 })
   })
 
   it("runs once: a row written around the log after it is not recorded by a write", async () => {
@@ -842,7 +841,7 @@ describe("genesis (migration 0030)", () => {
     expect(await verifyLog(alice)).toMatchObject({ ok: false, behind: 4 })
     await catchUp(alice)
     expect(await verifyLog(alice)).toMatchObject({ ok: true, behind: 0, drift: [] })
-    expect(await nodeOf(driver, "b")).toMatchObject({ text: "another", seq: 12 })
+    expect(await nodeOf(driver, "b")).toMatchObject({ text: "another", seq: 10 })
   })
 
   it("verify names drift it cannot heal: a row changed without taking a sequence", async () => {
@@ -886,10 +885,7 @@ describe("a past moment", () => {
     await corpusPut(
       alice,
       {
-        nodes: [
-          node("note", "note", "N", 100, { notes_id: undefined }),
-          node("a", "text", "one", 100),
-        ],
+        nodes: [node("note", "note", "N", 100), node("a", "text", "one", 100)],
         links: [child("note", "a", "a0", 100)],
       },
       1_000,
@@ -910,19 +906,19 @@ describe("a past moment", () => {
       const a = corpus.nodes.find((row) => row.id === "a")
       return [corpus.seq, a?.text, a?.deleted_at ?? null]
     }
-    expect(await textAt({ seq: 13 })).toEqual([13, "one", null])
-    expect(await textAt({ seq: 14 })).toEqual([14, "two", null])
-    expect(await textAt({ at: 2_500 })).toEqual([14, "two", null])
-    expect(await textAt({ at: 9_999 })).toEqual([16, "", 300])
+    expect(await textAt({ seq: 11 })).toEqual([11, "one", null])
+    expect(await textAt({ seq: 12 })).toEqual([12, "two", null])
+    expect(await textAt({ at: 2_500 })).toEqual([12, "two", null])
+    expect(await textAt({ at: 9_999 })).toEqual([14, "", 300])
   })
 
   it("answers a moment before the log began with the beginning, and says so", async () => {
     const { alice } = await seeded()
     const corpus = await corpusAt(alice, { at: 1 })
-    expect(corpus.earliest).toEqual({ seq: 13, received_at: 1_000 })
-    expect(corpus.seq).toBe(13)
-    expect(corpus.latest).toBe(16)
-    const prefix = await readKeyEvents(alice, { upTo: 13 })
+    expect(corpus.earliest).toEqual({ seq: 11, received_at: 1_000 })
+    expect(corpus.seq).toBe(11)
+    expect(corpus.latest).toBe(14)
+    const prefix = await readKeyEvents(alice, { upTo: 11 })
     expect(projectRows(assembleLogState(foldKeys(prefix))).nodes).toEqual(corpus.nodes)
   })
 
@@ -933,7 +929,6 @@ describe("a past moment", () => {
       "create ",
       'set type="text"',
       'set text="one"',
-      'set notes_id="note"',
       'set text="two"',
       'set text=""',
       "delete ",
@@ -953,7 +948,7 @@ describe("the 19 September wipe", () => {
     const second = "Second point from the call, longer than the first, with a trailing thought"
     await corpusPut(alice, {
       nodes: [
-        node("note", "note", "Ideas", 100, { notes_id: undefined }),
+        node("note", "note", "Ideas", 100),
         node("section", "h1", "A section heading", 100),
         node("call", "h1", "Call notes", 110),
         node("b1", "ul", first, 120),
@@ -996,7 +991,6 @@ describe("the 19 September wipe", () => {
       "create ",
       'set type="ul"',
       `set text=${JSON.stringify(first)}`,
-      'set notes_id="note"',
       'set type="text"',
       'set text=""',
     ])
@@ -1444,7 +1438,7 @@ describe("the per-key log", () => {
       alice,
       {
         nodes: [
-          node("note", "note", "N", 100, { notes_id: undefined }),
+          node("note", "note", "N", 100),
           node("a", "image", "A", 100, { props: '{"size":40,"align":"left"}' }),
         ],
         links: [child("note", "a", "a0", 100)],
@@ -1465,7 +1459,6 @@ describe("the per-key log", () => {
       "create ",
       "set type",
       "set text",
-      "set notes_id",
       "set props.align",
       "set props.size",
       "set props.size",
@@ -1506,7 +1499,7 @@ describe("the per-key log", () => {
       alice,
       {
         nodes: [
-          node("note", "note", "N", 100, { notes_id: undefined }),
+          node("note", "note", "N", 100),
           node("a", "image", "A", 100, { props: '{"size":40,"align":"left"}' }),
           node("b", "text", "B", 100),
         ],

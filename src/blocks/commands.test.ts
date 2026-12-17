@@ -1637,7 +1637,7 @@ describe("the rows beneath a row read the pivots (docs/graph-walk.md, 3.8)", () 
         x: { id: "x", type: "text", text: "X", children: ["y"], upstream: ["a", "p"] },
         p: { id: "p", type: "text", text: "P", children: ["x", "z"], upstream: ["m"] },
         z: { id: "z", type: "text", text: "Z", children: [] },
-        m: { id: "m", type: "note", text: "M", children: ["p"] },
+        m: { id: "m", type: "text", text: "M", children: ["p"] },
       },
     }
   }

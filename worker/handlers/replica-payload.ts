@@ -14,7 +14,6 @@
 // a tenant; the planner cannot even express one.
 
 import type { CacheRow } from "../../src/data/cache-rows"
-import type { NoteId } from "../../src/schema"
 
 /** One row of the `nodes` table. */
 
@@ -42,14 +41,6 @@ export interface NodeRow {
    * replica may assign one — `rowsToEvents` never reads this field.
    */
   seq?: number
-  /**
-   * The note the block was written in (migrations/0006) — where it shows in
-   * the **Unassigned** basket once nothing links to it. Set at creation,
-   * never changed by linking; note roots have none. Absent = no note (a note root, or
-   * a row older than the backfill), which keeps every older client and
-   * fixture valid.
-   */
-  notes_id?: NoteId
 }
 
 /** One row of the `link` table — containment (`kind: "child"`) today. */
@@ -299,8 +290,7 @@ function parseNodeRow(x: unknown): NodeRow | null {
     !isString(row.text) ||
     !(row.props === null || isString(row.props)) ||
     typeof row.updated_at !== "number" ||
-    deletedAt === false ||
-    !(row.notes_id === undefined || row.notes_id === null || isString(row.notes_id))
+    deletedAt === false
   ) {
     return null
   }
@@ -312,7 +302,6 @@ function parseNodeRow(x: unknown): NodeRow | null {
     updated_at: row.updated_at,
   }
   if (deletedAt !== undefined) node.deleted_at = deletedAt
-  if (isString(row.notes_id)) node.notes_id = row.notes_id
   return node
 }
 

@@ -143,9 +143,8 @@ describe("every block type's html survives a foreign app", () => {
   const excused: Partial<Record<BlockType, string>> = {
     h2: "a heading's level comes from its outline depth; the marker is `#` at any level",
     h3: "as h2",
-    note: "a page's title, never a copied block",
-    board: "as note: a board's title",
-    tracker: "as note: a tracker's title",
+    board: "a board's title, never a copied block",
+    tracker: "as board: a tracker's title",
     query:
       "its markdown and html are the query text alone (docs/query-block.md): the results are never copied, and the line reads back as text",
     link: "its html is the link in a paragraph, which reads back as the inline link — title and address kept; the hover card makes a block of it again",

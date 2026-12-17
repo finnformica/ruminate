@@ -10,6 +10,7 @@ import {
   type GraphSnapshot,
 } from "./graph"
 import { deleteBlockOps, type Op } from "./ops"
+import { rootLinkOps } from "./tenant-root"
 
 /**
  * Trackers (docs/trackers.md): a note whose root node is of type `tracker`
@@ -341,6 +342,8 @@ export function newTrackerOps(snapshot: GraphSnapshot, trackerId: NoteId, title:
       text: title.trim() || trackerId,
       props: propsJson({ updated_at: new Date().toISOString() }),
     },
+    // A page by its root link (docs/tenant-root.md).
+    ...rootLinkOps(snapshot, [trackerId]),
   ]
 }
 
@@ -407,7 +410,6 @@ export function addSeriesOps(
       type: SERIES_TYPE,
       text: patch.name ?? NEW_SERIES_NAME,
       props: propsJson(props),
-      notesId: trackerId,
     },
     { op: "link", source: trackerId, destination: seriesId, sortKey: lastKey(snapshot, trackerId) },
   ]
@@ -467,13 +469,10 @@ export function setEntryOps(
     (id) => entryAt(snapshot, id, series.kind)?.date === date,
   )
   const clears = value === null || value === false
-  const trackerId = (snapshot.parentLinks.get(seriesId) ?? []).find((link) =>
-    isTracker(snapshot, link.source_id),
-  )?.source_id
   const create = (type: string, text: string): Op[] => {
     const id = blockId()
     return [
-      { op: "create", id, type, text, props: null, ...(trackerId ? { notesId: trackerId } : {}) },
+      { op: "create", id, type, text, props: null },
       {
         op: "link",
         source: seriesId,

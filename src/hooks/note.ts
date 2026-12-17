@@ -1,11 +1,12 @@
 import { useAtomValue, useStore } from "jotai"
 import { selectAtom } from "jotai/utils"
 import React from "react"
-import { NOTE_TYPE, opensAsNote, propsJson } from "../data/graph"
+import { PAGE_TYPE, opensAsNote, propsJson } from "../data/graph"
 import { notePropsOps } from "../data/note-meta"
 import { deleteNoteOps, type Op } from "../data/ops"
 import { emittedNoteTitle } from "../data/note-identity"
 import { useApplyOps } from "../data/store"
+import { rootLinkOps } from "../data/tenant-root"
 import { dateMentionsAtom, graphSnapshotAtom, notesAtom } from "../global-state"
 import type { NoteId } from "../schema"
 
@@ -107,15 +108,17 @@ export function useCreateNote() {
       id: NoteId,
       { title = "", props = {} }: { title?: string; props?: Record<string, unknown> },
     ) => {
-      if (store.get(graphSnapshotAtom).nodes.has(id)) return
+      const snapshot = store.get(graphSnapshotAtom)
+      if (snapshot.nodes.has(id)) return
       const op: Op = {
         op: "create",
         id,
-        type: NOTE_TYPE,
+        type: PAGE_TYPE,
         text: title.trim() || id,
         props: propsJson({ ...props, updated_at: new Date().toISOString() }),
       }
-      apply([op])
+      // A page by its root link (docs/tenant-root.md).
+      apply([op, ...rootLinkOps(snapshot, [id])])
     },
     [store, apply],
   )
