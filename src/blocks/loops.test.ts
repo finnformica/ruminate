@@ -125,7 +125,8 @@ describe("a graph that holds a loop", () => {
     const snapshot = loopedGraph()
     const note = { id: "n" } as Parameters<typeof indexNoteBlocks>[0]
     const { hits } = indexNoteBlocks(note, snapshot)
-    expect(hits.map((h) => h.blockId)).toEqual(["a", "b", "c"])
+    // The page's own hit leads (docs/tenant-root.md, step 3).
+    expect(hits.map((h) => h.blockId)).toEqual(["n", "a", "b", "c"])
   })
 
   it("shows a detached loop in the basket via a promoted root", () => {

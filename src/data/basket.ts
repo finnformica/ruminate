@@ -21,9 +21,10 @@ import { noteIds, parentsIndex, partsToOps, reachableFrom, type Op } from "./ops
  */
 
 /** Ids of the live blocks the root does not reach through any chain of
- * links. */
+ * links. A slice someone shared carries no root of the reader's: what its
+ * root reaches is theirs, never in the reader's basket. */
 export function unassignedIds(snapshot: GraphSnapshot): Set<string> {
-  const notes = noteIds(snapshot)
+  const notes = [...noteIds(snapshot), ...(snapshot.sharedRoots ?? [])]
   const reached = reachableFrom(snapshot, notes)
   for (const id of notes) reached.add(id)
   const out = new Set<string>()

@@ -140,6 +140,22 @@ describe("the Unassigned basket", () => {
 })
 
 describe("one basket (docs/tenant-root.md, step 3)", () => {
+  it("leaves out a slice someone shared: its root and what it reaches are theirs", () => {
+    const own = graphOf({ a: A })
+    const merged = applyOps(
+      own,
+      [
+        { op: "create", id: "shared_root", type: "text", text: "Book club", props: null },
+        { op: "create", id: "blk_shared0000", type: "ul", text: "a pick", props: null },
+        { op: "link", source: "shared_root", destination: "blk_shared0000", sortKey: "a0" },
+      ],
+      NOW + 1,
+    )
+    expect(basketRootIds(merged)).toEqual(["shared_root"])
+    const withSlice: GraphSnapshot = { ...merged, sharedRoots: new Set(["shared_root"]) }
+    expect(basketRootIds(withSlice)).toEqual([])
+  })
+
   it("holds every live block no page reaches, whichever note it was written in", () => {
     const snapshot0 = graphOf({ a: A, b: "- b\n  id:: blk_b000000000\n" })
     const snapshot = applyOps(
