@@ -180,10 +180,11 @@ shortcuts, as the code language field does (`code-language.tsx`).
 
 - Excalidraw is the app's one `React.lazy` chunk (`diagram-canvas.tsx`). The
   service worker precaches it with the rest of the build, so a diagram opens
-  offline. Its optional parts (about 50 language packs, and the Mermaid
-  converter behind the text-to-diagram tool) are emitted to `assets/lazy/`
-  (`chunkFileNames` in `vite.config.ts`) and left out of the precache: they
-  load from the network when used.
+  offline. Its optional parts — about 50 language packs, the Mermaid
+  converter behind the text-to-diagram tool, the font subsetting of an SVG
+  export — are left out of the precache (`optionalChunksPlugin` in
+  `vite.config.ts`, from the module graph: what only Excalidraw's own lazy
+  imports reach). They load from the network if ever used.
 - Its fonts are served from the app, `public/excalidraw/fonts/`
   (`window.EXCALIDRAW_ASSET_PATH = "/excalidraw/"`), copied from the package
   without Xiaolai (13 MB of CJK glyphs, which falls back to Excalidraw's CDN).

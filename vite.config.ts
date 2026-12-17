@@ -41,9 +41,48 @@ function changelogVersion(): string {
   return `${week}.${hash}`
 }
 
-/** The modules only Excalidraw's optional parts load (`chunkFileNames`). */
-const LAZY_ONLY =
-  /node_modules\/(@excalidraw\/excalidraw\/dist\/prod\/locales|@excalidraw\/mermaid-to-excalidraw|mermaid|@mermaid-js|cytoscape[^/]*|dagre-d3-es|d3[^/]*|khroma|langium|chevrotain|@chevrotain)\//
+/**
+ * The chunks the app never loads on its own (docs/diagrams.md): what only
+ * Excalidraw's own lazy imports reach — its language packs, the Mermaid
+ * converter behind its text-to-diagram tool, the font subsetting of an SVG
+ * export. Found from the module graph when the bundle is written, and left
+ * out of the precache (`manifestTransforms`): they load from the network
+ * if ever used. Everything the app reaches by a static import, or by a
+ * lazy import of its own (the diagram canvas, a code block's language), is
+ * precached as before.
+ */
+const optionalChunks = new Set<string>()
+
+function optionalChunksPlugin(): PluginOption {
+  return {
+    name: "ruminate:optional-chunks",
+    apply: "build",
+    generateBundle(_options, bundle) {
+      const needed = new Set<string>()
+      const visit = (id: string) => {
+        if (needed.has(id)) return
+        needed.add(id)
+        const info = this.getModuleInfo(id)
+        if (!info) return
+        for (const next of info.importedIds) visit(next)
+        // A lazy import Excalidraw makes is its own optional part.
+        if (!id.includes("/node_modules/@excalidraw/")) {
+          for (const next of info.dynamicallyImportedIds) visit(next)
+        }
+      }
+      for (const output of Object.values(bundle)) {
+        if (output.type === "chunk" && output.isEntry && output.facadeModuleId) {
+          visit(output.facadeModuleId)
+        }
+      }
+      for (const output of Object.values(bundle)) {
+        if (output.type !== "chunk" || output.moduleIds.some((id) => needed.has(id))) continue
+        optionalChunks.add(output.fileName)
+        output.viteMetadata?.importedCss.forEach((css) => optionalChunks.add(css))
+      }
+    },
+  }
+}
 
 // https://vitejs.dev/config/
 export default defineConfig({
@@ -65,6 +104,7 @@ export default defineConfig({
   plugins: [
     tailwindcss(),
     TanStackRouterVite(),
+    optionalChunksPlugin(),
     react({ babel: { plugins: [jotaiDebugLabel, jotaiReactRefresh] } }),
     // The bundle treemap is a local diagnostic, so it is written to the repo
     // root (gitignored) rather than `dist/`: anything in `dist/` is deployed
@@ -109,9 +149,14 @@ export default defineConfig({
         // The diagram canvas's lazy chunk is precached with the rest (a
         // diagram opens offline), and so are the fonts its default text
         // uses (docs/diagrams.md). Its other fonts load when a drawing asks
-        // for one. Its language packs and its Mermaid converter, never used
-        // here, are in `assets/lazy/` (`chunkFileNames` below).
-        globIgnores: ["excalidraw/fonts/{Virgil,Cascadia,Liberation,Lilita}/**", "assets/lazy/**"],
+        // for one. Its optional parts are left out (`optionalChunksPlugin`).
+        globIgnores: ["excalidraw/fonts/{Virgil,Cascadia,Liberation,Lilita}/**"],
+        manifestTransforms: [
+          (entries) => ({
+            manifest: entries.filter((entry) => !optionalChunks.has(entry.url)),
+            warnings: [],
+          }),
+        ],
         // No `skipWaiting` in the worker: with registerType "prompt" the new
         // service worker must *wait* until the user clicks "Update Ruminate",
         // which posts SKIP_WAITING to the waiting worker and reloads.
@@ -154,18 +199,5 @@ export default defineConfig({
     // chunk broke module init order at runtime (React resolved to undefined).
     // Route-level lazy-loading is the safer optimization to revisit later.
     chunkSizeWarningLimit: 3500,
-    rollupOptions: {
-      output: {
-        // Excalidraw's own lazy parts that the diagram canvas never loads
-        // here — its language packs, and the Mermaid converter behind its
-        // text-to-diagram tool — go to `assets/lazy/`, which the precache
-        // leaves out (docs/diagrams.md). Only a chunk made of nothing else
-        // moves: one that shares a module with the app stays precached.
-        chunkFileNames: (chunk) =>
-          chunk.moduleIds.length > 0 && chunk.moduleIds.every((id) => LAZY_ONLY.test(id))
-            ? "assets/lazy/[name]-[hash].js"
-            : "assets/[name]-[hash].js",
-      },
-    },
   },
 })
