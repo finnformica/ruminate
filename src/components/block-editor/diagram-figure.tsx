@@ -16,9 +16,11 @@ import { FigureFrame } from "./figure-frame"
  * frame every figure has, with its caption beneath. Never the live canvas:
  * that loads only when the diagram opens. Before there is a preview (a new,
  * empty diagram, or one whose preview has not been made yet) a placeholder
- * card stands in. A click opens the diagram in its editor, over the note
- * (`DiagramEditor`); the row is not selected. The preview follows the
- * theme: in the dark it takes Excalidraw's own dark filter.
+ * card stands in. As an image block's picture opens its lightbox, a click
+ * on the preview (or the placeholder) selects the row and opens the diagram
+ * in its editor, over the note (`DiagramEditor`); a click on the row beside
+ * it is the row's, as on any row. The preview follows the theme: in the
+ * dark it takes Excalidraw's own dark filter.
  */
 export function DiagramFigure({
   block,
@@ -45,16 +47,22 @@ export function DiagramFigure({
       ? `min(${width / 2}px, 100%, calc(${FIGURE_MAX_HEIGHT} * ${width / height}))`
       : image
         ? undefined
-        : "100%"
+        : // The placeholder is a card, not the row: the row beside it takes
+          // its own clicks, as beside a picture.
+          "min(100%, 20rem)"
   const title = block.text.trim()
 
   const open = (event: React.MouseEvent) => {
-    // Not the row's click: the row is neither selected nor focused.
     event.stopPropagation()
     // A row that opens something (a search result) opens it; in a note the
-    // diagram opens in its editor.
-    if (api.activate) api.activate(occurrence.key)
-    else api.openDiagram?.(occurrence.key)
+    // diagram opens in its editor, its row selected, as a picture's click
+    // selects its row and opens the lightbox (`image-figure.tsx`).
+    if (api.activate) {
+      api.activate(occurrence.key)
+      return
+    }
+    if (!api.readOnly) api.select(occurrence.key)
+    api.openDiagram?.(occurrence.key)
   }
 
   return (

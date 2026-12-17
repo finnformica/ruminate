@@ -1,13 +1,8 @@
-import { useNavigate } from "@tanstack/react-router"
-import { useSetAtom, useStore } from "jotai"
+import { useSetAtom } from "jotai"
 import { useSyncExternalStore } from "react"
-import { newDiagramOps } from "../data/new-diagram"
-import { useApplyOps } from "../data/store"
-import { graphSnapshotAtom } from "../global-state"
 import { useCreateNewNote } from "../hooks/create-new-note"
-import { generateNoteId } from "../utils/note-id"
 import { APP_SHORTCUTS, formatCombo } from "../shortcuts/registry"
-import { BoardIcon16, ComposeIcon16, DiagramIcon16, PlusIcon16, TrackerIcon16 } from "./icons"
+import { BoardIcon16, ComposeIcon16, PlusIcon16, TrackerIcon16 } from "./icons"
 import { newBoardDialogAtom } from "./new-board-dialog"
 import { newTrackerDialogAtom } from "./new-tracker-dialog"
 import { DropdownMenu } from "./ui/dropdown-menu"
@@ -48,8 +43,7 @@ function useShownOn(on: "wide" | "phone"): boolean {
  * away (`on="wide"`), and on a phone in a page's own header, beside Sort
  * and Filter (`on="phone"`). **New note** opens a fresh note; **New board** asks for a name
  * (`new-board-dialog.tsx`, docs/boards.md); **New tracker** too
- * (`new-tracker-dialog.tsx`, docs/trackers.md); **New diagram** makes an
- * empty diagram the root holds and opens its page (docs/diagrams.md). A row with a shortcut shows
+ * (`new-tracker-dialog.tsx`, docs/trackers.md). A row with a shortcut shows
  * it, bound in `page-header.tsx` from the registry.
  *
  * A copy off its screen is not drawn at all, not only hidden by a class: a
@@ -60,14 +54,6 @@ export function NewMenu({ on }: { on: "wide" | "phone" }) {
   const createNewNote = useCreateNewNote()
   const openNewBoard = useSetAtom(newBoardDialogAtom)
   const openNewTracker = useSetAtom(newTrackerDialogAtom)
-  const store = useStore()
-  const apply = useApplyOps()
-  const navigate = useNavigate()
-  const newDiagram = () => {
-    const id = generateNoteId()
-    apply(newDiagramOps(store.get(graphSnapshotAtom), id))
-    void navigate({ to: "/notes/$", params: { _splat: id }, search: { query: undefined } })
-  }
   const shown = useShownOn(on)
   if (!shown) return null
   return (
@@ -96,9 +82,6 @@ export function NewMenu({ on }: { on: "wide" | "phone" }) {
         </DropdownMenu.Item>
         <DropdownMenu.Item icon={<TrackerIcon16 />} onClick={() => openNewTracker(true)}>
           New tracker
-        </DropdownMenu.Item>
-        <DropdownMenu.Item icon={<DiagramIcon16 />} onClick={newDiagram}>
-          New diagram
         </DropdownMenu.Item>
       </DropdownMenu.Content>
     </DropdownMenu>

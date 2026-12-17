@@ -3942,19 +3942,27 @@ describe("BlockEditor diagrams", () => {
     },
   }
 
-  it("a click on a diagram opens its editor, and leaves the selection alone", async () => {
+  it("a click on the preview selects the row and opens the editor, as a picture's does", async () => {
     const { container } = render(<Harness initialDoc={doc} />)
-    const before = highlightedText(container)
     await act(async () => {
       fireEvent.click(container.querySelector('[data-testid="diagram-placeholder"]')!)
     })
     const editor = screen.getByTestId("diagram-editor")
     expect(editor.getAttribute("aria-label")).toBe("Flow")
-    expect(highlightedText(container)).toBe(before)
-    expect(highlightedText(container)).not.toBe("Flow")
-    // Done closes it.
+    expect(highlightedText(container)).toBe("Flow")
+    // Done closes it, and the row stays selected.
     await act(async () => {
       fireEvent.click(within(editor).getByRole("button", { name: "Done" }))
+    })
+    expect(screen.queryByTestId("diagram-editor")).toBeNull()
+    expect(highlightedText(container)).toBe("Flow")
+  })
+
+  it("a click on the row beside the preview is the row's: no editor", async () => {
+    const { container } = render(<Harness initialDoc={doc} />)
+    const row = container.querySelector('[data-testid="diagram-block"]')!
+    await act(async () => {
+      fireEvent.click(within(row as HTMLElement).getByText("Flow"))
     })
     expect(screen.queryByTestId("diagram-editor")).toBeNull()
   })
