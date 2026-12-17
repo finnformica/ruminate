@@ -172,7 +172,6 @@ its UI turned off by props, and no editor UI of our own:
 ```tsx
 <Excalidraw
   viewModeEnabled={!editing}
-  zenModeEnabled
   aiEnabled={false}
   UIOptions={{
     canvasActions: {
@@ -192,7 +191,9 @@ its UI turned off by props, and no editor UI of our own:
 ```
 
 No `WelcomeScreen` and no `Footer` child. A pasted or dropped picture is
-refused.
+refused. No zen mode: on a wide canvas (the editor's modal, where Excalidraw
+uses its full layout) it hides the panel of a selected element and undo and
+redo, which stay.
 
 What no prop turns off is hidden by one small rule,
 `src/components/diagram/excalidraw-chrome.css` (Finn's call, 2026-12-17; flip
@@ -203,9 +204,12 @@ it by deleting its import):
 - the extra-tools button (frame, web embed, laser pointer, Mermaid) and the
   toolbar's divider.
 
-What stays: the canvas, the shape toolbar, the side bar (library, lock,
-hand), and in edit mode undo and redo, and for a selected element the
-palette, duplicate and delete. The tools' keyboard shortcuts still work.
+What stays: the canvas, the shape toolbar, and in edit mode undo and redo,
+and for a selected element its colours, duplicate and delete. On a narrow
+canvas (the page, a phone) Excalidraw draws these in a bottom bar, with a
+side bar (library, lock, hand); on a wide one (the modal) in a side panel and
+a footer, with zoom and a help button. The tools' keyboard shortcuts still
+work.
 
 The canvas wrapper stops `keydown` from reaching the outline and the app's
 shortcuts, as the code language field does (`code-language.tsx`).

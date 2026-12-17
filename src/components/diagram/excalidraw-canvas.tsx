@@ -226,7 +226,9 @@ export default function ExcalidrawCanvas({
         onPointerUpdate={({ button }) => settler.pointer(button === "down")}
         onPaste={(data) => !pastesPicture(data)}
         viewModeEnabled={!editing}
-        zenModeEnabled
+        // No zen mode: on a wide canvas (the editor's modal) it hides the
+        // panel of a selected element (its colours) and undo and redo,
+        // which Finn keeps (docs/diagrams.md).
         theme={theme}
         UIOptions={{
           canvasActions: {
