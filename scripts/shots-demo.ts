@@ -498,6 +498,159 @@ const kitchenId = noteIds.find(([title]) => title === "Kitchen renovation")?.[1]
 
 const shared = sharedSlice()
 
+// -----------------------------------------------------------------------------
+// Diagrams (docs/diagrams.md): written last, so every id above stays as it was
+// -----------------------------------------------------------------------------
+
+/** The fields every Excalidraw element stores. */
+function element(n: number, index: string, fields: Record<string, unknown>) {
+  return {
+    id: `demo_el_${String(n).padStart(3, "0")}`,
+    angle: 0,
+    strokeColor: "#1e1e1e",
+    backgroundColor: "transparent",
+    fillStyle: "solid",
+    strokeWidth: 2,
+    strokeStyle: "solid",
+    roughness: 1,
+    opacity: 100,
+    groupIds: [],
+    frameId: null,
+    index,
+    roundness: null,
+    seed: 1000 + n,
+    version: 2,
+    versionNonce: 5000 + n,
+    isDeleted: false,
+    boundElements: null,
+    updated: atOf(-2, 10),
+    link: null,
+    locked: false,
+    ...fields,
+  }
+}
+
+/** A drawing's props: one key per element (`xel.<id>`), and its settings. */
+function drawing(shapes: Record<string, unknown>[]): Record<string, unknown> {
+  const keys = generateNKeysBetween(null, null, shapes.length)
+  const props: Record<string, unknown> = { xel_meta: { v: 1, appState: {} } }
+  shapes.forEach((fields, n) => {
+    const made = element(n, keys[n], fields)
+    props[`xel.${made.id}`] = made
+  })
+  return props
+}
+
+const box = (x: number, y: number, width: number, height: number, colour: string) => ({
+  type: "rectangle",
+  x,
+  y,
+  width,
+  height,
+  backgroundColor: colour,
+  roundness: { type: 3 },
+})
+const label = (x: number, y: number, text: string) => ({
+  type: "text",
+  x,
+  y,
+  width: text.length * 11,
+  height: 25,
+  text,
+  originalText: text,
+  fontSize: 20,
+  fontFamily: 5,
+  textAlign: "left",
+  verticalAlign: "top",
+  containerId: null,
+  autoResize: true,
+  lineHeight: 1.25,
+})
+const arrow = (x: number, y: number, dx: number, dy: number) => ({
+  type: "arrow",
+  x,
+  y,
+  width: Math.abs(dx),
+  height: Math.abs(dy),
+  points: [
+    [0, 0],
+    [dx, dy],
+  ],
+  lastCommittedPoint: null,
+  startBinding: null,
+  endBinding: null,
+  startArrowhead: null,
+  endArrowhead: "arrow",
+  elbowed: false,
+  roundness: { type: 2 },
+})
+
+const BED_LAYOUT = drawing([
+  box(0, 0, 220, 120, "#b2f2bb"),
+  label(20, 20, "North bed"),
+  box(260, 0, 220, 120, "#ffec99"),
+  label(280, 20, "South bed"),
+  box(130, 200, 220, 90, "#d0bfff"),
+  label(150, 220, "Compost"),
+  arrow(200, 195, -80, -70),
+  arrow(280, 195, 80, -70),
+])
+
+const gardenId = noteIds.find(([title]) => title === "Garden plan 2027")?.[1]
+if (gardenId) {
+  const id = nextId()
+  commit(
+    [
+      {
+        op: "create",
+        id,
+        type: "diagram",
+        text: "Bed layout",
+        props: propsJson(BED_LAYOUT),
+        notesId: gardenId,
+      },
+      {
+        op: "link",
+        source: gardenId,
+        destination: id,
+        sortKey: generateKeyBetween(lastChildKey(gardenId), null),
+      },
+    ],
+    atOf(-2, 10),
+  )
+}
+
+// A diagram the root holds: a note whose page is the drawing (tenant root
+// step 2 opens it as a page).
+const flowId = nextId()
+commit(
+  [
+    {
+      op: "create",
+      id: flowId,
+      type: "diagram",
+      text: "Watering flow",
+      props: propsJson(
+        drawing([
+          box(0, 0, 200, 80, "#a5d8ff"),
+          label(20, 25, "Rain barrel"),
+          box(300, 0, 200, 80, "#b2f2bb"),
+          label(320, 25, "Drip line"),
+          arrow(205, 40, 90, 0),
+        ]),
+      ),
+    },
+    {
+      op: "link",
+      source: CORPUS_ROOT_ID,
+      destination: flowId,
+      sortKey: generateKeyBetween(lastChildKey(CORPUS_ROOT_ID), null),
+    },
+    ...blockOps(flowId, flowId, [b("ul", "Check the barrel filter each month")]),
+  ],
+  atOf(-1, 18),
+)
+
 const fixtures: ShotsFixtures = {
   kind: "demo",
   anchorDay: ANCHOR_DAY,
