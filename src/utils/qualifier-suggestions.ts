@@ -135,6 +135,8 @@ export function filterQualifierOptions(
  */
 export const STATIC_QUALIFIER_OPTIONS: Readonly<Record<string, readonly QualifierOption[]>> = {
   // The block types, each with its markdown glyph, then the note types.
+  // `note` is kept as what it is since the note type went: every page, the
+  // old spelling of `root:yes` (docs/tenant-root.md, step 3).
   type: [
     ...searchTypeOptions(),
     named("note"),
@@ -142,6 +144,8 @@ export const STATIC_QUALIFIER_OPTIONS: Readonly<Record<string, readonly Qualifie
     named("tracker"),
     named("template"),
   ],
+  // Is the block a page: does the tenant root hold it (docs/query-language.md)?
+  root: [named("yes"), named("no")],
   has: [named("dates"), named("tasks"), named("title")],
   no: [named("dates"), named("tasks"), named("title")],
 }

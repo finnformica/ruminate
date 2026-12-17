@@ -114,6 +114,12 @@ describe("filterQualifierOptions", () => {
     expect(values.slice(0, 4)).toEqual(["text", "todo", "done", "task"])
     expect(values).toContain("board")
     expect(values).not.toContain("daily")
+    // `note` stays: every page, the old spelling of `root:yes`.
+    expect(values).toContain("note")
+  })
+
+  test("root: offers yes and no (docs/tenant-root.md, step 3)", () => {
+    expect(STATIC_QUALIFIER_OPTIONS.root.map((o) => o.value)).toEqual(["yes", "no"])
   })
 })
 

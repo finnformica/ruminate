@@ -53,6 +53,7 @@ import { blockId } from "../../src/blocks/id"
 import { imagePropsOf } from "../../src/blocks/image"
 import {
   BOARD_TYPE,
+  CORPUS_ROOT_ID,
   isRootHeld,
   PAGE_TYPE,
   parseProps,
@@ -390,6 +391,20 @@ const BLOCK_OUT_OF_SCOPE =
   "No such block, or this token is not scoped to the note it belongs to. " +
   "Call `list_notes`, then `read_note`, to find block ids this token can reach."
 
+/** The tenant root is the notes list, not a block (docs/tenant-root.md,
+ * step 3): a page is made and unmade only by `create_note`,
+ * `promote_block` and `demote_block`, never by a block tool naming it. */
+const ROOT_REFUSAL: ToolOutcome = {
+  ok: false,
+  message:
+    `${CORPUS_ROOT_ID} is the notes list, not a block. Use \`create_note\` for a new note, ` +
+    "`promote_block` to make a block a note, and `demote_block` to take one off the list.",
+}
+
+/** Refused when any id names the root (`ROOT_REFUSAL`). */
+const namesRoot = (...ids: (string | undefined)[]): ToolOutcome | null =>
+  ids.includes(CORPUS_ROOT_ID) ? ROOT_REFUSAL : null
+
 const preview = (text: string, words = 20): string => {
   const parts = text.trim().split(/\s+/).filter(Boolean)
   return parts.length > words ? `${parts.slice(0, words).join(" ")}…` : parts.join(" ")
@@ -613,6 +628,8 @@ function sharedOutsideScope(context: ToolRunContext, blockId: string): ToolOutco
 /** The checks `link_block` and `move_block` share: both ends visible, not a
  * self-link, and the block writable under this grant. */
 function linkable(context: ToolRunContext, parentId: string, blockId: string): ToolOutcome | null {
+  const root = namesRoot(parentId, blockId)
+  if (root) return root
   const { graph } = context
   if (nodeOf(graph, parentId) === null || nodeOf(graph, blockId) === null) {
     return { ok: false, message: BLOCK_OUT_OF_SCOPE }
@@ -1498,6 +1515,8 @@ export const TOOLS: ToolDef[] = [
       const index = args.index
       const specs = args.blocks
 
+      const root = namesRoot(parentId)
+      if (root) return root
       const parent = nodeOf(graph, parentId)
       if (!parent) return { ok: false, message: BLOCK_OUT_OF_SCOPE }
       if (!isRootHeld(graph.snapshot, parentId)) {
@@ -1598,6 +1617,8 @@ export const TOOLS: ToolDef[] = [
       const { text, type, set_props: setProps, unset_props: unsetProps } = args
       let { props } = args
 
+      const root = namesRoot(id)
+      if (root) return root
       const row = nodeOf(graph, id)
       if (!row) return { ok: false, message: BLOCK_OUT_OF_SCOPE }
       if (isKindType(row.type)) {
@@ -1720,6 +1741,8 @@ export const TOOLS: ToolDef[] = [
       const parentId = args.parent_id
       const blockId = args.block_id
 
+      const root = namesRoot(parentId, blockId)
+      if (root) return root
       if (nodeOf(context.graph, parentId) === null || nodeOf(context.graph, blockId) === null) {
         return { ok: false, message: BLOCK_OUT_OF_SCOPE }
       }
@@ -1848,6 +1871,8 @@ export const TOOLS: ToolDef[] = [
         }
         fromParent = parents[0]
       }
+      const fromRoot = namesRoot(fromParent)
+      if (fromRoot) return fromRoot
       if (fromParent !== undefined && !parents.includes(fromParent)) {
         return { ok: false, message: `${blockId} is not directly under ${fromParent}.` }
       }
@@ -1908,6 +1933,8 @@ export const TOOLS: ToolDef[] = [
       const blockId = args.block_id
       const withContents = args.with_contents
 
+      const root = namesRoot(blockId)
+      if (root) return root
       const row = nodeOf(context.graph, blockId)
       if (!row) return { ok: false, message: BLOCK_OUT_OF_SCOPE }
       if (isRootHeld(context.graph.snapshot, blockId)) {

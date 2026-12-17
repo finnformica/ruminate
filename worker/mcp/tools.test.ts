@@ -1442,6 +1442,28 @@ describe("get_image", () => {
 // A note is a position (docs/tenant-root.md, step 3)
 // -----------------------------------------------------------------------------
 
+describe("the root is the notes list, not a block (docs/tenant-root.md, step 3)", () => {
+  const cases: [string, (heading: string) => Record<string, unknown>][] = [
+    ["create_blocks", () => ({ parent_id: CORPUS_ROOT_ID, blocks: [{ text: "x" }] })],
+    ["link_block", (heading) => ({ parent_id: CORPUS_ROOT_ID, block_id: heading })],
+    ["move_block", (heading) => ({ block_id: heading, to_parent_id: CORPUS_ROOT_ID })],
+    ["move_block", () => ({ block_id: ALPHA, to_parent_id: BETA, from_parent_id: CORPUS_ROOT_ID })],
+    ["unlink_block", () => ({ parent_id: CORPUS_ROOT_ID, block_id: ALPHA })],
+    ["update_block", () => ({ block_id: CORPUS_ROOT_ID, text: "x" })],
+    ["delete_block", () => ({ block_id: CORPUS_ROOT_ID })],
+  ]
+  for (const [name, argsOf] of cases) {
+    it(`${name} refuses ${JSON.stringify(argsOf("h"))} and names the tool to use`, async () => {
+      const heading = (await run(harness, grantOf({}), "list_children", { block_id: ALPHA }))
+        .children[0].id
+      const before = childIdsOf(await loadSnapshot(harness.tenant(USER)), CORPUS_ROOT_ID)
+      const message = await refuse(harness, grantOf({}), name, argsOf(heading))
+      expect(message).toContain("promote_block")
+      expect(childIdsOf(await loadSnapshot(harness.tenant(USER)), CORPUS_ROOT_ID)).toEqual(before)
+    })
+  }
+})
+
 describe("promote_block and demote_block", () => {
   const headingOf = async () =>
     (await run(harness, grantOf({}), "list_children", { block_id: ALPHA })).children[0]
