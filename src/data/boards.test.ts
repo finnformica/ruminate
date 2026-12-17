@@ -518,6 +518,26 @@ describe("a picture is the board's Unassigned until a value takes it", () => {
     expect(unassignedIds(snapshot).has("blk_new0000000")).toBe(false)
   })
 
+  it("keeps a picture placed in the outline under a block as an outline picture, and a value never takes it from that block", () => {
+    // Step 3 (docs/tenant-root.md): the place tells them apart. A picture
+    // the board holds itself has no value: Unassigned. One a person put
+    // under any other block is an outline row, whatever values it has.
+    const extra = ["- Hall notes", "  id:: blk_hall0000000", `  ${img(3)}`, "    id:: blk_pic3000000", ""]
+    let snapshot = boardOf(extra.join("\n"))
+    expect(outlineImageIds(snapshot, "b")).toContain("blk_pic3000000")
+    expect(unassignedImageIds(snapshot, "b")).toEqual(["blk_pic2000000"])
+    const set = setValueOps(snapshot, "b", LOCATION, "blk_pic3000000", { id: "blk_lisbon0000" })
+    expect(set.some((op) => op.op === "unlink")).toBe(false)
+    snapshot = applyOps(snapshot, set, NOW)
+    expect(parentIdsOf(snapshot, "blk_pic3000000").sort()).toEqual([
+      "blk_hall0000000",
+      "blk_lisbon0000",
+    ])
+    // Cleared, it stays where the person put it: not moved to the board.
+    const clear = clearValueOps(snapshot, "b", "blk_lisbon0000", "blk_pic3000000")
+    expect(clear).toEqual([{ op: "unlink", source: "blk_lisbon0000", destination: "blk_pic3000000" }])
+  })
+
   it("lists the board's Unassigned pictures most recently changed first", () => {
     let snapshot = boardOf()
     snapshot = applyOps(snapshot, addImageOps(snapshot, "b", "blk_older00000"), NOW)
