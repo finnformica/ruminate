@@ -13,6 +13,7 @@ vi.mock("../global-state", async () => {
 })
 
 import { buildGraphSnapshot, docToGraph } from "../data/graph"
+import { rootRows } from "../data/root-test-support"
 import { githubUserAtom, graphSnapshotAtom } from "../global-state"
 import {
   upstreamIndexAtom,
@@ -125,9 +126,14 @@ describe("upstreamIndexAtom", () => {
     const { store } = setup({ email: DEVELOPER })
     const a = docToGraph("blk_notea", "- shared\n  id:: blk_shared0000\n", 1)
     const b = docToGraph("blk_noteb", "- shared\n  id:: blk_shared0000\n", 1)
+    // The pages are the root's children (docs/tenant-root.md).
+    const root = rootRows(["blk_notea", "blk_noteb"])
     store.set(
       graphSnapshotAtom as never,
-      buildGraphSnapshot([...a.nodes, ...b.nodes], [...a.links, ...b.links]) as never,
+      buildGraphSnapshot(
+        [...a.nodes, ...b.nodes, ...root.nodes],
+        [...a.links, ...b.links, ...root.links],
+      ) as never,
     )
     expect(store.get(upstreamIndexAtom)).toBeNull()
 

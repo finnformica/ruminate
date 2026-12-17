@@ -112,7 +112,8 @@ describe("the Root frame, drawn by the note page's editor", () => {
   it("lists every note, closed, each row with its type's icon", async () => {
     await renderRoot()
     expect(rowIds()).toEqual(["journal", "kitchen", "research"])
-    expect(iconIn("research", "favicon-default")).not.toBeNull()
+    // A plain page is a `text` row (docs/tenant-root.md, step 3): no favicon.
+    expect(iconIn("research", "favicon-default")).toBeNull()
     expect(iconIn("kitchen", "favicon-board")).not.toBeNull()
     expect(document.querySelector('[data-testid="board-figure"]')).toBeNull()
   })
