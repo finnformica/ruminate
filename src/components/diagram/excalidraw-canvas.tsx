@@ -1,4 +1,5 @@
 import "@excalidraw/excalidraw/index.css"
+import "./excalidraw-chrome.css"
 import {
   CaptureUpdateAction,
   Excalidraw,
@@ -20,9 +21,10 @@ import { createSettler } from "./settle"
 /**
  * **The canvas** (docs/diagrams.md): Excalidraw, loaded only when a diagram
  * opens (`diagram-canvas.tsx` imports this module lazily), with every menu
- * action turned off by its own props — no CSS over it, and no editor UI of
- * our own. What stays is the canvas, the shape toolbar and the menu button,
- * which no prop hides (its menu is empty).
+ * action turned off by its own props, and no editor UI of our own. The
+ * little chrome no prop turns off — the empty menu button, the empty bottom
+ * bar in view mode, the extra-tools button — is hidden by one small rule
+ * (`excalidraw-chrome.css`). What stays is the canvas and the shape toolbar.
  *
  * The drawing comes in as the block's props and goes out as settles
  * (`settle.ts`): the canvas hands the page its elements and app state, and

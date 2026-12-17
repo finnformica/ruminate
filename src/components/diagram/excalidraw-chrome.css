@@ -1,0 +1,22 @@
+/*
+ * Excalidraw's chrome that no prop turns off (docs/diagrams.md, "The page
+ * and the editor"), hidden here and nowhere else. Finn's call, 2026-12-17:
+ * flip it by deleting this file's import in `excalidraw-canvas.tsx`.
+ *
+ * - The menu button: every action in its menu is off by props, so it opens
+ *   an empty menu.
+ * - The bottom bar in view mode: it holds the menu button and nothing else
+ *   there. In edit mode it stays: undo, redo, and for a selected element
+ *   the palette, duplicate and delete.
+ * - The extra-tools button and the divider before it: frame, web embed,
+ *   laser pointer and Mermaid, which the app does not use.
+ *
+ * Class names from @excalidraw/excalidraw 0.18.1 (pinned). Check them again
+ * when the version changes.
+ */
+[data-testid="diagram-canvas"] .main-menu-trigger,
+[data-testid="diagram-canvas"] .App-toolbar__extra-tools-trigger,
+[data-testid="diagram-canvas"] .App-toolbar__divider,
+[data-testid="diagram-canvas"] .excalidraw--view-mode .App-bottom-bar {
+  display: none;
+}
