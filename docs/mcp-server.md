@@ -191,12 +191,20 @@ remove the root link, and nothing else: a promoted `h1` stays an `h1`. A block l
 under another with `link_block` may be a note, which is then one block in two places.
 `delete_block` refuses a note; `delete_note` is the way.
 
+The tenant root (`corpus_root`) is the notes list, not a block. `create_blocks`,
+`link_block`, `move_block` (to or from it) and `unlink_block` refuse it as a parent, and
+`update_block` and `delete_block` refuse it as the block. Each refusal names the tool for
+the job: `create_note`, `promote_block` or `demote_block`.
+
 ### Search: `type:` and `root:`
 
 `type:<block type>` matches blocks of that stored type, a note among them: `type:todo`
 finds a promoted to-do, `type:board` the boards. `root:yes` matches the blocks the root
 holds (the notes), `root:no` every other block. The two combine: `type:h1 root:yes` is
-every heading that is a note.
+every heading that is a note. A note's own block is a hit only under a `type:` or a `root:`
+filter; elsewhere a note is found by its title. The MCP server reads one tenant, so its
+`root:yes` is that tenant's root only. The app's also holds the roots of notes shared with
+the reader, who has no root of theirs to hold them (docs/query-language.md).
 
 ### Pictures
 

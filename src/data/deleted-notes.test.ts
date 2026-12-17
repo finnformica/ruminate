@@ -359,7 +359,11 @@ describe("a deleted note's root link decides (docs/tenant-root.md)", () => {
     const graph = await store.getGraph()
     await applyOpsToStore(
       store,
-      [{ op: "delete", id: "old" }, { op: "delete", id: "blk_basket0000" }, ...deleteNoteOps("a", graph)],
+      [
+        { op: "delete", id: "old" },
+        { op: "delete", id: "blk_basket0000" },
+        ...deleteNoteOps("a", graph),
+      ],
       BEFORE_0035,
     )
     const ops = restoreNoteOps("old", await store.getAllRows())

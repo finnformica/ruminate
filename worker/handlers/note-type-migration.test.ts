@@ -183,11 +183,8 @@ describe("migration 0037: the note type goes", () => {
 
   const cacheSeq = async (driver: SqlDriver) =>
     Number(
-      (
-        await driver.exec(
-          "SELECT value FROM meta WHERE user_id = 111 AND key = 'cache_seq'",
-        )
-      )[0].value,
+      (await driver.exec("SELECT value FROM meta WHERE user_id = 111 AND key = 'cache_seq'"))[0]
+        .value,
     )
   const headSeq = async (driver: SqlDriver) =>
     Number((await driver.exec("SELECT MAX(seq) AS s FROM events_log WHERE user_id = 111"))[0].s)

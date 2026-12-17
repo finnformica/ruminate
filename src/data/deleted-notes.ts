@@ -75,9 +75,7 @@ function rootLinksIn(rows: CorpusRows): Map<string, boolean> {
  */
 const wasNote = (node: NodeRow, rootLinks: ReadonlyMap<string, boolean>) =>
   rootLinks.get(node.id) ??
-  (node.deleted_at !== undefined &&
-    node.deleted_at < ROOT_LINKS_SINCE &&
-    wasNoteType(node.type))
+  (node.deleted_at !== undefined && node.deleted_at < ROOT_LINKS_SINCE && wasNoteType(node.type))
 
 /** The type a block comes back with: its own, except the old `note`, which
  * is gone (docs/tenant-root.md, step 3) — a plain page, or a board for a

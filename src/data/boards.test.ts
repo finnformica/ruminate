@@ -522,7 +522,13 @@ describe("a picture is the board's Unassigned until a value takes it", () => {
     // Step 3 (docs/tenant-root.md): the place tells them apart. A picture
     // the board holds itself has no value: Unassigned. One a person put
     // under any other block is an outline row, whatever values it has.
-    const extra = ["- Hall notes", "  id:: blk_hall0000000", `  ${img(3)}`, "    id:: blk_pic3000000", ""]
+    const extra = [
+      "- Hall notes",
+      "  id:: blk_hall0000000",
+      `  ${img(3)}`,
+      "    id:: blk_pic3000000",
+      "",
+    ]
     let snapshot = boardOf(extra.join("\n"))
     expect(outlineImageIds(snapshot, "b")).toContain("blk_pic3000000")
     expect(unassignedImageIds(snapshot, "b")).toEqual(["blk_pic2000000"])
@@ -535,7 +541,9 @@ describe("a picture is the board's Unassigned until a value takes it", () => {
     ])
     // Cleared, it stays where the person put it: not moved to the board.
     const clear = clearValueOps(snapshot, "b", "blk_lisbon0000", "blk_pic3000000")
-    expect(clear).toEqual([{ op: "unlink", source: "blk_lisbon0000", destination: "blk_pic3000000" }])
+    expect(clear).toEqual([
+      { op: "unlink", source: "blk_lisbon0000", destination: "blk_pic3000000" },
+    ])
   })
 
   it("lists the board's Unassigned pictures most recently changed first", () => {

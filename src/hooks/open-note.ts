@@ -70,10 +70,7 @@ export function useOpenFramesInPane() {
  * a block the root holds, or a slice root (`opensAsNote`,
  * docs/tenant-root.md): a demoted board or tracker is a block, and focuses
  * in the outline that holds it. Null for every other block. */
-export function kindPageOf(
-  graph: GraphSnapshot,
-  id: string,
-): "/boards/$" | "/trackers/$" | null {
+function kindPageOf(graph: GraphSnapshot, id: string): "/boards/$" | "/trackers/$" | null {
   if (!opensAsNote(graph, id)) return null
   if (isTracker(graph, id)) return "/trackers/$"
   if (isBoard(graph, id)) return "/boards/$"

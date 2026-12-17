@@ -234,8 +234,16 @@ of a page. What it took:
   (or `opensAsNote`, which adds a shared slice's root). A board and a
   tracker are display kinds by type (`isBoard`, `isTracker`,
   `isNoteFamily`). The only reads of the old note types are history, through
-  `wasNoteType`: a calendar day folded before 0035, and the restore of a
-  delete made before 0035 (Recently deleted).
+  `wasNoteType`, and only for a time before `ROOT_LINKS_SINCE` (the start of
+  2026-12-15 UTC, the day 0035 ran in production): a calendar day folded
+  before it, and the restore of a delete made before it (Recently deleted).
+  From that time on only a live root link makes a page, so the calendar, the
+  notes page and the basket agree. A restore writes `text` (or `board`, for a
+  board from before migrations/0020), never `note`.
+- **A board or a tracker opens its own page only when it is a page**: the
+  root holds it, or it is a shared slice's root (`kindPageOf`,
+  `src/hooks/open-note.ts`). A demoted board or tracker is a block, and
+  focuses in the outline that holds it.
 - **A page is made by its root link** (`rootLinkOps`,
   `src/data/tenant-root.ts`), which every maker writes with its `create`: a
   title typed on an empty page (`docToOps`), New note, New board, a tracker,
@@ -255,9 +263,17 @@ of a page. What it took:
   places. No other edit adds or removes a top-level row there. Promote and
   Demote stay.
 - **MCP**: `promote_block` and `demote_block` reshape the tree as the two
-  gestures do. Search's `type:<block type>` matches blocks of that stored
-  type, as the client's does, and `root:yes` / `root:no` asks whether the
-  root holds a block (docs/mcp-server.md).
+  gestures do, and only they and `create_note` make or unmake a page: a
+  block tool refuses `corpus_root` as a parent or as the block.
+- **Search**: `type:<block type>` matches blocks of that stored type, a page
+  among them. A page's own block is a hit only under a `type:` or a `root:`
+  filter (`searchBlocks`, `src/utils/block-search.ts`); elsewhere a page is
+  found by its title, as a note, and is not listed twice. `root:yes` is a
+  block the tenant's root holds; in the app it is also the root of a slice
+  shared with the reader, who has no root of theirs to hold it. The MCP
+  server reads one tenant and has no slices, so its `root:yes` is the root's
+  alone. `type:note` stays as the old spelling of `root:yes`, so saved
+  queries keep working; the query box offers `root:` with `yes` and `no`.
 - **Shared slices**: a slice carries no root of the owner's, so its rule is
   its own: the slice's root is a page (`GraphSnapshot.sharedRoots`), whatever
   its type, and its kind is its type, as for a page of one's own. The
@@ -273,9 +289,10 @@ of a page. What it took:
 pattern of 0035 and 0036 (re-runnable, appends only, two-term compound
 SELECTs, its own stamp, device `migration:0037`):
 
-1. One `set` of `type` = `text` for every live block of type `note`. A
-   deleted `note` keeps its type: Recently deleted reads it for a delete
-   made before 0035.
+1. One `set` of `type` = `text` for every live block of type `note` — or
+   `board`, for a board from before migrations/0020 (a `note` whose props
+   carry `board: true`). A deleted `note` keeps its type: Recently deleted
+   reads it for a delete made before 0035.
 2. A link from its board for every picture a board added that no value has
    taken (a live image whose `notes_id` names a live board, held by no live
    block): the five events a `link` op writes, after the board's last
@@ -284,11 +301,31 @@ SELECTs, its own stamp, device `migration:0037`):
    (docs/boards.md).
 3. The cache rows, by stamp, and the `cache_seq` watermark.
 
+**A tenant whose cache is behind is not written.** Steps 1 and 2 read the
+cache, and a cache behind its log can say what the log no longer does. So
+only a tenant whose `cache_seq` is at or above the highest seq of its log
+rows that 0037 did not write is retyped and relinked. A tenant that is behind
+keeps its live `note` blocks until a later pass; the app reads a stored
+`note` as `text`, so nothing breaks meanwhile.
+
+**The watermark moves forward only.** It moves to the last row of the pass,
+and only when the first 0037 row above the current watermark is
+`cache_seq` + 1: the cache was up to date before this pass's rows. A pass
+that wrote nothing for a tenant leaves its watermark as it is, and a second
+pass never moves a watermark back or past a row that no append projected.
+
+**Each block and each board link is written once.** A block or a board link
+that already has a 0037 event is skipped. Where a stamp in the future (a
+device clock ahead) beat this migration's, the later stamp stands, as it
+does for any edit, and a re-run does not append a second losing event.
+
 Rehearsed on the local copy of production from 2026-10-30: 17 `set` events
 over 5 tenants (5 for Finn's tenant), 0 board links, 0 live `note` blocks
 after it, the root's live links unchanged (20), every new cache row equal to
-its event, and 0 events on a second pass. The preview clone of the pull
-request is the proof on today's data.
+its event, no watermark behind, and 0 events on a second pass. On the
+preview clone of production (2026-12-17, the first version of 0037): 18 live
+`note` blocks and 21 root links before; 0 and 21 after, 18 events, 0
+unexpected.
 
 ### 5.2 Where the code made step 3 differ from the plan
 
@@ -297,7 +334,18 @@ request is the proof on today's data.
   `notes_id`, a picture added from a board is a child of the board; a value
   takes it from the board (`setValueOps` unlinks the board), and clearing its
   last value, or deleting the value, puts it back under the board. The
-  board's Unassigned section is the pictures it holds itself.
+  board's Unassigned section is the pictures it holds itself, at its top
+  level. The place is the one difference the data keeps: a picture a person
+  puts under any other block in the outline is an outline picture, and a
+  value never takes it from that block. A picture a person puts at the
+  board's top level with no value is Unassigned, which is what it is.
+- **Known gap: a board picture from a build before step 3.** Such a device
+  adds a picture from the board with `notes_id` and no link. Migration 0037
+  linked the pictures there were when it ran; one added later by an old build
+  is a loose block in the Unassigned basket, not on its board. Accepted: the
+  window is the few days Finn's devices take to update. If it ever matters,
+  the fix is a client-side adoption on board load: a loose image whose
+  `notes_id` names the board is linked under it.
 - **`reservedNoteIds` is gone.** It kept a row from taking another note's id.
   A page is a block now, so a row with a page's id is that page in one more
   place. `docToParts` still re-mints a row that claims the doc's own id.
