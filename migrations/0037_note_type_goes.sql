@@ -9,7 +9,9 @@
 --
 -- 1. Every live block of type `note` becomes a `text` block: one `set` of
 --    `type`. A page keeps its root link, its title (`text`) and its props;
---    a demoted note held by a block becomes a plain row there.
+--    a demoted note held by a block becomes a plain row there. A board from
+--    before migrations/0020 — a `note` whose props carry `board: true`
+--    (`isLegacyBoard`, src/data/graph.ts) — becomes a `board`, not text.
 -- 2. Every picture a board added that no value has taken yet — a live image
 --    block whose `notes_id` names a live `board`, held by no live block —
 --    is linked under that board: the five events a `link` op writes, after
@@ -24,25 +26,50 @@
 -- `evt_root_0037_<seq>`. A tombstoned board link is revived by the create,
 -- under a stamp above the tombstone's.
 --
+-- Only a tenant whose cache is up to date is written: its `cache_seq` is
+-- at or above the highest seq of its log rows that this migration did not
+-- write. Steps 1 and 2 read the cache, and a cache that is behind can say
+-- something the log no longer does. A tenant that is behind keeps its live
+-- `note` blocks until a later pass: the app reads a stored `note` as
+-- `text` (`asBlockType`), so nothing breaks meanwhile.
+--
 -- It only appends: events to `events_log`, and the cache rows they fold to.
 -- Nothing is deleted or rewritten. It is re-runnable: a second pass finds no
 -- live `note` block and no untagged picture outside its board, and writes
--- nothing; the `ON CONFLICT` clauses make a repeated row a no-op. Every
--- compound SELECT has two terms (D1 allows five). A deleted `note` block is
--- left as it is: Recently deleted reads its type to restore a delete made
--- before migration 0035 (src/data/deleted-notes.ts).
+-- nothing; the `ON CONFLICT` clauses make a repeated row a no-op. A block or
+-- a board link that already has an event of this migration is not written
+-- again: where a stamp in the future (a device clock ahead) beat this
+-- migration's, the later stamp stands, as it does for any edit, and a re-run
+-- accepts it rather than append a second losing event. Every compound SELECT
+-- has two terms (D1 allows five). A deleted `note` block is left as it is:
+-- Recently deleted reads its type to restore a delete made before migration
+-- 0035 (src/data/deleted-notes.ts).
 
--- 1. `type` = `text` for every live block of type `note`.
+-- 1. `type` = `text` (or `board`, for a board from before 0020) for every
+-- live block of type `note`.
 INSERT INTO events_log (user_id, seq, id, entity, entity_id, action, key, value, v, batch,
   origin, device, client, cause, actor, base_seq, ref_seq, at, tz, hlc, received_at, append,
   event_id, event_seq)
-WITH notes AS (
-  SELECT c.user_id, c.entity_id
+WITH fresh AS (
+  SELECT m.user_id FROM meta m
+  WHERE m.key = 'cache_seq' AND CAST(m.value AS INTEGER) >= (SELECT COALESCE(MAX(l.seq), 0)
+    FROM events_log l WHERE l.user_id = m.user_id AND l.append IS NOT 'migration_0037')
+),
+notes AS (
+  SELECT c.user_id, c.entity_id,
+    CASE WHEN EXISTS (SELECT 1 FROM events_log_cache b
+      WHERE b.user_id = c.user_id AND b.entity = 'block' AND b.entity_id = c.entity_id
+        AND b.key = 'props.board' AND b.value = 'true') THEN '"board"' ELSE '"text"' END AS type
   FROM events_log_cache c
   WHERE c.entity = 'block' AND c.key = 'type' AND c.value = '"note"'
+    AND c.user_id IN (SELECT user_id FROM fresh)
     AND EXISTS (SELECT 1 FROM events_log_cache d
       WHERE d.user_id = c.user_id AND d.entity = 'block' AND d.entity_id = c.entity_id
         AND d.key = 'deleted' AND d.value = 'null')
+    -- Written once: a later stamp that beat it stands.
+    AND NOT EXISTS (SELECT 1 FROM events_log w
+      WHERE w.user_id = c.user_id AND w.append = 'migration_0037' AND w.entity = 'block'
+        AND w.entity_id = c.entity_id)
 ),
 numbered AS (
   SELECT n.*,
@@ -51,7 +78,7 @@ numbered AS (
   FROM notes n
 )
 SELECT m.user_id, m.base + m.rn, 'evt_root_0037_' || (m.base + m.rn),
-  'block', m.entity_id, 'set', 'type', '"text"', 2, 'migration_0037', 'system',
+  'block', m.entity_id, 'set', 'type', m.type, 2, 'migration_0037', 'system',
   'migration:0037', NULL, 'tenant_root', m.user_id, NULL, NULL,
   CAST(strftime('%s', 'now') AS INTEGER) * 1000, NULL,
   printf('%015d-0000-migration:0037', CAST(strftime('%s', 'now') AS INTEGER) * 1000),
@@ -63,7 +90,12 @@ ON CONFLICT DO NOTHING;
 INSERT INTO events_log (user_id, seq, id, entity, entity_id, action, key, value, v, batch,
   origin, device, client, cause, actor, base_seq, ref_seq, at, tz, hlc, received_at, append,
   event_id, event_seq)
-WITH pictures AS (
+WITH fresh AS (
+  SELECT m.user_id FROM meta m
+  WHERE m.key = 'cache_seq' AND CAST(m.value AS INTEGER) >= (SELECT COALESCE(MAX(l.seq), 0)
+    FROM events_log l WHERE l.user_id = m.user_id AND l.append IS NOT 'migration_0037')
+),
+pictures AS (
   SELECT c.user_id, c.entity_id AS image_id, json_extract(h.value, '$') AS board_id
   FROM events_log_cache c
   JOIN events_log_cache h ON h.user_id = c.user_id AND h.entity = 'block'
@@ -71,6 +103,11 @@ WITH pictures AS (
   JOIN events_log_cache b ON b.user_id = c.user_id AND b.entity = 'block'
     AND b.entity_id = json_extract(h.value, '$') AND b.key = 'type' AND b.value = '"board"'
   WHERE c.entity = 'block' AND c.key = 'type' AND c.value = '"image"'
+    AND c.user_id IN (SELECT user_id FROM fresh)
+    -- Written once: a tombstone stamped later than this link stands.
+    AND NOT EXISTS (SELECT 1 FROM events_log w
+      WHERE w.user_id = c.user_id AND w.append = 'migration_0037' AND w.entity = 'link'
+        AND w.entity_id = json_extract(h.value, '$') || '|' || c.entity_id || '|child')
     AND EXISTS (SELECT 1 FROM events_log_cache d
       WHERE d.user_id = c.user_id AND d.entity = 'block' AND d.entity_id = c.entity_id
         AND d.key = 'deleted' AND d.value = 'null')
@@ -162,16 +199,20 @@ ON CONFLICT (user_id, entity, entity_id, key) DO UPDATE SET value = excluded.val
   hlc = excluded.hlc, seq = excluded.seq, updated_at = excluded.updated_at
   WHERE excluded.hlc > events_log_cache.hlc;
 
--- 4. The watermark moves to the end of the log for a tenant whose cache was
--- up to date before (its `cache_seq` was the seq before this migration's
--- first row). A tenant that was behind keeps its watermark, and the next
--- append projects the rows above it (`catchUpStatements`), as it would
--- have anyway.
+-- 4. The watermark moves forward to the end of this pass's rows, for a
+-- tenant whose cache was up to date before them: its `cache_seq` + 1 is the
+-- lowest seq of this migration above the watermark. A pass that wrote
+-- nothing for a tenant finds no such row and leaves the watermark alone, and
+-- the watermark never moves back. A tenant that was behind keeps its
+-- watermark, and the next append projects the rows above it
+-- (`catchUpStatements`), as it would have anyway.
 INSERT INTO meta (user_id, key, value)
 SELECT l.user_id, 'cache_seq', CAST(MAX(l.seq) AS TEXT)
 FROM events_log l
 WHERE l.append = 'migration_0037'
 GROUP BY l.user_id
 ON CONFLICT (user_id, key) DO UPDATE SET value = excluded.value
-  WHERE CAST(meta.value AS INTEGER) + 1 >= (SELECT MIN(l.seq) FROM events_log l
-    WHERE l.user_id = meta.user_id AND l.append = 'migration_0037');
+  WHERE CAST(excluded.value AS INTEGER) > CAST(meta.value AS INTEGER)
+    AND CAST(meta.value AS INTEGER) + 1 = (SELECT MIN(l.seq) FROM events_log l
+      WHERE l.user_id = meta.user_id AND l.append = 'migration_0037'
+        AND l.seq > CAST(meta.value AS INTEGER));

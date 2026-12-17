@@ -181,6 +181,100 @@ describe("migration 0037: the note type goes", () => {
     }
   })
 
+  const cacheSeq = async (driver: SqlDriver) =>
+    Number(
+      (
+        await driver.exec(
+          "SELECT value FROM meta WHERE user_id = 111 AND key = 'cache_seq'",
+        )
+      )[0].value,
+    )
+  const headSeq = async (driver: SqlDriver) =>
+    Number((await driver.exec("SELECT MAX(seq) AS s FROM events_log WHERE user_id = 111"))[0].s)
+  /** A cache behind its log: a client's row lands above the watermark, and
+   * no append has projected it yet. */
+  const fallBehind = (driver: SqlDriver) =>
+    driver.exec(
+      "INSERT INTO events_log (user_id, seq, id, entity, entity_id, action, key, value, v, " +
+        "batch, origin, device, client, cause, actor, base_seq, ref_seq, at, tz, hlc, " +
+        "received_at, append, event_id, event_seq) " +
+        "SELECT user_id, (SELECT MAX(seq) FROM events_log WHERE user_id = 111) + 1, " +
+        "id || '_late', entity, entity_id, action, key, value, v, batch, origin, device, " +
+        "client, cause, actor, base_seq, ref_seq, at, tz, hlc, received_at, 'late', NULL, NULL " +
+        "FROM events_log WHERE user_id = 111 AND append IS NOT 'migration_0037' " +
+        "ORDER BY seq DESC LIMIT 1",
+    )
+
+  it("moves the watermark of an up-to-date tenant to its last row, once", async () => {
+    const { driver, tenant } = await open()
+    await seed(tenant)
+    expect(await cacheSeq(driver)).toBe(await headSeq(driver))
+    await driver.execScript(migration0037)
+    const afterOne = await cacheSeq(driver)
+    expect(afterOne).toBe(await headSeq(driver))
+    await driver.execScript(migration0037)
+    expect(await cacheSeq(driver)).toBe(afterOne)
+  })
+
+  it("leaves a tenant whose cache is behind as it is: no events, its notes typed note, its watermark held", async () => {
+    const { driver, tenant } = await open()
+    await seed(tenant)
+    await fallBehind(driver)
+    const held = await cacheSeq(driver)
+    expect(held).toBeLessThan(await headSeq(driver))
+    const before = await logCount(driver)
+    await driver.execScript(migration0037)
+    expect(await logCount(driver)).toBe(before)
+    expect(await valueOf(driver, "block", "home", "type")).toBe('"note"')
+    expect(await cacheSeq(driver)).toBe(held)
+  })
+
+  it("never moves the watermark past rows it did not project, on a second pass", async () => {
+    const { driver, tenant } = await open()
+    await seed(tenant)
+    await driver.execScript(migration0037)
+    // The tenant falls behind after the first pass; the second writes
+    // nothing for it and must not jump the watermark to the head.
+    await fallBehind(driver)
+    const held = await cacheSeq(driver)
+    await driver.execScript(migration0037)
+    expect(await cacheSeq(driver)).toBe(held)
+  })
+
+  it("makes a board from before 0020 a board, not text", async () => {
+    const { driver, tenant } = await open()
+    await seed(tenant)
+    await corpusPut(
+      tenant,
+      {
+        nodes: [{ ...node("oldwall", "note", "Old wall"), props: '{"board":true}' }],
+        links: [link(CORPUS_ROOT_ID, "oldwall", "a3")],
+        views: [],
+      },
+      THEN + 300,
+    )
+    await driver.execScript(migration0037)
+    expect(await valueOf(driver, "block", "oldwall", "type")).toBe('"board"')
+    expect((await verifyLog(tenant)).ok).toBe(true)
+  })
+
+  it("accepts a board link tombstone stamped later, and does not write it again", async () => {
+    const { driver, tenant } = await open()
+    await seed(tenant)
+    // A device whose clock is years ahead unlinked pic_a from the board.
+    const later = Date.now() + 10 * 365 * 24 * 3600 * 1000
+    await corpusPut(
+      tenant,
+      { nodes: [], links: [{ ...link("wall", "pic_a", "a5"), deleted_at: later }], views: [] },
+      later,
+    )
+    await driver.execScript(migration0037)
+    expect(await valueOf(driver, "link", "wall|pic_a|child", "deleted")).not.toBe("null")
+    const after = await logCount(driver)
+    await driver.execScript(migration0037)
+    expect(await logCount(driver)).toBe(after)
+  })
+
   it("writes nothing on a second pass", async () => {
     const { driver, tenant } = await open()
     await seed(tenant)
