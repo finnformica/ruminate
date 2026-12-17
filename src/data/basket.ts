@@ -1,11 +1,5 @@
 import type { BlockDoc } from "../blocks/types"
-import {
-  CORPUS_ROOT_ID,
-  docFromGraph,
-  docToParts,
-  isCorpusRoot,
-  type GraphSnapshot,
-} from "./graph"
+import { CORPUS_ROOT_ID, docFromGraph, docToParts, isCorpusRoot, type GraphSnapshot } from "./graph"
 import { noteIds, parentsIndex, partsToOps, reachableFrom, type Op } from "./ops"
 
 /**

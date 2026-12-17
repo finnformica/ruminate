@@ -160,11 +160,7 @@ export const propsJson = (props: BlockProps | null | undefined): string | null =
  * is a block's like any other (docs/tenant-root.md, step 3): a row with it
  * is that page, in one more place.
  */
-export function docToParts(
-  noteId: NoteId,
-  doc: BlockDoc,
-  updatedAt: number,
-): GraphParts {
+export function docToParts(noteId: NoteId, doc: BlockDoc, updatedAt: number): GraphParts {
   const rename = new Map<string, string>()
   if (doc.blocks[noteId] !== undefined) {
     let fresh = blockId()

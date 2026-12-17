@@ -140,10 +140,9 @@ const ids = (hits: BlockHit[]) => hits.map((hit) => hit.blockId)
 
 describe("type mapping", () => {
   const types = (content: string): [string, BlockType][] =>
-    inside(indexNoteBlocks(makeNote({ content }), snapshotFor([makeNote({ content })])).hits).map((hit) => [
-      hit.text,
-      hit.type,
-    ])
+    inside(indexNoteBlocks(makeNote({ content }), snapshotFor([makeNote({ content })])).hits).map(
+      (hit) => [hit.text, hit.type],
+    )
 
   test("types every block by its stored type — the registry's vocabulary", () => {
     // Every heading marker is one heading type: size comes from outline depth
@@ -207,7 +206,9 @@ describe("type mapping", () => {
       ],
       [link("f", "a0"), link("l", "a1"), link("g", "a2"), link("after", "a3")],
     )
-    expect(inside(indexNoteBlocks(note, snapshot).hits).map((hit) => [hit.blockId, hit.type])).toEqual([
+    expect(
+      inside(indexNoteBlocks(note, snapshot).hits).map((hit) => [hit.blockId, hit.type]),
+    ).toEqual([
       ["f", "code"],
       ["l", "code"],
       ["g", "code"],

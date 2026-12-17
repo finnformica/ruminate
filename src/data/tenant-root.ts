@@ -66,9 +66,7 @@ export function demoteOps(snapshot: GraphSnapshot, id: string): Op[] {
  * writes these with its `create`: nothing else says a block is a page.
  */
 export function rootLinkOps(snapshot: GraphSnapshot, ids: readonly string[]): Op[] {
-  const made = [...new Set(ids)].filter(
-    (id) => id !== CORPUS_ROOT_ID && !isRootHeld(snapshot, id),
-  )
+  const made = [...new Set(ids)].filter((id) => id !== CORPUS_ROOT_ID && !isRootHeld(snapshot, id))
   if (made.length === 0) return []
   const links: Op[] = []
   let last: string | null = null

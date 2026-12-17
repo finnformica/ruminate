@@ -13,7 +13,7 @@ import { DEFAULT_NEW_BLOCK_MARKER } from "./blocks/markers"
 import { DEFAULT_EXPANDED_LEVELS, clampExpandedLevels } from "./blocks/default-collapsed"
 import { databaseGraphAtom, databaseModeStatusAtom } from "./data/database-mode"
 import { rootChildIds, type GraphSnapshot } from "./data/graph"
-import { asBlockType, type BlockType } from "./blocks/types"
+import type { BlockType } from "./blocks/types"
 import { orderedNoteIds } from "./data/note-order"
 import {
   mergeSnapshots,

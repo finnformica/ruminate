@@ -340,8 +340,8 @@ describe("a deleted note's root link decides (docs/tenant-root.md)", () => {
       ...deleteNoteOps("a", graph),
     ])
     const ops = restoreNoteOps("old", await store.getAllRows())
-    expect(ops.filter((op) => op.op === "create").map((op) => (op as { id: string }).id)).toEqual(
-      ["old"],
-    )
+    expect(ops.filter((op) => op.op === "create").map((op) => (op as { id: string }).id)).toEqual([
+      "old",
+    ])
   })
 })

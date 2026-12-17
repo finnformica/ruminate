@@ -534,7 +534,11 @@ describe("clearValueOps", () => {
   it("unlinks the value from the picture and leaves the value", () => {
     const snapshot = boardOf()
     const ops = clearValueOps(snapshot, "b", "blk_mauritius0", "blk_pic1000000")
-    expect(ops[0]).toEqual({ op: "unlink", source: "blk_mauritius0", destination: "blk_pic1000000" })
+    expect(ops[0]).toEqual({
+      op: "unlink",
+      source: "blk_mauritius0",
+      destination: "blk_pic1000000",
+    })
     const next = applyOps(snapshot, ops, NOW)
     expect(next.nodes.has("blk_mauritius0")).toBe(true)
     expect(boardImageIds(next, "b")).toEqual(["blk_pic1000000", "blk_pic2000000"])
@@ -1098,12 +1102,7 @@ describe("the Features editor", () => {
       multi: true,
       notes: "",
     })
-    expect(childIdsOf(next, "b")).toEqual([
-      LOCATION,
-      OBJECT,
-      "blk_added00000",
-      "blk_pic2000000",
-    ])
+    expect(childIdsOf(next, "b")).toEqual([LOCATION, OBJECT, "blk_added00000", "blk_pic2000000"])
     expect(addFeatureOps(next, "b", "blk_added00000")).toEqual([])
     expect(addFeatureOps(snapshot, "nope", "blk_other00000")).toEqual([])
   })

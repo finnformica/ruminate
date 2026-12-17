@@ -242,8 +242,7 @@ describe("rootLinkOps", () => {
 
 describe("rootLinksAt", () => {
   const keyOf = (ops: Op[], id: string) =>
-    (ops.find((op) => op.op === "link" && op.destination === id) as { sortKey: string })
-      .sortKey
+    (ops.find((op) => op.op === "link" && op.destination === id) as { sortKey: string }).sortKey
 
   it("puts an added row between its neighbours in the root's order", () => {
     const snapshot = rooted(graphOf({ a: A, b: "- b\n" }), ["a", "b"])
@@ -256,17 +255,17 @@ describe("rootLinksAt", () => {
 
   it("puts rows added first, last, and two in a row where they landed", () => {
     const snapshot = rooted(graphOf({ a: A }), ["a"])
-    const ops = rootLinksAt(
-      snapshot,
-      ["x", "a", "y", "z"],
-      new Set(["x", "y", "z"]),
-    )
+    const ops = rootLinksAt(snapshot, ["x", "a", "y", "z"], new Set(["x", "y", "z"]))
     const made = applyOps(
       snapshot,
       [
-        ...["x", "y", "z"].map(
-          (id): Op => ({ op: "create", id, type: "text", text: id, props: null }),
-        ),
+        ...["x", "y", "z"].map((id): Op => ({
+          op: "create",
+          id,
+          type: "text",
+          text: id,
+          props: null,
+        })),
         ...ops,
       ],
       NOW + 2,

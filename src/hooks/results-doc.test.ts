@@ -89,9 +89,7 @@ describe("rootToOps", () => {
       },
     })
     const ops = rootToOps(next, shown, graph)
-    expect(ops).toContainEqual(
-      expect.objectContaining({ op: "create", id: "blk_new" }),
-    )
+    expect(ops).toContainEqual(expect.objectContaining({ op: "create", id: "blk_new" }))
     expect(ops).toContainEqual(
       expect.objectContaining({ op: "link", source: "a", destination: "blk_new" }),
     )
@@ -112,7 +110,10 @@ describe("rootToOps", () => {
   it("makes a new row at the top level a page: its create, and one root link where it landed", () => {
     const next = withBlocks(shown, {
       rootBlockIds: ["c", "blk_new", "a", "b"],
-      blocks: { ...shown.blocks, blk_new: { id: "blk_new", type: "todo", text: "Pasted", children: [] } },
+      blocks: {
+        ...shown.blocks,
+        blk_new: { id: "blk_new", type: "todo", text: "Pasted", children: [] },
+      },
     })
     const ops = rootToOps(next, shown, graph, { movable: true })
     expect(ops).toContainEqual({
@@ -133,7 +134,10 @@ describe("rootToOps", () => {
   it("links a block that lives elsewhere at the top level, kept where it was (a paste by id)", () => {
     const next = withBlocks(shown, {
       rootBlockIds: ["c", "a", "b", "blk_seed"],
-      blocks: { ...shown.blocks, blk_seed: { id: "blk_seed", type: "text", text: "Seed", children: [] } },
+      blocks: {
+        ...shown.blocks,
+        blk_seed: { id: "blk_seed", type: "text", text: "Seed", children: [] },
+      },
     })
     const ops = rootToOps(next, shown, graph, { movable: true })
     expect(ops.some((op) => op.op === "create")).toBe(false)
@@ -160,7 +164,10 @@ describe("rootToOps", () => {
     )
     const next = withBlocks(shown, {
       rootBlockIds: ["c", "blk_new", "a", "b"],
-      blocks: { ...shown.blocks, blk_new: { id: "blk_new", type: "text", text: "New", children: [] } },
+      blocks: {
+        ...shown.blocks,
+        blk_new: { id: "blk_new", type: "text", text: "New", children: [] },
+      },
     })
     const ops = rootToOps(next, shown, withHidden)
     expect(rootChildIds(applyOps(withHidden, ops, 2))).toEqual(["c", "blk_new", "h", "a", "b"])

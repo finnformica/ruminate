@@ -300,7 +300,6 @@ describe("docToOps", () => {
     ).toBe(true)
   })
 
-
   it("an image row with a picture is kept; a placeholder with none is deleted", () => {
     const withPicture = withRoot("blk_pic0000000", "", "image", JSON.stringify({ image: "img_x" }))
     expect(kinds(docToOps("a", parse(A), withPicture))).toEqual(["unlink"])
@@ -393,7 +392,9 @@ describe("docToOps", () => {
     const ops = docToOps("a", doc, snapshot)
     // No new block: the row is page b, linked under a and edited as the row says.
     expect(ops.some((op) => op.op === "create")).toBe(false)
-    expect(ops).toContainEqual(expect.objectContaining({ op: "link", source: "a", destination: "b" }))
+    expect(ops).toContainEqual(
+      expect.objectContaining({ op: "link", source: "a", destination: "b" }),
+    )
     const next = applyOps(snapshot, ops, NOW)
     expect(isRootHeld(next, "b")).toBe(true)
     expect(parentIdsOf(next, "b").sort()).toEqual(["a", CORPUS_ROOT_ID].sort())

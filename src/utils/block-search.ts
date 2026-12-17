@@ -1,13 +1,7 @@
 import { Searcher, type FullOptions } from "fast-fuzzy"
 import { searchTypeValues } from "../blocks/registry"
 import { asBlockType, type BlockType } from "../blocks/types"
-import {
-  isCorpusRoot,
-  noteDoc,
-  opensAsNote,
-  parentIdsOf,
-  type GraphSnapshot,
-} from "../data/graph"
+import { isCorpusRoot, noteDoc, opensAsNote, parentIdsOf, type GraphSnapshot } from "../data/graph"
 import type { Note, NoteId } from "../schema"
 import type { Filter, Query, Sort } from "./search"
 import { compareNotes, matchesNoteScope, testNoteFilters } from "./search-notes"

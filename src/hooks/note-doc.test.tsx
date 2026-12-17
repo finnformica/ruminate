@@ -8,7 +8,13 @@ import { parse } from "../blocks/parse"
 import { serialize } from "../blocks/serialize"
 import type { BlockDoc } from "../blocks/types"
 import type { ExpandedRule } from "../blocks/view"
-import { CORPUS_ROOT_ID, buildGraphSnapshot, childIdsOf, docToGraph, isRootHeld } from "../data/graph"
+import {
+  CORPUS_ROOT_ID,
+  buildGraphSnapshot,
+  childIdsOf,
+  docToGraph,
+  isRootHeld,
+} from "../data/graph"
 import { applyOps } from "../data/ops"
 import { rootRows } from "../data/root-test-support"
 import {
