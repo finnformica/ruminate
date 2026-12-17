@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import { hasDrawing } from "../../blocks/diagram"
 import { cx } from "../../utils/cx"
 import { Button } from "../ui/button"
@@ -12,8 +12,8 @@ import { useDiagram, useTheme, useWide } from "./use-diagram"
  * children, under the title the page draws for it. **Edit** opens edit
  * mode: in place on a wide screen, and on a phone the full-screen editor
  * (`DiagramEditor`) with **Done**. An empty drawing opens in edit mode on a
- * wide screen, since there is nothing to look at. The writes — the settle,
- * the size rule, the preview — are the diagram's (`useDiagram`).
+ * wide screen, since there is nothing to look at. The writes — the settle
+ * and the size rule — are the diagram's (`useDiagram`).
  */
 
 export function DiagramPage({
@@ -29,21 +29,9 @@ export function DiagramPage({
   const wide = useWide()
   const theme = useTheme()
   const diagram = useDiagram(id, readOnly)
-  const { node, props, tooLarge, missingPreview } = diagram
+  const { node, props, tooLarge } = diagram
   const canEdit = !readOnly && !tooLarge
   const [editing, setEditing] = useState(() => canEdit && wide && !hasDrawing({ props }))
-
-  // In place, an edit session ends when edit mode does (the canvas settles
-  // in the same commit, before this runs).
-  useEffect(() => {
-    if (!editing) diagram.finish()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editing])
-
-  useEffect(() => {
-    if (missingPreview && !editing) void diagram.writePreview()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [missingPreview])
 
   // Drawn for a diagram only: the note page asks for every note it opens.
   if (!node || node.type !== "diagram") return null

@@ -1,10 +1,11 @@
-import { imageLine, imagePropsOf } from "./image"
 import type { Block, BlockProps } from "./types"
 
 /**
  * The `diagram` block (docs/diagrams.md): a drawing made in Excalidraw.
  * Its `text` is its title on its own page and its caption in a note; its
- * `props` hold the drawing, one key per element, and a picture of it.
+ * `props` hold the drawing, one key per element. A row in a note draws it
+ * as an SVG made from these keys when it comes near the screen
+ * (`diagram-figure.tsx`): no picture of it is stored.
  *
  * - `xel.<elementId>`: one live element, as Excalidraw holds it (a deleted
  *   one is no key at all). Each key is a register of its own in the event
@@ -14,9 +15,6 @@ import type { Block, BlockProps } from "./types"
  * - `xel_meta`: `{ v: 1, appState }` — of the app state only the background
  *   colour and the grid. No `files` (no pictures inside a diagram yet), no
  *   selection, scroll or zoom: those are one reader's view, not the drawing.
- * - `image`, `width`, `height`, `thumbhash`: the preview, a PNG of the
- *   drawing, with the same keys and shapes as an image block's picture
- *   (`image.ts`), so the row draws it as a picture (`Picture`).
  *
  * Nothing here touches the DOM or Excalidraw: the Worker reads it too (the
  * MCP server's trim, worker/mcp/tools.ts).
@@ -27,8 +25,6 @@ const DRAWING_VERSION = 1
 export const ELEMENT_PREFIX = "xel."
 /** The props key of the drawing's own settings. */
 const META_KEY = "xel_meta"
-/** The props keys of the preview: an image block's. */
-const PREVIEW_KEYS = ["image", "width", "height", "thumbhash"] as const
 
 /** The props key of one element. */
 export const elementKey = (id: string): string => ELEMENT_PREFIX + id
@@ -37,13 +33,12 @@ export const elementKey = (id: string): string => ELEMENT_PREFIX + id
 export const isElementKey = (key: string): boolean => key.startsWith(ELEMENT_PREFIX)
 
 /**
- * Is this props key the drawing — an element, its settings or its preview?
+ * Is this props key the drawing — an element or its settings?
  * Written by the diagram's page alone, never by a save of the outline it
  * sits in (`withHeldDrawing`, src/data/ops.ts). The figure layout (`align`,
  * `size`) is the row's, and the outline writes it.
  */
-export const isDrawingKey = (key: string): boolean =>
-  isElementKey(key) || key === META_KEY || (PREVIEW_KEYS as readonly string[]).includes(key)
+export const isDrawingKey = (key: string): boolean => isElementKey(key) || key === META_KEY
 
 interface DiagramAppState {
   viewBackgroundColor?: string
@@ -146,7 +141,7 @@ export const DRAWING_MAX_BYTES = 1.5 * 1024 * 1024
  * from its stored copy, or that is new, is set; a stored element that is
  * gone from the canvas, or that the canvas holds as deleted, is unset (its
  * key is left out); every other key — the elements that did not change,
- * the preview, the figure layout — is kept as it is. `xel_meta` is set
+ * the figure layout — is kept as it is. `xel_meta` is set
  * when the two app state parts differ.
  */
 export function settledProps(
@@ -234,9 +229,22 @@ export function keepDrawing(
   return out
 }
 
-/** The block's markdown line: the preview as a picture, captioned with the
- * title, when there is one; else the title alone. A round trip reads it
- * back as an image block or a paragraph: the graph holds the drawing. */
-export function diagramLine(block: Pick<Block, "text" | "props">): string {
-  return imagePropsOf(block).image ? imageLine(block) : block.text
+/** The block's markdown line: its title alone. A round trip reads it back
+ * as a paragraph: the graph holds the drawing, and no picture of it is
+ * stored. */
+export function diagramLine(block: Pick<Block, "text">): string {
+  return block.text
+}
+
+/**
+ * What the drawing looks like, as one string: each element's id, version
+ * and version nonce, and the settings. A row's SVG is built again only
+ * when this changes (or the theme does), so a change to anything else —
+ * the title, the figure layout — costs no render.
+ */
+export function drawingSignature(props: BlockProps | null | undefined): string {
+  const parts = elementsOf({ props }).map(
+    (element) => `${element.id}:${element.version}:${element.versionNonce}`,
+  )
+  return `${parts.join(",")}|${JSON.stringify(props?.[META_KEY] ?? null)}`
 }

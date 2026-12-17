@@ -5,6 +5,7 @@ import { opsToKeyEvents, validateProps, type KeyEvent } from "../data/key-events
 import {
   diagramLine,
   drawingBytes,
+  drawingSignature,
   elementKey,
   elementsOf,
   hasDrawing,
@@ -90,11 +91,21 @@ describe("the drawing's keys", () => {
     expect(trimDrawing(plain)).toBe(plain)
   })
 
-  it("exports the preview as a picture, else the title", () => {
-    expect(diagramLine({ text: "Flow", props: { image: "img_abc" } })).toBe(
-      "![Flow](/api/images/img_abc)",
-    )
-    expect(diagramLine({ text: "Flow", props: propsOf([rectangle(0)]) })).toBe("Flow")
+  it("exports the title alone: no picture of the drawing is stored", () => {
+    expect(diagramLine({ text: "Flow" })).toBe("Flow")
+  })
+
+  it("signs the drawing by its element versions and settings, nothing else", () => {
+    const props = { ...propsOf([rectangle(0), rectangle(1)]), xel_meta: { v: 1, appState: {} } }
+    const signed = drawingSignature(props)
+    expect(drawingSignature({ ...props, align: "left", size: 40 })).toBe(signed)
+    const moved = { ...props, [elementKey(rectangle(1).id)]: rectangle(1, { version: 4 }) }
+    expect(drawingSignature(moved)).not.toBe(signed)
+    const renonced = { ...props, [elementKey(rectangle(1).id)]: rectangle(1, { versionNonce: 9 }) }
+    expect(drawingSignature(renonced)).not.toBe(signed)
+    const gridded = { ...props, xel_meta: { v: 1, appState: { gridSize: 20 } } }
+    expect(drawingSignature(gridded)).not.toBe(signed)
+    expect(drawingSignature(null)).toBe(drawingSignature({}))
   })
 })
 
@@ -151,9 +162,7 @@ describe("the schema", () => {
     expect(validateProps("diagram", { xel_meta: { v: 2, appState: {} } })).toMatchObject({
       ok: false,
     })
-    expect(validateProps("diagram", { image: "img_x", width: 640, height: 480 })).toEqual({
-      ok: true,
-    })
+    expect(validateProps("diagram", { align: "left", size: 60 })).toEqual({ ok: true })
   })
 })
 

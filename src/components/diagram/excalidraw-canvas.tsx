@@ -4,18 +4,16 @@ import {
   CaptureUpdateAction,
   Excalidraw,
   MainMenu,
-  exportToBlob,
   getSceneVersion,
   reconcileElements,
-  restoreElements,
 } from "@excalidraw/excalidraw"
 import type { ClipboardData } from "@excalidraw/excalidraw/clipboard"
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types"
 import type { AppState, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types"
 import { useEffect, useMemo, useRef, type KeyboardEvent } from "react"
-import { elementsOf, metaOf, type StoredElement } from "../../blocks/diagram"
-import type { BlockProps } from "../../blocks/types"
+import { elementsOf, type StoredElement } from "../../blocks/diagram"
 import type { DiagramCanvasProps } from "./diagram-canvas"
+import { drawingAppState, restored } from "./diagram-render"
 import { createSettler } from "./settle"
 
 /**
@@ -33,25 +31,6 @@ import { createSettler } from "./settle"
  * by element (`reconcileElements`), as Excalidraw's own collaboration does.
  */
 
-/** A stored drawing as Excalidraw's own elements: in their order (each
- * one's fractional index), with invalid indices made good and bindings
- * repaired (`restoreElements`), which a merge of two devices can leave
- * out of step. */
-function restored(props: BlockProps | null | undefined): readonly ExcalidrawElement[] {
-  const stored = elementsOf({ props }) as unknown as ExcalidrawElement[]
-  return restoreElements(stored, null, { repairBindings: true })
-}
-
-/** The stored app state parts as Excalidraw takes them: a grid size of
- * null (an older Excalidraw's "no grid") is its default. */
-function drawingAppState(props: BlockProps | null | undefined) {
-  const { viewBackgroundColor, gridSize } = metaOf({ props }).appState
-  return {
-    ...(viewBackgroundColor !== undefined ? { viewBackgroundColor } : {}),
-    ...(typeof gridSize === "number" ? { gridSize } : {}),
-  }
-}
-
 /** The drawing's app state parts, to tell a drawing change from a view
  * change (a selection, a scroll, a zoom), which is not written. */
 const drawingStateOf = (state: Pick<AppState, "viewBackgroundColor" | "gridSize">) =>
@@ -63,28 +42,6 @@ function pastesPicture(data: ClipboardData): boolean {
   if (data.files && Object.keys(data.files).length > 0) return true
   if (data.elements?.some((element) => element.type === "image")) return true
   return data.mixedContent?.some((part) => part.type === "imageUrl") ?? false
-}
-
-/**
- * The preview of a stored drawing (docs/diagrams.md): a PNG at twice the
- * drawing's size, never past 2400 px a side, on a white ground whatever
- * the theme; null for an empty drawing. Made from the props, not from an
- * open canvas, so a page can make one for a drawing it only shows.
- */
-export async function exportDiagramPng(props: BlockProps | null | undefined): Promise<Blob | null> {
-  const elements = restored(props).filter((element) => !element.isDeleted)
-  if (elements.length === 0) return null
-  return exportToBlob({
-    elements,
-    appState: { ...drawingAppState(props), exportBackground: true, exportWithDarkMode: false },
-    files: null,
-    mimeType: "image/png",
-    exportPadding: 16,
-    getDimensions: (width, height) => {
-      const scale = Math.min(2, 2400 / Math.max(width, height, 1))
-      return { width: width * scale, height: height * scale, scale }
-    },
-  })
 }
 
 export default function ExcalidrawCanvas({

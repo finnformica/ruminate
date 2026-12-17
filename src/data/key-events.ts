@@ -780,9 +780,9 @@ const BLOCK_PROP_SCHEMAS = {
     size: z.number().optional(),
   }),
   code: z.object({ language: z.string().optional() }),
-  // A diagram (docs/diagrams.md, `src/blocks/diagram.ts`): its settings,
-  // and a preview with an image block's keys and shapes. Its elements are
-  // keys of their own, `xel.<id>`, held to `DIAGRAM_ELEMENT` by prefix.
+  // A diagram (docs/diagrams.md, `src/blocks/diagram.ts`): its settings
+  // and its figure layout. Its elements are keys of their own, `xel.<id>`,
+  // held to `DIAGRAM_ELEMENT` by prefix.
   diagram: z.object({
     xel_meta: z
       .object({
@@ -793,10 +793,6 @@ const BLOCK_PROP_SCHEMAS = {
         }),
       })
       .optional(),
-    image: z.string().optional(),
-    width: z.number().optional(),
-    height: z.number().optional(),
-    thumbhash: z.string().optional(),
     align: z.enum(["left", "right"]).optional(),
     size: z.number().optional(),
   }),

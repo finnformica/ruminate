@@ -1051,7 +1051,7 @@ describe("tenant scoping — the adversarial suite", () => {
             props: JSON.stringify({
               "xel.e1": element,
               xel_meta: { v: 1, appState: {} },
-              image: "img_p",
+              align: "left",
             }),
             updated_at: 100,
           },
@@ -1075,7 +1075,7 @@ describe("tenant scoping — the adversarial suite", () => {
       const keys = screen.rows
         .filter((row) => row.entity_id === "blk_diagram001")
         .map((row) => row.key)
-      expect(keys).toContain("props.image")
+      expect(keys).toContain("props.align")
       expect(keys).toContain("props.xel_meta")
       expect(keys).not.toContain("props.xel.e1")
     })

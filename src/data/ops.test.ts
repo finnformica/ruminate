@@ -297,11 +297,12 @@ describe("docToOps", () => {
 
   it("a doc save never writes a diagram's drawing: an older doc keeps the graph's", () => {
     const element = (version: number) => ({ id: "e1", type: "rectangle", version, versionNonce: 1 })
-    const old = { "xel.e1": element(1), "xel.e2": element(1), image: "img_old" }
+    const meta = (gridSize: number) => ({ v: 1, appState: { gridSize } })
+    const old = { "xel.e1": element(1), "xel.e2": element(1), xel_meta: meta(10) }
     const snapshot = withRoot("blk_dia0000000", "Flow", "diagram", JSON.stringify(old))
     const shown = noteDoc("a", snapshot) as BlockDoc
     // The page has drawn since: the graph holds a newer drawing.
-    const drawn = { "xel.e1": element(2), image: "img_new" }
+    const drawn = { "xel.e1": element(2), xel_meta: meta(20) }
     const now = applyOps(
       snapshot,
       [{ op: "setProps", id: "blk_dia0000000", props: JSON.stringify(drawn) }],

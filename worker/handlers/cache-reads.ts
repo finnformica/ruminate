@@ -171,7 +171,7 @@ export async function readFirstScreenRows(tenant: TenantDb, rootId: string): Pro
       "links (id) AS (SELECT link_id FROM root_edges UNION SELECT link_id FROM previews) " +
       // A diagram's elements (`props.xel.*`, docs/diagrams.md) are left to
       // the snapshot: a diagram page is a note, and its drawing would ride
-      // the first screen of every new device. Its preview rides it.
+      // the first screen of every new device. Its settings and layout ride it.
       `SELECT ${columns} FROM blocks b CROSS JOIN events_log_cache c ` +
       "ON c.user_id = :tenant AND c.entity = 'block' AND c.entity_id = b.id " +
       "AND c.key NOT GLOB 'props.xel.*' " +

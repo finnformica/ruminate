@@ -353,9 +353,8 @@ export const BLOCK_TYPE_DEFS: readonly BlockTypeDef[] = [
     search: { value: "query" },
   },
   // A diagram (docs/diagrams.md): a drawing, its text the title. Its
-  // markdown is the preview as a picture, or the title alone; a round trip
-  // reads that back as an image block or a paragraph, since the drawing is
-  // the graph's and not the markdown's.
+  // markdown is the title alone; a round trip reads that back as a
+  // paragraph, since the drawing is the graph's and not the markdown's.
   {
     id: "diagram",
     family: "diagram",

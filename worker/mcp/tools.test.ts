@@ -1042,7 +1042,7 @@ describe("create_blocks", () => {
       x: 0,
       y: 0,
     })
-    const drawing = { "xel.e1": element("e1"), "xel.e2": element("e2"), image: "img_p" }
+    const drawing = { "xel.e1": element("e1"), "xel.e2": element("e2"), size: 40 }
     const made = await run(harness, grantOf({}), "create_blocks", {
       parent_id: BETA,
       blocks: [{ type: "diagram", text: "Flow", props: drawing }],
@@ -1052,11 +1052,11 @@ describe("create_blocks", () => {
     const listed = (await run(harness, grantOf({}), "read_note", { note_id: BETA })).blocks.find(
       (block: any) => block.id === id,
     )
-    expect(listed.props).toEqual({ image: "img_p", drawing: summary })
+    expect(listed.props).toEqual({ size: 40, drawing: summary })
     const children = await run(harness, grantOf({}), "list_children", { block_id: BETA })
     expect(children.children.find((block: any) => block.id === id).props.drawing).toEqual(summary)
     expect((await run(harness, grantOf({}), "get_block", { block_id: id })).props).toEqual({
-      image: "img_p",
+      size: 40,
       drawing: summary,
     })
     const whole = await run(harness, grantOf({}), "get_block", {
@@ -1069,7 +1069,7 @@ describe("create_blocks", () => {
     // writes that element alone.
     await run(harness, grantOf({}), "update_block", {
       block_id: id,
-      props: { image: "img_p", align: "left", drawing: summary },
+      props: { size: 40, align: "left", drawing: summary },
     })
     await run(harness, grantOf({}), "update_block", {
       block_id: id,

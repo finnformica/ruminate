@@ -15,14 +15,15 @@ and no blocks inside a diagram yet.
 A diagram is one block of type `diagram` (`src/blocks/registry.ts`,
 `src/blocks/diagram.ts`). It is not a note type and has no route of its own.
 
-| field   | holds                                                                     |
-| ------- | ------------------------------------------------------------------------- |
-| `type`  | `diagram`                                                                 |
-| `text`  | the title on its own page, and the caption in a note                      |
-| `props` | the drawing, one key per element (below); the preview; `align` and `size` |
+| field   | holds                                                        |
+| ------- | ------------------------------------------------------------ |
+| `type`  | `diagram`                                                    |
+| `text`  | the title on its own page, and the caption in a note         |
+| `props` | the drawing, one key per element (below); `align` and `size` |
 
 - **Nested in a note**, a diagram is a figure (`src/blocks/figure.ts`): its
-  preview in the figure frame, with its title as the caption. It behaves as
+  drawing in the figure frame (below, "The preview"), with its title as the
+  caption. It behaves as
   an image row: a click on the preview (or the placeholder card) selects the
   row and opens the diagram in its editor, over the note (below), as a
   picture's click opens its lightbox; so does Enter on its selected row. A
@@ -37,20 +38,18 @@ A diagram is one block of type `diagram` (`src/blocks/registry.ts`,
   heading's is. A childless one gets the editor's usual empty row beneath
   it on entry (`ensureFocusChild`), which is then a real child.
 
-In markdown (export, copy) a diagram is its preview as a picture,
-`![title](/api/images/img_…)`, or its title alone when it has no preview. A
-round trip reads that back as an image block or a paragraph: the drawing is
-the graph's, not the markdown's.
+In markdown (export, copy) a diagram is its title alone. A round trip reads
+that back as a paragraph: the drawing is the graph's, not the markdown's, and
+no picture of it is stored.
 
 ## Storage: one key per element
 
 The drawing is stored **element by element**, as props keys of the block:
 
-| key                                     | holds                                                                  |
-| --------------------------------------- | ---------------------------------------------------------------------- |
-| `xel.<elementId>`                       | one live element, Excalidraw's own JSON (a deleted element has no key) |
-| `xel_meta`                              | `{ v: 1, appState: { viewBackgroundColor?, gridSize? } }`              |
-| `image`, `width`, `height`, `thumbhash` | the preview, with an image block's keys and shapes (docs/images.md)    |
+| key               | holds                                                                  |
+| ----------------- | ---------------------------------------------------------------------- |
+| `xel.<elementId>` | one live element, Excalidraw's own JSON (a deleted element has no key) |
+| `xel_meta`        | `{ v: 1, appState: { viewBackgroundColor?, gridSize? } }`              |
 
 Every props key is a register of its own in the event log
 (docs/event-sourcing.md, "Per-key events"), a last-writer-wins register by
@@ -83,7 +82,7 @@ string either way (`derivedProps`).
 - `props.xel.<id>` is held to an element by prefix (`propShapeOf` in
   `src/data/key-events.ts`): an object with `id`, `type`, `version` and
   `versionNonce`, whose `id` is the key's. `validateProps` checks the same.
-- `xel_meta` and the preview keys are in `BLOCK_PROP_SCHEMAS.diagram`.
+- `xel_meta` and the figure layout are in `BLOCK_PROP_SCHEMAS.diagram`.
 
 ### What is written where
 
@@ -136,21 +135,43 @@ edit costs the log, and D1 refuses one value over 2 MB).
 
 ## The preview
 
-The row in a note draws a PNG, never the live canvas: the canvas loads only
-when a diagram opens. When an edit session that changed the drawing ends, the
-page exports the drawing (`exportToBlob`, twice its size, at most 2400 px a
-side, on white) and stores it through the image pipeline (`uploadImage`,
-docs/images.md) with an image block's keys. A drawing with no preview (an
-agent drew it, or the upload failed) gets one when its page opens. Signed
-out, offline or with images off, the row keeps its preview, or a placeholder
-card.
+The row in a note draws the drawing itself, as an SVG made from the block's
+elements when the row first comes near the screen (`diagram-figure.tsx`,
+Finn, 2026-12-17: "is there a way to render it dynamically instead of
+generating an image? And then the dynamic render can be based on the app
+theme?"). Nothing is stored for it: no picture, no upload.
 
-The preview follows the theme with one PNG. It is exported light; in the dark
-theme the row draws it under the filter Excalidraw draws its own dark canvas
-with (`invert(93%) hue-rotate(180deg)`, its `THEME_FILTER`, applied as
-`.excalidraw.theme--dark canvas { filter: var(--theme-filter) }`). The live
-dark canvas is the light drawing under that filter, so the two match (Finn,
-2026-12-17: "the image or preview of the diagram does not (and should)").
+- **Drawn by** Excalidraw's own export, `exportToSvg` (`diagram-render.ts`):
+  the same elements the editor reads (sorted by index, `restoreElements`),
+  16 px of padding, on no ground of its own (`exportBackground: false`), so
+  the figure sits on the page's background in both themes. In the dark
+  theme `exportWithDarkMode` puts on the SVG the filter Excalidraw's own dark
+  canvas has (`invert(93%) hue-rotate(180deg)`), so the row and the open
+  canvas show the same colours.
+- **Fonts:** not inlined (`skipInliningFonts`: no subsetting worker). The
+  SVG's text names Excalidraw's families, and `excalidraw-fonts.css` (made
+  from the package's own font lists) gives the page `@font-face` rules for
+  the self-hosted files, so a file downloads only when a drawing's text
+  uses it.
+- **In the page as an element:** a copy of the SVG element, appended to the
+  figure, never an `<img>` or a data URL. It fills the figure's width, at
+  most 20rem high, its shape kept by its `viewBox`; the figure is the
+  drawing's natural width at most. A link inside the drawing takes no click:
+  the figure's click opens the editor.
+- **Only when seen** (Finn: "it should render ONLY when the diagram block is
+  visible, if collapse it shouldn't like the rest of them"): the figure is
+  watched as a lazy picture is (`useNearView`, a screenful's margin). A row
+  under a fold is not in the page at all, so nothing is loaded or exported
+  for it; nor for one far down the page until a scroll brings it near. The
+  export module (Excalidraw) loads once per page, when the first figure
+  needs it; until the SVG is there, a placeholder card stands in.
+- **Built once:** each diagram's last SVG is kept by its block id with what
+  it was made from, the theme and the drawing's signature (each element's
+  id, version and version nonce, and the settings, `drawingSignature`).
+  Scrolled away and back, or mounted again, a row draws it at once with no
+  export. It is built again only when an element changes or the theme
+  flips, and the old SVG stays on screen until the new one is there. After
+  the editor closes, the row shows the new drawing without a reload.
 
 ## The page and the editor
 
@@ -160,7 +181,7 @@ in edit mode over everything, with **Done**: a modal over the note from
 note opens it (Finn, 2026-12-17: "clicking on the actual diagram preview
 should open in a modal similar to how the image block works").
 Escape with nothing selected, Done, or a click on the scrim closes it; the
-canvas settles, then the preview is made again.
+canvas settles, and the row draws the drawing as written.
 
 `DiagramPage` (`src/components/diagram/diagram-page.tsx`) draws the canvas in
 view mode (pan and zoom) between the title and the outline of the block's
@@ -168,8 +189,7 @@ children. **Edit** opens edit mode: in place from 640 px up, and below that
 the same `DiagramEditor`. An empty drawing opens in edit mode on a wide
 screen. Escape with nothing selected leaves edit mode.
 
-Both share the writes (`use-diagram.ts`): the settle, the size rule and the
-preview.
+Both share the writes (`use-diagram.ts`): the settle and the size rule.
 
 The canvas (`src/components/diagram/excalidraw-canvas.tsx`) is Excalidraw with
 its UI turned off by props, and no editor UI of our own:
@@ -221,8 +241,9 @@ shortcuts, as the code language field does (`code-language.tsx`).
 
 ## Loading and offline
 
-- Excalidraw is the app's one `React.lazy` chunk (`diagram-canvas.tsx`). The
-  service worker precaches it with the rest of the build, so a diagram opens
+- Excalidraw is the app's one `React.lazy` chunk (`diagram-canvas.tsx`, and
+  `diagram-render.ts` for a row's SVG, which shares it). The service worker
+  precaches it with the rest of the build, so a diagram opens and draws
   offline. Its optional parts — about 50 language packs, the Mermaid
   converter behind the text-to-diagram tool, the font subsetting of an SVG
   export — are left out of the precache (`optionalChunksPlugin` in
@@ -245,7 +266,7 @@ drawing as one summary key, `props.drawing: { elements, bytes }`
 (`trimDrawing`). `get_block` with `include_scene: true` returns the element
 keys. `update_block` may set elements (`set_props: { "xel.<id>": … }`), held
 to the element check; `props` handed back with the summary keeps the drawing
-(`keepDrawing`). `get_image` serves the preview. Search hits carry no props.
+(`keepDrawing`). Search hits carry no props.
 
 ## Not yet
 

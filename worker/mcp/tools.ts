@@ -1165,8 +1165,7 @@ export const TOOLS: ToolDef[] = [
       const id = args.block_id
       const row = nodeOf(context.graph, id)
       if (!row) return { ok: false, message: BLOCK_OUT_OF_SCOPE }
-      // A diagram's preview is stored as an image block's picture is.
-      if (row.type !== "image" && row.type !== "diagram") {
+      if (row.type !== "image") {
         return { ok: false, message: `${id} is not an image block (its type is \`${row.type}\`).` }
       }
       const picture = imagePropsOf({ props: propsOf(context.graph, id) })

@@ -30,12 +30,6 @@ if (typeof window !== "undefined") {
 
 const ExcalidrawCanvas = lazy(() => import("./excalidraw-canvas"))
 
-/** The preview PNG of a stored drawing (`exportDiagramPng`), through the
- * same lazy chunk. */
-export async function exportDiagramPng(props: BlockProps | null | undefined): Promise<Blob | null> {
-  return (await import("./excalidraw-canvas")).exportDiagramPng(props)
-}
-
 export function DiagramCanvas(props: DiagramCanvasProps) {
   return (
     <Suspense fallback={<Skeleton className="size-full rounded-none" />}>

@@ -14,7 +14,8 @@ import { useDiagram, useTheme, useWide } from "./use-diagram"
  * on a phone. Escape with nothing selected closes it too.
  *
  * Closing settles the canvas first (the canvas writes what is waiting when
- * edit mode ends), then makes the preview again (`finish`), then closes.
+ * edit mode ends), then closes. The row in the note draws the new drawing
+ * from what was written (`diagram-figure.tsx`).
  */
 export function DiagramEditor({
   id,
@@ -35,7 +36,6 @@ export function DiagramEditor({
   // After the canvas has left edit mode in this same commit, and so settled.
   useEffect(() => {
     if (!closing) return
-    diagram.finish()
     onClose()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [closing])

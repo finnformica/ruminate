@@ -25,8 +25,17 @@ vi.mock("../../hooks/pins", () => ({ useSetPinned: () => pins.setPinned }))
 // The diagram canvas is Excalidraw, lazily: a stub stands in (docs/diagrams.md).
 vi.mock("../diagram/diagram-canvas", () => ({
   DiagramCanvas: () => <div data-testid="diagram-canvas-stub" />,
-  exportDiagramPng: async () => null,
 }))
+// A row's diagram is drawn by Excalidraw's export, lazily: a spy stands in,
+// drawing an empty SVG of a known size.
+const diagramRender = vi.hoisted(() => ({
+  renderDiagramSvg: vi.fn(async (_props: unknown, _dark: boolean) => {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg")
+    Object.defineProperty(svg, "viewBox", { value: { baseVal: { width: 300, height: 150 } } })
+    return svg
+  }),
+}))
+vi.mock("../diagram/diagram-render", () => diagramRender)
 
 // The context menu (Base UI) measures its popup with a ResizeObserver and
 // scrolls the highlighted item into view; jsdom implements neither.
@@ -3965,6 +3974,44 @@ describe("BlockEditor diagrams", () => {
       fireEvent.click(within(row as HTMLElement).getByText("Flow"))
     })
     expect(screen.queryByTestId("diagram-editor")).toBeNull()
+  })
+
+  it("draws a diagram as an SVG once it is in view, and none under a folded row", async () => {
+    // Under a fold the row is not drawn, so nothing loads the export and
+    // nothing is exported; open, the drawing is exported once.
+    const element = { id: "e1", type: "rectangle", version: 1, versionNonce: 1 }
+    const drawn = (id: string): Block => ({
+      id,
+      type: "diagram",
+      text: id,
+      props: { "xel.e1": element },
+      children: [],
+    })
+    const folded: BlockDoc = {
+      props: null,
+      rootBlockIds: ["p", "open_dia"],
+      blocks: {
+        p: { id: "p", type: "text", text: "Parent", children: ["folded_dia"] },
+        folded_dia: drawn("folded_dia"),
+        open_dia: drawn("open_dia"),
+      },
+    }
+    diagramRender.renderDiagramSvg.mockClear()
+    const { container } = render(
+      <BlockEditor
+        doc={folded}
+        onChange={vi.fn()}
+        collapsed={new Set(["p"])}
+        onToggleCollapse={vi.fn()}
+      />,
+    )
+    await waitFor(() =>
+      expect(container.querySelector('[data-testid="diagram-preview"] svg')).not.toBeNull(),
+    )
+    expect(diagramRender.renderDiagramSvg).toHaveBeenCalledTimes(1)
+    expect(diagramRender.renderDiagramSvg.mock.calls[0][0]).toBe(folded.blocks.open_dia.props)
+    // The SVG is an element in the page, never a picture of one.
+    expect(container.querySelector('[data-testid="diagram-preview"] img')).toBeNull()
   })
 
   it("Enter on a selected diagram opens its editor rather than editing its title", async () => {
