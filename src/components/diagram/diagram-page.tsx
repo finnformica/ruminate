@@ -1,5 +1,5 @@
 import { useAtomValue, useStore } from "jotai"
-import { useEffect, useRef, useState, useSyncExternalStore } from "react"
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { createPortal } from "react-dom"
 import { toast } from "sonner"
 import {
@@ -86,7 +86,10 @@ export function DiagramPage({
   const wide = useWide()
   const theme = useTheme()
   const node = snapshot.nodes.get(id)
-  const props = parseProps(node?.props ?? null)
+  // One object per stored value: the canvas merges a new drawing in when
+  // this changes, so it must not change on every render.
+  const stored = node?.props ?? null
+  const props = useMemo(() => parseProps(stored), [stored])
   const tooLarge = drawingBytes(props) > DRAWING_MAX_BYTES
   const canEdit = !readOnly && !tooLarge
   const [editing, setEditing] = useState(() => canEdit && wide && !hasDrawing({ props }))
