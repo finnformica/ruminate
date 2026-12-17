@@ -164,7 +164,10 @@ export function noteFromNode(id: NoteId, snapshot: GraphSnapshot): Note | null {
               ? "Empty board"
               : type === "tracker"
                 ? "Empty tracker"
-                : "Empty note"
+                : // A diagram the root holds is a note (docs/diagrams.md).
+                  note.type === "diagram"
+                  ? "Empty diagram"
+                  : "Empty note"
         if (words.length > PREVIEW_WORDS) displayName += "…"
       }
       break

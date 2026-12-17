@@ -24,9 +24,11 @@ A diagram is one block of type `diagram` (`src/blocks/registry.ts`,
   it as its page (the focused view, `?block=<id>`).
 - **Held by the root**, a diagram is a note (docs/tenant-root.md): the notes
   page lists it, and `/notes/<id>` opens it. New menu > New diagram makes one
-  this way (`src/data/new-diagram.ts`). This needs tenant root step 2 (PR
-  #343): before it, the lists and `noteView` read the type, and a root-held
-  diagram does not open as a page.
+  this way (`src/data/new-diagram.ts`). Untitled, the lists name it "Empty
+  diagram" (`noteFromNode`).
+- **Focused**, a diagram's text is the page title (`titlesFocus`), as a
+  heading's is. A childless one gets the editor's usual empty row beneath
+  it on entry (`ensureFocusChild`), which is then a real child.
 
 In markdown (export, copy) a diagram is its preview as a picture,
 `![title](/api/images/img_…)`, or its title alone when it has no preview. A

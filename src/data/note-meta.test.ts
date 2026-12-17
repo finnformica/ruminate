@@ -85,6 +85,33 @@ describe("noteFromNode", () => {
     expect(note("blk_d", "- x\n", { board: "yes" }).type).toBe("note")
   })
 
+  it("reads a diagram the root holds as a note: its title, or Empty diagram", () => {
+    const diagramOf = (id: string, text: string) => {
+      const element = { id: "e1", type: "text", version: 1, versionNonce: 1, text: "2026-03-04" }
+      const root = rootRows([id])
+      return noteFromNode(
+        id,
+        buildGraphSnapshot(
+          [
+            {
+              id,
+              type: "diagram",
+              text,
+              props: JSON.stringify({ "xel.e1": element }),
+              updated_at: 1,
+            },
+            ...root.nodes,
+          ],
+          root.links,
+        ),
+      )!
+    }
+    expect(diagramOf("blk_d", "Flow").displayName).toBe("Flow")
+    expect(diagramOf("blk_d", "").displayName).toBe("Empty diagram")
+    // An element is drawing, never a date the calendar shows.
+    expect(diagramOf("blk_d", "Flow").dates).toEqual([])
+  })
+
   it("reads a board in the shape it had before migrations/0020 (removed with isLegacyBoard)", () => {
     const board = note("blk_b", "- x\n", { board: true })
     expect(board.type).toBe("board")

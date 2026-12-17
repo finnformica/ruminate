@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest"
 import migration0008 from "../../migrations/0008_note_type.sql?raw"
 import { rowsToEvents } from "../../src/data/events"
 import { expandLog } from "../../src/data/key-events"
+import { ROOT_TYPE } from "../../src/data/graph"
 import type { SqlDriver } from "../../src/data/sql-driver"
 import { ensureTenantMeta, forTenant, type TenantDb } from "../tenancy-db"
 import type { Env } from "../types"
@@ -1036,11 +1037,13 @@ describe("tenant scoping — the adversarial suite", () => {
     })
 
     it("leaves a diagram's elements out of the first screen, for the snapshot to bring", async () => {
+      // A diagram the root holds is a note (docs/diagrams.md), and every
+      // row of a note rides the first screen — but its elements.
       const { env } = await seededEnv()
       const element = { id: "e1", type: "rectangle", version: 1, versionNonce: 1 }
       const rows = {
         nodes: [
-          { id: "blk_notebbbbbb", type: "note", text: "bob's note", props: null, updated_at: 100 },
+          { id: "corpus_root", type: ROOT_TYPE, text: "", props: null, updated_at: 100 },
           {
             id: "blk_diagram001",
             type: "diagram",
@@ -1051,12 +1054,11 @@ describe("tenant scoping — the adversarial suite", () => {
               image: "img_p",
             }),
             updated_at: 100,
-            notes_id: "blk_notebbbbbb",
           },
         ],
         links: [
           {
-            source_id: "blk_notebbbbbb",
+            source_id: "corpus_root",
             destination_id: "blk_diagram001",
             kind: "child",
             sort_key: "a0",
