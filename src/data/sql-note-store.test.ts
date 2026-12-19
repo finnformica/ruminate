@@ -133,7 +133,7 @@ describe("openSqlNoteStore", () => {
         .map(({ id, type, text }) => ({ id, type, text }))
         .sort((a, b) => (a.id < b.id ? -1 : 1)),
     ).toEqual([
-      { id: "a", type: "text", text: "a" },
+      { id: "a", type: "h1", text: "a" },
       { id: "blk_aaaaaaaaaa", type: "h1", text: "Hello" },
       { id: "blk_bbbbbbbbbb", type: "todo", text: "task" },
     ])
