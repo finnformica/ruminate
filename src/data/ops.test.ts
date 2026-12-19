@@ -610,6 +610,70 @@ describe("docToOps over a doc walked upstream", () => {
   })
 })
 
+describe("docToOps from a pivoted view writes only what the view shows", () => {
+  const A2 =
+    "- one\n  id:: blk_one0000000\n  - deep\n    id:: blk_deep000000\n- two\n  id:: blk_two0000000\n"
+  const up = (id: string) => new Map([[id, "up" as const]])
+
+  it("focused, up: the note drawn above the focus is a row, not a block to re-mint", () => {
+    const snapshot = graphOf({ a: A2 })
+    // Focused on `one` with an up pivot: its holder, the note, is the row
+    // beneath it.
+    const shown = blockView("blk_one0000000", snapshot, () => true, up("blk_one0000000"))!.doc
+    expect(shown.rootBlockIds).toEqual(["blk_one0000000"])
+    expect(shown.blocks.a).toBeDefined()
+    expect(docToOps("a", shown, snapshot, undefined, "blk_one0000000", shown)).toEqual([])
+    const next = updateText(shown, "blk_one0000000", "renamed")
+    const ops = docToOps("a", next, snapshot, undefined, "blk_one0000000", shown)
+    expect(ops).toEqual([{ op: "setText", id: "blk_one0000000", text: "renamed" }])
+    const after = applyOps(snapshot, ops, NOW)
+    expect(walk(after, "a")).toBe(walk(snapshot, "a")?.replace("- one", "- renamed"))
+    expect(isRootHeld(after, "a")).toBe(true)
+  })
+
+  it("focused, up: editing the note's row edits the note node and links nothing new", () => {
+    const snapshot = graphOf({ a: A2 })
+    const shown = blockView("blk_one0000000", snapshot, () => true, up("blk_one0000000"))!.doc
+    const next = updateText(shown, "a", "Retitled")
+    const ops = docToOps("a", next, snapshot, undefined, "blk_one0000000", shown)
+    expect(ops).toEqual([{ op: "setText", id: "a", text: "Retitled" }])
+  })
+
+  it("focused, up on a row below: the note reached upstream keeps every link", () => {
+    const snapshot = graphOf({ a: A2 })
+    // A second home for `deep` straight under the note: walked up from
+    // `deep`, the note is a row.
+    const linked = applyOps(
+      snapshot,
+      [{ op: "link", source: "a", destination: "blk_deep000000", sortKey: "a5" }],
+      1,
+    )
+    const shown = blockView("blk_one0000000", linked, () => true, up("blk_deep000000"))!.doc
+    expect(shown.blocks.a).toBeDefined()
+    const next = updateText(shown, "blk_deep000000", "deeper still")
+    const ops = docToOps("a", next, linked, undefined, "blk_one0000000", shown)
+    expect(ops).toEqual([{ op: "setText", id: "blk_deep000000", text: "deeper still" }])
+  })
+
+  it("the note, up: an edit upstream never unlinks the note's own rows or its root link", () => {
+    // Note b holds note a: an up pivot on a shows b, and none of a's rows.
+    const snapshot = applyOps(
+      graphOf({ a: A2, b: "- holder\n  id:: blk_holder0000\n" }),
+      [{ op: "link", source: "blk_holder0000", destination: "a", sortKey: "a0" }],
+      1,
+    )
+    const shown = noteView("a", snapshot, () => true, up("a"))!.doc
+    expect(shown.rootBlockIds).toEqual([])
+    expect(shown.upstream).toEqual(["blk_holder0000"])
+    const next = updateText(shown, "blk_holder0000", "holds a")
+    const ops = docToOps("a", next, snapshot, undefined, "a", shown)
+    expect(ops).toEqual([{ op: "setText", id: "blk_holder0000", text: "holds a" }])
+    const after = applyOps(snapshot, ops, NOW)
+    expect(walk(after, "a")).toBe(walk(snapshot, "a"))
+    expect(isRootHeld(after, "a")).toBe(true)
+  })
+})
+
 describe("applyOps", () => {
   it("is pure and leaves the input snapshot untouched", () => {
     const snapshot = graphOf({ a: A })
