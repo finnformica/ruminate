@@ -218,7 +218,7 @@ export function indexNoteBlocks(note: Note, snapshot: GraphSnapshot): NoteBlockI
   }
   // A page is a block the root holds, whatever its type (docs/tenant-root.md):
   // its block is a hit of its own, first, under its stored type, so
-  // `type:todo` finds a promoted to-do and `type:text root:yes` the plain
+  // `type:todo` finds a promoted to-do and `type:h1 root:yes` the plain
   // pages. A query with no block filter leaves these hits out
   // (`searchBlocks`): there a page is found by its title, as a note.
   const self = snapshot.nodes.get(note.id)
@@ -359,9 +359,13 @@ function isScopeFilter(filter: Filter): boolean {
  * granularity.
  */
 function testScopeFilter(filter: Filter, hit: BlockHit): boolean {
+  // A page's own hit is not inside the page: `type:heading in:X` lists X's
+  // headings, not X, which is an `h1` too.
+  const own = hit.blockId === hit.noteId
   const match = filter.values.some(
     (value) =>
-      matchesNoteScope(value, hit.note) || hit.ancestors.some((ancestor) => ancestor.id === value),
+      (!own && matchesNoteScope(value, hit.note)) ||
+      hit.ancestors.some((ancestor) => ancestor.id === value),
   )
   return filter.exclude ? !match : match
 }

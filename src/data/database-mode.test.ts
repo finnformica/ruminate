@@ -38,6 +38,7 @@ import {
   isRootHeld,
   noteDoc,
   noteView,
+  PAGE_TYPE,
   parentIdsOf,
   rollup,
   type GraphSnapshot,
@@ -294,7 +295,7 @@ const isTop = (graph: GraphSnapshot, id: string) => {
   const node = graph.nodes.get(id)
   if (!node || isCorpusRoot(node)) return false
   if (isRootHeld(graph, id)) return true
-  return parentIdsOf(graph, id).length === 0 && (node.type === "text" || node.type === "note")
+  return parentIdsOf(graph, id).length === 0 && (node.type === PAGE_TYPE || node.type === "note")
 }
 /** Every note's rollup, keyed `<id>.md` — the shape the old files map had,
  * derived from the graph atom for the assertions below. */

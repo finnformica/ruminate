@@ -257,7 +257,7 @@ describe("a deleted note's root link decides (docs/tenant-root.md)", () => {
     )
   }
 
-  it("lists a note deleted before migration 0035 by its type, and restores it under the root as text", async () => {
+  it("lists a note deleted before migration 0035 by its type, and restores it under the root as a heading", async () => {
     const store = await makeStore()
     await deletedUnlinkedNote(store, Date.UTC(2026, 10, 1))
     const rows = await store.getAllRows()
@@ -269,7 +269,7 @@ describe("a deleted note's root link decides (docs/tenant-root.md)", () => {
     const graph = await store.getGraph()
     expect(isRootHeld(graph, "old")).toBe(true)
     // The `note` type is gone: it comes back a plain page.
-    expect(graph.nodes.get("old")?.type).toBe("text")
+    expect(graph.nodes.get("old")?.type).toBe("h1")
     expect(await noteOf(store, "old")).toBe("kept\n  id:: blk_old0000000\n")
   })
 

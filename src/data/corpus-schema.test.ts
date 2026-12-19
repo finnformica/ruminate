@@ -107,6 +107,7 @@ describe("the migrations that have shipped", () => {
       "0035_tenant_root_links.sql": "c814b4846bda38ec",
       "0036_tenant_root_links_again.sql": "d46cc624455cdb48",
       "0037_note_type_goes.sql": "455d76f128b2da97",
+      "0038_pages_are_headings.sql": "329a806d5ba532c9",
     }
     const files = Object.fromEntries(
       Object.entries(MIGRATION_FILES).map(([path, sql]) => [path.split("/").pop()!, sql]),

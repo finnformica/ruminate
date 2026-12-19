@@ -219,7 +219,8 @@ describe("type mapping", () => {
 
 describe("block hits", () => {
   test("carry ids, note id, marker-free text, and the containing note", () => {
-    const [hit] = run("type:h1")
+    // A page is an `h1` the root holds: `inside` leaves its own hit out.
+    const [hit] = inside(run("type:h1"))
     expect(hit.blockId).toBe("blk_head")
     expect(hit.noteId).toBe("tasks")
     expect(hit.text).toBe("Today")
@@ -252,10 +253,10 @@ describe("block hits", () => {
   })
 
   test("never embed their children: a matched section is one hit", () => {
-    const [head] = run("type:h1")
+    const [head] = inside(run("type:h1"))
     expect(head).not.toHaveProperty("children")
     // Children are context, not matches: the heading is the only hit.
-    expect(ids(run("type:h1"))).toEqual(["blk_head"])
+    expect(ids(inside(run("type:h1")))).toEqual(["blk_head"])
   })
 })
 
@@ -271,9 +272,12 @@ describe("searchBlocks", () => {
     expect(ids(run("type:list"))).toEqual(["blk_bullet", "blk_ordered"])
     expect(ids(run("type:ul,ol"))).toEqual(["blk_bullet", "blk_ordered"])
     expect(ids(run("type:quote"))).toEqual(["blk_quote"])
-    // A plain page is a `text` block the root holds: `type:text` finds it.
-    expect(ids(run("type:text"))).toEqual(["tasks", "misc", "blk_plain"])
-    expect(ids(run('type:"heading"'))).toEqual(["blk_head"])
+    expect(ids(run("type:text"))).toEqual(["blk_plain"])
+    // A plain page is an `h1` block the root holds: `type:heading` finds it.
+    expect(ids(run('type:"heading"'))).toEqual(["tasks", "blk_head", "misc"])
+    expect(ids(run("type:h1 root:yes"))).toEqual(["tasks", "misc"])
+    // A page is not inside itself: `in:` lists its headings, not the page.
+    expect(ids(run("type:heading in:tasks"))).toEqual(["blk_head"])
   })
 
   test("- excludes block types", () => {
@@ -393,8 +397,8 @@ describe("under: and parent:", () => {
     ])
     expect(ids(run("-under:alice type:todo", STANDUPS))).toEqual(["blk_build"])
     // The review note sits under the deploy row, not directly under Alice.
-    // (The two plain pages are `text` blocks too.)
-    expect(ids(run("-parent:alice type:text", STANDUPS))).toEqual(["mon", "blk_review", "tue"])
+    // (The two plain pages are `h1` blocks, not `text`.)
+    expect(ids(run("-parent:alice type:text", STANDUPS))).toEqual(["blk_review"])
   })
 
   test("are block queries: the engine reports them so a bare under: lists blocks", () => {

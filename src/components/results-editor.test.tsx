@@ -348,7 +348,7 @@ describe("ResultsEditor (editing a filtered view)", () => {
   it("retitles a note from its row, and never changes its type", async () => {
     const { store } = await renderResults(NOTE_ROOTS, { readOnly: false })
     press("-") // turnIntoBullet — a page's own type is not the row's to change here
-    expect(store.get(sampleGraphAtom).nodes.get("research")?.type).toBe("text")
+    expect(store.get(sampleGraphAtom).nodes.get("research")?.type).toBe("h1")
     press("Enter")
     const textarea = document.querySelector("textarea") as HTMLTextAreaElement
     fireEvent.change(textarea, { target: { value: "Research notes" } })

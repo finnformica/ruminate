@@ -103,7 +103,7 @@ describe("docToOps", () => {
       "create",
       "link",
     ])
-    expect(ops[0]).toMatchObject({ op: "create", id: "a", type: "text", text: "a" })
+    expect(ops[0]).toMatchObject({ op: "create", id: "a", type: "h1", text: "a" })
     const next = applyOps(empty, ops, NOW)
     expect(walk(next, "a")).toBe(A)
     expect(isRootHeld(next, "a")).toBe(true)
@@ -307,10 +307,10 @@ describe("docToOps", () => {
     expect(kinds(docToOps("a", parse(A), placeholder))).toEqual(["unlink", "delete"])
   })
 
-  it("a page the doc makes is a paragraph the root holds (docs/tenant-root.md)", () => {
+  it("a page the doc makes is a heading the root holds (docs/tenant-root.md)", () => {
     const snapshot = graphOf({})
     const ops = docToOps("a", parse("- one\n  id:: blk_one0000000\n"), snapshot)
-    expect(ops[0]).toEqual({ op: "create", id: "a", type: "text", text: "a", props: null })
+    expect(ops[0]).toEqual({ op: "create", id: "a", type: "h1", text: "a", props: null })
     expect(ops[1]).toEqual({
       op: "create",
       id: "blk_one0000000",

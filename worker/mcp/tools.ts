@@ -415,7 +415,7 @@ const preview = (text: string, words = 20): string => {
  * one — `create_note` makes them. */
 const isKindType = (type: string): boolean => type === BOARD_TYPE || type === TRACKER_TYPE
 
-/** The kinds `create_note` makes: `note` is a plain page (a `text` block the
+/** The kinds `create_note` makes: `note` is a plain page (an `h1` block the
  * root holds), `board` and `tracker` the two display kinds. */
 const NOTE_KINDS = ["note", "board", "tracker"] as const
 
@@ -1404,7 +1404,7 @@ export const TOOLS: ToolDef[] = [
           )
           .register(z.globalRegistry, {
             description:
-              "The note's kind: `note` (a plain page, a `text` block), `board` or " +
+              "The note's kind: `note` (a plain page, an `h1` block), `board` or " +
               "`tracker`. Defaults to `note`.",
           }),
         blocks: z.optional(
