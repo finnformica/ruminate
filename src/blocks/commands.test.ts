@@ -792,6 +792,30 @@ describe("insertBelow", () => {
     expect(result.focus).toEqual({ mode: "edit", key: `p/h/${id}` })
   })
 
+  it("on an untitled focus row, puts the new block first beneath it, where the view draws it", () => {
+    // Focused on f, a bullet: f is the view's first row, its subtree below.
+    const doc: BlockDoc = {
+      props: null,
+      rootBlockIds: ["f"],
+      blocks: {
+        f: { id: "f", type: "ul", text: "Focus", children: ["k"] },
+        k: { id: "k", type: "ul", text: "Kid", children: [] },
+      },
+    }
+    const over = { mode: "edit" as const, visibleOrder: ["f", "f/k"], focusRootId: "f" }
+    for (const result of [
+      runCommand("insertBelow", input(doc, "f", over)),
+      runCommand("insertSiblingBelow", input(doc, "f", over)),
+      runCommand("splitContinuingList", input(doc, "f", { ...over, caret: caret("Focus", 3) })),
+    ]) {
+      const id = newBlockId(doc, result.doc!)
+      expect(result.doc!.rootBlockIds).toEqual(["f"])
+      expect(result.doc!.blocks.f.children).toEqual([id, "k"])
+      expect(result.reveal).toEqual(["f"])
+      expect(result.focus).toMatchObject({ mode: "edit", key: `f/${id}` })
+    }
+  })
+
   it("reveals nothing when the new block is a plain sibling", () => {
     const result = runCommand("insertBelow", input(fixture(), "a", { mode: "edit" }))
     expect(result.reveal).toBeUndefined()

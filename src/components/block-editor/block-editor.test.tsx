@@ -3576,6 +3576,36 @@ describe("BlockEditor images", () => {
     expect(serializedLines(getByTestId)).toEqual(["A", "B", "C"])
   })
 
+  it("in an untitled focus, a picture pasted on the focus row lands beneath it", async () => {
+    const onImageUpload = uploads()
+    // Focused on a bullet: the bullet is the view's first row. A row put
+    // beside it would never show, and its save would make it with no link.
+    const doc: BlockDoc = {
+      props: null,
+      rootBlockIds: ["f"],
+      blocks: { f: { id: "f", type: "ul", text: "Focus", children: [] } },
+    }
+    let latest = doc
+    const { container } = render(
+      <BlockEditor
+        doc={doc}
+        focusRootId="f"
+        onImageUpload={onImageUpload}
+        onChange={(next) => {
+          latest = next
+        }}
+      />,
+    )
+    const root = editorRoot(container)
+    await act(async () => {
+      fireEvent.paste(root, imagePaste([pngFile()]))
+    })
+    expect(latest.rootBlockIds).toEqual(["f"])
+    const [image] = latest.blocks.f.children
+    expect(latest.blocks[image].type).toBe("image")
+    expect(latest.blocks[image].props).toMatchObject({ image: "img_abcdefghijklmnop" })
+  })
+
   it("a picture pasted onto an empty line takes that line", async () => {
     const onImageUpload = uploads()
     // Markdown cannot express an empty block, so build the doc by hand.

@@ -465,7 +465,8 @@ export function docToOps(
   rootId: string = noteId,
   shown?: BlockDoc,
 ): Op[] {
-  const { nodes, childrenOf, upstreamOf } = docToParts(noteId, doc, 0)
+  const whole = rootId === noteId ? doc : underFocusRoot(doc, rootId)
+  const { nodes, childrenOf, upstreamOf } = docToParts(noteId, whole, 0)
   const shownOf = shown ? shownListsOf(shown, rootId) : undefined
   if (rootId !== noteId) {
     // A doc rooted at a block (the focused page, `blockView`): its one root is
@@ -503,6 +504,26 @@ export function docToOps(
   return snapshot.nodes.has(noteId) || ops.length === 0
     ? ops
     : [...ops, ...rootLinkOps(snapshot, [noteId])]
+}
+
+/**
+ * A focused doc with the focus block as its one root. The walk gives it no
+ * other (`blockView`), but an edit beside the focus block's own row (Enter
+ * at its end, a picture put after it) adds one, and the focused diff links
+ * nothing at the top level: that block was made with no parent, straight
+ * into the basket, and the view, which draws only the focus block's
+ * subtree, never showed it. So every other root is taken as the focus
+ * block's first children, in order, where the next render draws them.
+ */
+function underFocusRoot(doc: BlockDoc, rootId: string): BlockDoc {
+  const root = doc.blocks[rootId]
+  if (!root || !doc.rootBlockIds.includes(rootId) || doc.rootBlockIds.length === 1) return doc
+  const others = doc.rootBlockIds.filter((id) => id !== rootId && !root.children.includes(id))
+  return {
+    ...doc,
+    rootBlockIds: [rootId],
+    blocks: { ...doc.blocks, [rootId]: { ...root, children: [...others, ...root.children] } },
+  }
 }
 
 /**

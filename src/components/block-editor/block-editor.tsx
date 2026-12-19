@@ -2029,6 +2029,15 @@ export function BlockEditor({
           },
         }
         nextKey = key
+      } else if (parentKeyOf(key) === null && targetId === focusRoot?.id) {
+        // On the focus row (untitled focus): first beneath it, where the
+        // view draws it. Beside it, the row would never show.
+        const image: Block = { id: blockId(), type: "image", text: "", children: [] }
+        imageId = image.id
+        restore = null
+        next = insertFirstChild(current, targetId, image)
+        nextKey = keyOf(key, image.id)
+        setCollapsedState(key, false)
       } else {
         const image: Block = { id: blockId(), type: "image", text: "", children: [] }
         imageId = image.id

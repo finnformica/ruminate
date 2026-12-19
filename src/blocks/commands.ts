@@ -6,6 +6,7 @@ import {
   emptyBlock,
   indentBlock,
   insertAfter,
+  insertFirstChild,
   moveBlocks,
   outdentBlock,
   removeBlock,
@@ -15,7 +16,7 @@ import {
   updateType,
 } from "./ops"
 import type { LinkPivots } from "./query"
-import type { BlockDoc, BlockType } from "./types"
+import type { Block, BlockDoc, BlockType } from "./types"
 import {
   ancestorKeys,
   directionOfKey,
@@ -293,6 +294,29 @@ export function nextPivot({ inherited, pivot }: RowPivot): Direction | null {
 const parentIsFocusRoot = (parentKey: string | null, focusRootId: string | null | undefined) =>
   !!focusRootId && parentKey !== null && idOfKey(parentKey) === focusRootId
 
+/**
+ * Put `fresh` below the row `key`: its next sibling, or, on the focus root's
+ * own row (an untitled focus, where the focused block is the view's first
+ * row), its first child. The view draws only the focus root's subtree, so a
+ * sibling of it would never show, and the focused save would make it with no
+ * parent (`docToOps`). A folded focus row is opened, so the new row shows.
+ */
+function addBelow(
+  doc: BlockDoc,
+  key: string,
+  fresh: Block,
+  { focusRootId }: CommandInput,
+): { doc: BlockDoc; key: string; reveal: string[] } {
+  if (focusRootId && parentKeyOf(key) === null && idOfKey(key) === focusRootId) {
+    return {
+      doc: insertFirstChild(doc, focusRootId, fresh),
+      key: keyOf(key, fresh.id),
+      reveal: [key],
+    }
+  }
+  return { doc: insertAfter(doc, key, fresh), key: siblingKey(key, fresh.id), reveal: [] }
+}
+
 /** The same row, but only where the focus root is the view's TITLE rather than
  * its first row: a move up from one of its children then leaves the rows for
  * the title — `exitTop`, as leaving the first row of a note does. Untitled,
@@ -492,13 +516,13 @@ function splitAtCaret(typeFor: (type: BlockType, input: CommandInput) => BlockTy
     }
     const updated = updateText(doc, id, before)
     const fresh = emptyBlock(typeFor(type, input), after)
-    const next = insertAfter(updated, key, fresh)
-    const freshKey = siblingKey(key, fresh.id)
+    const added = addBelow(updated, key, fresh, input)
     return {
       handled: true,
-      doc: next,
+      doc: added.doc,
       op: STRUCTURAL,
-      focus: { mode: "edit", key: freshKey, atStart: true },
+      ...(added.reveal.length > 0 && { reveal: added.reveal }),
+      focus: { mode: "edit", key: added.key, atStart: true },
     }
   }
 }
@@ -1134,10 +1158,12 @@ export const COMMANDS: Record<CommandName, Command> = {
     const id = idOfKey(key)
     const type = doc.blocks[id]?.type ?? "text"
     const fresh = emptyBlock(continuationType(type, input))
-    let next = insertAfter(doc, key, fresh)
-    let freshKey = siblingKey(key, fresh.id)
-    const reveal: string[] = []
-    if (isHeading(type)) {
+    const added = addBelow(doc, key, fresh, input)
+    let next = added.doc
+    let freshKey = added.key
+    const reveal = added.reveal
+    // Put under the focus root already (`addBelow`): it nests no further.
+    if (isHeading(type) && reveal.length === 0) {
       const nested = indentBlock(next, freshKey)
       if (nested.doc !== next) reveal.push(key)
       ;({ doc: next, key: freshKey } = nested)
@@ -1157,9 +1183,14 @@ export const COMMANDS: Record<CommandName, Command> = {
     const { doc, key } = input
     const id = idOfKey(key)
     const fresh = emptyBlock(sameType(doc.blocks[id]?.type ?? "text"))
-    const next = insertAfter(doc, key, fresh)
-    const freshKey = siblingKey(key, fresh.id)
-    return { handled: true, doc: next, op: STRUCTURAL, focus: { mode: "edit", key: freshKey } }
+    const added = addBelow(doc, key, fresh, input)
+    return {
+      handled: true,
+      doc: added.doc,
+      op: STRUCTURAL,
+      ...(added.reveal.length > 0 && { reveal: added.reveal }),
+      focus: { mode: "edit", key: added.key },
+    }
   },
 
   splitContinuingList: splitAtCaret(continuationType),

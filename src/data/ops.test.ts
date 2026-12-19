@@ -487,6 +487,34 @@ describe("docToOps over a lazy or focused doc", () => {
     expect(walk(after, "a")).toContain("  - added")
   })
 
+  it("focused: a block put beside the focus row gets a link, under the focus block", () => {
+    const snapshot = graphOf({ a: TWO })
+    const { doc } = blockView("blk_one0000000", snapshot)!
+    // An untitled focus draws the block as its first row. Enter at its end,
+    // and a picture dropped on it, put new blocks beside it, at the top.
+    const bullet = emptyBlock("ul", "")
+    const picture = emptyBlock("image", "")
+    let next = insertAfter(doc, "blk_one0000000", bullet)
+    next = insertAfter(next, "blk_one0000000", picture)
+    expect(next.rootBlockIds).toEqual(["blk_one0000000", picture.id, bullet.id])
+    const ops = docToOps("a", next, snapshot, undefined, "blk_one0000000")
+    // Every block the batch makes is linked in the same batch.
+    for (const id of [bullet.id, picture.id]) {
+      expect(ops).toContainEqual(expect.objectContaining({ op: "create", id }))
+      expect(ops).toContainEqual(
+        expect.objectContaining({ op: "link", source: "blk_one0000000", destination: id }),
+      )
+    }
+    const after = applyOps(snapshot, ops, NOW)
+    expect(unassignedIds(after)).toEqual(unassignedIds(snapshot))
+    expect(after.childLinks.get("blk_one0000000")?.map((link) => link.destination_id)).toEqual([
+      picture.id,
+      bullet.id,
+      "blk_deep000000",
+    ])
+    expect(after.childLinks.get("a")).toBe(snapshot.childLinks.get("a"))
+  })
+
   it("focused: an unchanged doc is no ops, and the focus root cannot be unlinked from itself", () => {
     const snapshot = graphOf({ a: TWO })
     const { doc } = blockView("blk_one0000000", snapshot)!
