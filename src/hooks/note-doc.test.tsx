@@ -424,4 +424,41 @@ describe("useNoteDoc, in focus", () => {
     expect(result.current.collapsed.has("blk_loose00000")).toBe(true)
     unsubscribe()
   })
+
+  it("under an up pivot, an edit writes the focus block alone: the note keeps every row", async () => {
+    const { store, wrapper, unsubscribe } = await signedOutStore(NOTE)
+    const pivots = new Map([["blk_shop000000", "up" as const]])
+    const { result } = renderHook(
+      () =>
+        useNoteDoc({
+          noteId: NOTE_ID,
+          defaultDoc: EMPTY_DOC,
+          focusBlockId: "blk_shop000000",
+          pivots,
+        }),
+      { wrapper },
+    )
+    // The focus row, and beneath it what holds it: the note.
+    const doc = result.current.doc
+    expect(doc.rootBlockIds).toEqual(["blk_shop000000"])
+    expect(doc.blocks.blk_shop000000.upstream).toEqual([NOTE_ID])
+    const before = store.get(graphSnapshotAtom)
+    act(() => {
+      result.current.setDoc({
+        ...doc,
+        blocks: {
+          ...doc.blocks,
+          blk_shop000000: { ...doc.blocks.blk_shop000000, text: "Errands" },
+        },
+      })
+    })
+    const after = store.get(graphSnapshotAtom)
+    expect(after.nodes.get("blk_shop000000")?.text).toBe("Errands")
+    expect(childIdsOf(after, NOTE_ID)).toEqual(childIdsOf(before, NOTE_ID))
+    expect(childIdsOf(after, "blk_shop000000")).toEqual(childIdsOf(before, "blk_shop000000"))
+    expect(isRootHeld(after, NOTE_ID)).toBe(true)
+    // No copy of the note: the only new node is none at all.
+    expect([...after.nodes.keys()].sort()).toEqual([...before.nodes.keys()].sort())
+    unsubscribe()
+  })
 })

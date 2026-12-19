@@ -473,17 +473,34 @@ export function docToOps(
     // like any other's — a rename of the focus title is a `setText` on it.
     // The note node and the note's root order are not this doc's to say
     // anything about: dropped, as the basket drops them (`basketToOps`).
-    const blocks = nodes.filter((node) => node.id !== noteId)
     childrenOf.delete(noteId)
+    // But the note can be a row here, as a block: walked up from a block it
+    // holds (an up pivot), it is a holder like any other. `docToParts`
+    // re-minted that row, as it must a parsed row that claims the page's id,
+    // and the diff then made a copy of the note, linked it to every row of
+    // the note, and unlinked the note from the block above it. Here the row
+    // IS the note: it keeps its id, and diffs as the note node.
+    const fresh =
+      doc.blocks[noteId] === undefined
+        ? undefined
+        : nodes.find((node) => node.id !== noteId && !(node.id in doc.blocks))?.id
+    const named = (id: string) => (id === fresh ? noteId : id)
+    const renamed = (lists: Map<string, string[]>) =>
+      fresh === undefined
+        ? lists
+        : new Map([...lists].map(([id, ids]) => [named(id), ids.map(named)]))
+    const blocks = nodes
+      .filter((node) => node.id !== noteId)
+      .map((node) => (node.id === fresh ? { ...node, id: noteId } : node))
     return partsToOps(
       noteId,
       blocks,
-      childrenOf,
+      renamed(childrenOf),
       snapshot,
       reachableFrom(snapshot, [rootId]),
       "keep",
       new Set(discard ?? []),
-      upstreamOf,
+      renamed(upstreamOf),
       shownOf,
     )
   }
