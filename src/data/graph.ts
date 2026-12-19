@@ -47,9 +47,9 @@ import { emittedNoteTitle } from "./note-identity"
 
 export const CHILD_KIND = "child"
 /** The type a new plain page is made with (docs/tenant-root.md, step 3): a
- * page is a block the root holds, of any type, and a new one is a paragraph
- * whose text is its title. */
-export const PAGE_TYPE = "text"
+ * page is a block the root holds, of any type, and a new one is a heading
+ * whose text is its title (a header section, not a paragraph: section 5.3). */
+export const PAGE_TYPE = "h1"
 /** A board (docs/boards.md): a page whose block is of type `board`, opened
  * as a wall of its pictures. The type is its display kind, nothing more. */
 export const BOARD_TYPE = "board"

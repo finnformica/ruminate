@@ -140,8 +140,8 @@ describe("useNoteDoc, a note not in the graph yet", () => {
         blocks: { [first.id]: first },
       })
     })
-    // A page by its root link (docs/tenant-root.md): a paragraph the root holds.
-    expect(store.get(sampleGraphAtom).nodes.get(NOTE_ID)?.type).toBe("text")
+    // A page by its root link (docs/tenant-root.md): a heading the root holds.
+    expect(store.get(sampleGraphAtom).nodes.get(NOTE_ID)?.type).toBe("h1")
     expect(isRootHeld(store.get(sampleGraphAtom), NOTE_ID)).toBe(true)
     expect(store.get(ownSortedNotesAtom).map((note) => note.id)).toContain(NOTE_ID)
     unsubscribe()

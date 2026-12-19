@@ -223,9 +223,10 @@ of a page. What it took:
 - **The `note` type is gone** from the type list (`BlockType`,
   `BLOCK_TYPES`), the registry and the block kinds. A stored `note` reads as
   `text` (`asBlockType`), so an older build's write still draws. A new plain
-  page is made with type `text` (`PAGE_TYPE`, `src/data/graph.ts`), its
-  title its text. Migration 0037 writes `type` = `text` for every live
-  `note` block through the event log (section 5.1).
+  page is made with type `h1` (`PAGE_TYPE`, `src/data/graph.ts`), its title
+  its text: a page is a header section, not a paragraph (section 5.3).
+  Migration 0037 wrote `type` = `text` for every live `note` block through
+  the event log (section 5.1); migration 0038 made those pages `h1`.
 - **`notes_id` is not written or read.** A create writes three key events,
   not four. The register stays in the log as history, in the cache as rows
   nothing reads, and in the validators, which still accept it from a build
@@ -327,6 +328,32 @@ preview clone of production (2026-12-17, the first version of 0037): 18 live
 `note` blocks and 21 root links before; 0 and 21 after, 18 events, 0
 unexpected.
 
+### 5.3 Pages are headings: migration 0038
+
+Finn's ruling (2026-12-19), on what 0037 did: "the notes blocks have been
+converted to paragraph tags where they should actually be header
+sections". A page is a header section, not a paragraph. So:
+
+- **A new plain page is an `h1`** (`PAGE_TYPE`): New note, a title typed on
+  an empty page (`docToOps`), the MCP server's `create_note`, a restore of a
+  `note` from before 0035, and **Make this a note** on a board. Promote,
+  Demote and a paste at the top level keep the block's own type.
+- **Migration 0038** (`migrations/0038_pages_are_headings.sql`), the
+  pattern of 0037 (device `migration:0038`, append and batch
+  `migration_0038`, event ids `evt_root_0038_<seq>`): one `set` of `type` =
+  `h1` for every live `text` block that the root holds through a live
+  `child` link, then the cache rows by stamp and the `cache_seq`
+  watermark. Only a tenant whose cache is up to date is written. A board, a
+  tracker, a page of any other type, a deleted block and a `text` block the
+  root does not hold stay as they are. It appends only, writes each block
+  once, and a second pass writes nothing.
+- **Nothing reads a page as a paragraph.** The notes page draws each page
+  as an `h1` row. An open page draws its title once, above its rows (the
+  page block is not a row of its own doc); a focused `h1` page in an
+  outline is the frame's title (`titlesFocus`).
+
+DRYRUN
+
 ### 5.2 Where the code made step 3 differ from the plan
 
 - **Boards needed a home for untagged pictures.** A board found its
@@ -356,9 +383,11 @@ unexpected.
   reaches is in the basket and is not in the Pinned list. A fresh device
   lists a pinned block when its page is in the graph, not at the first
   screen: the first screen carried the block's `notes_id`.
-- **Search does not repeat a page's title.** A page of type `text`, a board
-  and a tracker are found by title as notes; a page of another type (a
-  promoted heading) is also a block hit of its own type, as in step 2.
+- **Search does not repeat a page's title.** A page of any type is found
+  by title as a note. Its own block is a hit only under a `type:` or a
+  `root:` filter, so `type:h1` lists the plain pages (`h1` since 0038) with
+  the headings inside them. A page is not inside itself: `type:heading
+in:X` lists the headings of X, not X.
 
 ## 6. Open questions, with the default taken
 
@@ -374,7 +403,7 @@ unexpected.
 | 8   | A note held by a block and by the root.                        | Both links stay. The block is in two places, as any multi-parent block is. The notes page lists it once.                                                |
 | 9   | The order the migration gives the notes the root did not hold. | Title order, after the held ones: the order the notes page shows today, so the page does not change on the day.                                         |
 | 10  | The stamp and clock of the migration's events.                 | The migration's own clock, so a revived root link wins over its tombstone. The calendar shows every note as changed on that day, once.                  |
-| 11  | The `note` type after step 3.                                  | Gone (Finn, 2026-12-15). A plain page is a `text` block the root holds; migration 0037 retypes the live `note` blocks. A stored `note` reads as `text`. |
+| 11  | The `note` type after step 3.                                  | Gone (Finn, 2026-12-15). A plain page is an `h1` block the root holds (per 0038); 0037 retypes the live `note` blocks. A stored `note` reads as `text`. |
 | 12  | Whether a device needs a new local ladder step.                | No. The events arrive by the ordinary pull and fold into the cache; a data migration on D1 has no local step (migrations/0016, 0020 set the pattern).   |
 | 13  | Key events validation for the root block.                      | None beyond the general rules: the root is a block with a type and empty text. `validateProps` is per block type and the root has no props.             |
 | 14  | How a block becomes a page without a menu.                     | By position: a paste or a drop at the top level of the notes page (section 5). Promote stays.                                                           |

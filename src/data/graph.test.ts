@@ -355,7 +355,7 @@ describe("rollup equivalence (named cases)", () => {
     // Block ids and note ids share the nodes table: without the re-mint, the
     // block row clobbered the note row and the note stopped rolling up at all.
     const { nodes, links } = docToGraph("note", "- hello\n  id:: note\n", 0)
-    expect(nodes.map((node) => node.type).sort()).toEqual(["text", "ul"])
+    expect(nodes.map((node) => node.type).sort()).toEqual(["h1", "ul"])
     const block = nodes.find((node) => node.type === "ul")
     expect(block?.id).not.toBe("note")
     expect(links).toEqual([
@@ -767,8 +767,8 @@ describe("docFromGraph (the walk, N roots)", () => {
 })
 
 describe("the note types", () => {
-  it("a new page is a paragraph; the old note types are read only as history", () => {
-    expect(PAGE_TYPE).toBe("text")
+  it("a new page is a heading; the old note types are read only as history", () => {
+    expect(PAGE_TYPE).toBe("h1")
     expect(wasNoteType("note")).toBe(true)
     expect(wasNoteType(BOARD_TYPE)).toBe(true)
     expect(wasNoteType(TRACKER_TYPE)).toBe(true)
@@ -777,7 +777,7 @@ describe("the note types", () => {
     }
   })
 
-  it("docToParts writes a page it makes as a paragraph, and re-mints only a row with the doc's own id", () => {
+  it("docToParts writes a page it makes as a heading, and re-mints only a row with the doc's own id", () => {
     const doc = parse(
       canonical("- self\n  id:: p\n- other page\n  id:: q\n- plain\n  id:: blk_plain000\n"),
     )

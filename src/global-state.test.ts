@@ -346,8 +346,9 @@ describe("block search atoms", () => {
     expect(milk.note.id).toBe("tasks")
 
     // A matched section is one hit; its children are walked out of the
-    // graph by the results view, never embedded here.
-    const [head] = store.get(searchBlocksAtom)("type:heading")
+    // graph by the results view, never embedded here. (`root:no` leaves out
+    // the pages, which are `h1` blocks too.)
+    const [head] = store.get(searchBlocksAtom)("type:heading root:no")
     expect(head.blockId).toBe("blk_head")
     expect(head).not.toHaveProperty("children")
 

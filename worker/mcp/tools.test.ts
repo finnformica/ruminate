@@ -381,9 +381,9 @@ describe("traversal", () => {
     expect(block).not.toHaveProperty("writtenInNoteId")
   })
 
-  it("treats a note as a block too: a plain page is a `text` block the root holds", async () => {
+  it("treats a note as a block too: a plain page is an `h1` block the root holds", async () => {
     const block = await run(harness, grantOf({}), "get_block", { block_id: ALPHA })
-    expect(block.type).toBe("text")
+    expect(block.type).toBe("h1")
     expect(block.text).toBe("Alpha")
     expect(block.parentIds).toEqual([CORPUS_ROOT_ID])
   })
@@ -882,11 +882,11 @@ describe("create_note", () => {
     expect(childIdsOf(snapshot, CORPUS_ROOT_ID)).toEqual([ALPHA, BETA, data.noteId])
   })
 
-  it("defaults to a plain note: a `text` block the root holds", async () => {
+  it("defaults to a plain note: an `h1` block the root holds", async () => {
     const data = await run(harness, grantOf({}), "create_note", { title: "Gamma" })
     expect(data.note.type).toBe("note")
     const snapshot = await loadSnapshot(harness.tenant(USER))
-    expect(snapshot.nodes.get(data.noteId)?.type).toBe("text")
+    expect(snapshot.nodes.get(data.noteId)?.type).toBe("h1")
     expect(snapshot.nodes.get(data.noteId)).not.toHaveProperty("notes_id")
   })
 

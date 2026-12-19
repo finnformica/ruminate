@@ -154,7 +154,7 @@ describe("demoteOps", () => {
     const next = applyOps(snapshot, demoteOps(snapshot, "b"), NOW + 2)
     expect(rootChildIds(next)).toEqual(["a"])
     // Its type stays: the root, not the type, says what a page is.
-    expect(next.nodes.get("b")?.type).toBe("text")
+    expect(next.nodes.get("b")?.type).toBe("h1")
     // No note reaches b or its block now; the basket shows b, with the block
     // beneath it.
     expect([...unassignedIds(next)].sort()).toEqual(["b", "blk_b000000000"])

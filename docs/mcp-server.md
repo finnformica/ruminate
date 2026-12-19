@@ -185,7 +185,7 @@ stays where it is.
 ### Notes are a position
 
 A note is a block the root holds, of any type (docs/tenant-root.md). `create_note` makes
-a plain note as a `text` block, or a `board` or a `tracker`: those two types are display
+a plain note as an `h1` block, or a `board` or a `tracker`: those two types are display
 kinds, which no block tool writes or changes. `promote_block` and `demote_block` add and
 remove the root link, and nothing else: a promoted `h1` stays an `h1`. A block linked
 under another with `link_block` may be a note, which is then one block in two places.
