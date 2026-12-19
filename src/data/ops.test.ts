@@ -599,7 +599,7 @@ describe("docToOps from a pivoted view writes only what the view shows", () => {
     const ops = docToOps("a", next, snapshot, undefined, "blk_one0000000", shown)
     expect(ops).toEqual([{ op: "setText", id: "blk_one0000000", text: "renamed" }])
     const after = applyOps(snapshot, ops, NOW)
-    expect(walk(after, "a")).toBe(walk(snapshot, "a").replace("- one", "- renamed"))
+    expect(walk(after, "a")).toBe(walk(snapshot, "a")?.replace("- one", "- renamed"))
     expect(isRootHeld(after, "a")).toBe(true)
   })
 
