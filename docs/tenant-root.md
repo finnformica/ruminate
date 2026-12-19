@@ -352,7 +352,10 @@ sections". A page is a header section, not a paragraph. So:
   page block is not a row of its own doc); a focused `h1` page in an
   outline is the frame's title (`titlesFocus`).
 
-DRYRUN
+Tested on invented tenants (`worker/handlers/pages-heading-migration.test.ts`).
+Expected on production (read 2026-12-19, every tenant's cache up to date):
+18 `set` events of `type` over 5 tenants (2, 5, 9, 1 and 1), the same 18
+blocks that 0037 made `text`, and 0 events on a second pass.
 
 ### 5.2 Where the code made step 3 differ from the plan
 
