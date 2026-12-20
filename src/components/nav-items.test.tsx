@@ -106,6 +106,7 @@ function renderSidebar({
   blocks = [],
   shared = [],
   all = [],
+  types = {},
 }: {
   notes: Note[]
   /** Every note, as the notes page lists them (`rootNotesAtom`). */
@@ -113,6 +114,8 @@ function renderSidebar({
   /** The pinned blocks, listed after the notes. */
   blocks?: PinnedBlockRow[]
   shared?: Note[]
+  /** A node's block type by id; a page is an h1 otherwise (`PAGE_TYPE`). */
+  types?: Record<string, string>
 }) {
   const store = createStore()
   // Every row here is pinned: its node carries the prop, as the real list's.
@@ -120,9 +123,9 @@ function renderSidebar({
   store.set(
     graphSnapshotAtom as never,
     buildGraphSnapshot(
-      [...notes, ...blocks].map((row) => ({
+      [...notes, ...all, ...shared, ...blocks].map((row) => ({
         id: row.id,
-        type: "note",
+        type: types[row.id] ?? "h1",
         text: "",
         props: pinned,
         updated_at: 0,
@@ -191,7 +194,8 @@ describe("the sidebar's Pinned list", () => {
     renderSidebar({ notes: [], all: THREE })
     expect(headings()).toEqual(["Notes"])
     const rows = within(screen.getByTestId("note-rows")).getAllByRole("listitem")
-    expect(rows.map((row) => row.textContent?.trim())).toEqual(["Alpha", "Bravo", "Charlie"])
+    const names = rows.map((row) => row.querySelector(".nav-item .truncate")?.textContent?.trim())
+    expect(names).toEqual(["Alpha", "Bravo", "Charlie"])
   })
 
   it("keeps Pinned above Notes when something is pinned", () => {
@@ -273,9 +277,9 @@ describe("the sidebar's Pinned list", () => {
     // both lean with the label when the row is current. Nothing reports a
     // state any more.
     for (const icon of icons) expect(icon!.className).not.toContain("nav-item-tint")
-    // The note's favicon is an icon; the block's slot holds its KEY — the
-    // editor's own (a bullet's dot), never a markdown dash of the list's.
-    expect(icons[0]!.querySelector("svg")).not.toBeNull()
+    // Both slots hold a KEY — the editor's own: the page's heading `#`, the
+    // block's bullet dot, never a markdown dash of the list's.
+    expect(icons[0]!.querySelector("[data-key]")?.textContent).toBe("#")
     expect(icons[1]!.querySelector("[data-key]")?.getAttribute("data-key")).toBe("ul")
     expect(icons[1]!.querySelector(".block-glyph-fill")).not.toBeNull()
   })
@@ -308,6 +312,51 @@ describe("the sidebar's Pinned list", () => {
     renderSidebar({ notes: [THREE[0]], blocks: [BLOCK] })
     // The Calendar link reads the path the same way the note page does.
     expect(screen.getByRole("link", { name: /Calendar/ }).getAttribute("aria-current")).toBeNull()
+  })
+})
+
+describe("a page row's icon", () => {
+  /** The leading icon a row shows: the plain one, or the current row's. */
+  const iconOf = (row: HTMLElement, current = false) =>
+    row.querySelector(`.nav-item-icon${current ? ".hidden" : ":not(.hidden)"}`)!
+
+  const PAGES = [
+    noteOf("h", "Ruminate"),
+    { ...noteOf("b", "Fashion Inspo"), type: "board" } as Note,
+    { ...noteOf("t", "Habits"), type: "tracker" } as Note,
+  ]
+  const noteRows = () => within(screen.getByTestId("note-rows")).getAllByRole("listitem")
+
+  it("is the key the notes page draws: a heading's #, a board's and a tracker's icon", () => {
+    // Finn's report: every plain page drew the old note icon.
+    renderSidebar({ notes: [], all: PAGES, types: { b: "board", t: "tracker" } })
+    const [heading, board, tracker] = noteRows().map((row) => iconOf(row))
+    expect(heading.querySelector("[data-key]")?.getAttribute("data-key")).toBe("h1")
+    expect(heading.textContent).toBe("#")
+    expect(heading.querySelector('[data-testid^="favicon"]')).toBeNull()
+    expect(board.querySelector('[data-testid="favicon-board"]')).not.toBeNull()
+    expect(tracker.querySelector('[data-testid="favicon-tracker"]')).not.toBeNull()
+  })
+
+  it("keeps the key in the current row's slot, so the selected ink applies to it", () => {
+    renderSidebar({ notes: [], all: PAGES, types: { b: "board", t: "tracker" } })
+    const [heading, board] = noteRows().map((row) => iconOf(row, true))
+    expect(heading.textContent).toBe("#")
+    expect(board.querySelector('[data-testid="favicon-board"]')).not.toBeNull()
+  })
+
+  it("draws each type's key, and the note icon for a type with no key", () => {
+    const pages = [noteOf("u", "Bullet"), noteOf("i", "Picture")]
+    renderSidebar({ notes: [], all: pages, types: { u: "ul", i: "image" } })
+    const [bullet, picture] = noteRows().map((row) => iconOf(row))
+    expect(bullet.querySelector(".block-glyph-fill")).not.toBeNull()
+    expect(picture.querySelector('[data-testid="favicon-default"]')).not.toBeNull()
+  })
+
+  it("follows the same rule for a shared root, by its type", () => {
+    renderSidebar({ notes: [], shared: [noteOf("s", "SMF Dental Templates")] })
+    const row = screen.getByRole("link", { name: /SMF Dental Templates/ })
+    expect(iconOf(row.parentElement!).textContent).toBe("#")
   })
 })
 

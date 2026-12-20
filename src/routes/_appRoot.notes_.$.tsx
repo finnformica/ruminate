@@ -23,7 +23,7 @@ import { NoteTitle } from "../components/block-editor/note-title"
 import { NewMenu } from "../components/new-menu"
 import { NoteActionsMenu } from "../components/note-actions-menu"
 import { UnassignedBasket } from "../components/unassigned-basket"
-import { NoteFavicon } from "../components/note-favicon"
+import { PageIcon } from "../components/page-icon"
 import { PageLayout } from "../components/page-layout"
 import { RootLink } from "../components/root-link"
 import { saveTrace, useSaveTraceState, useSteadySaveTrace } from "../components/sync-status"
@@ -833,8 +833,9 @@ function NotePage({
       />
     ) : null
 
+  // The page's key, as the sidebar and the notes page draw it (`PageIcon`).
   const favicon = (
-    <NoteFavicon note={isRoot ? ROOT_FAVICON : (note ?? { id: noteId ?? "", type: "note" })} />
+    <PageIcon note={isRoot ? ROOT_FAVICON : (note ?? { id: noteId ?? "", type: "note" })} />
   )
   const pageTitle = isRoot ? ROOT_LABEL : note?.displayName || "Untitled"
 
