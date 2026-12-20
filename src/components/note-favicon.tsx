@@ -29,11 +29,11 @@ const _defaultFilledFavicon = (
   <NoteFillIcon16 data-testid="favicon-default" className="h-full w-full" />
 )
 
-/** The icon of a node that is a page: a board for a board (docs/boards.md),
+/** The icon of a page of its own kind: a board for a board (docs/boards.md),
  * the grid of cells for a tracker (docs/trackers.md),
- * the grid for the Root frame's corpus root, the note icon otherwise. The
- * one icon component for all three, in a row's key slot, the sidebar and a
- * page's header. */
+ * the grid for the Root frame's corpus root, the note icon otherwise. A
+ * plain page in the sidebar and its header draws its type's key instead
+ * (`PageIcon`), with this icon as the fallback for a type with no key. */
 export const NoteFavicon = React.memo(
   ({
     note,

@@ -19,10 +19,6 @@ import { usePending } from "../hooks/pending"
 import { useOpenFramesInPane } from "../hooks/open-note"
 import { shareOwnerName } from "../data/shares"
 import type { Note } from "../schema"
-import { typeGlyph } from "../blocks/registry"
-import { BlockKey, hasBlockKey } from "./block-editor/block-key"
-import { kindOf } from "./block-editor/block-kinds"
-import type { BlockType } from "../blocks/types"
 import { APP_SHORTCUTS, formatCombo } from "../shortcuts/registry"
 import { cx } from "../utils/cx"
 import { inlineText } from "../utils/inline-text"
@@ -47,6 +43,7 @@ import { NoteActionsMenu, useNoteMenuEntries } from "./note-actions-menu"
 import { useBlockViewMenuEntries } from "./block-view-menu"
 import { MenuItems, RowContextMenu } from "./block-editor/block-context-menu"
 import { NoteFavicon } from "./note-favicon"
+import { BlockGlyph, PageIcon } from "./page-icon"
 import { SettingsNavList } from "./settings/settings-nav"
 import { beginGitHubSignIn } from "./github-auth"
 import { SyncStatusIcon, useSyncStatusMeta, useSyncStatusText } from "./sync-status"
@@ -530,46 +527,6 @@ function RowName({ name }: { name: string }) {
   )
 }
 
-/**
- * The glyph a pinned block's row leads with: the block's KEY — the very glyph
- * the block editor sets in the block's key slot (`BlockKey`: a bullet's
- * dot, a to-do's box, a heading's `#`, a paragraph's `¶`) — in the slot a
- * note's favicon takes, so the row says what kind of block it opens on the
- * way the row in the note does, and the sidebar and the palette never draw
- * a type two ways. The key takes the icon's ink (`[&_.block-glyph]`
- * below hands the glyphs `currentColor`, where in a row they carry their
- * own), so it leans with the label when the row is current, as a favicon
- * does. A figure has no key, its frame being its mark; in a list it has no
- * frame either, so its row falls back to the markdown that stands for it
- * (`typeGlyph`: a code fence, `![]`, `[]()`), mono and quiet.
- */
-function BlockGlyph({ type }: { type: BlockType }) {
-  if (!hasBlockKey(type)) {
-    const glyph = typeGlyph(type)
-    return (
-      <span
-        aria-hidden
-        data-key={type}
-        className="grid size-icon place-items-center overflow-visible whitespace-nowrap font-mono text-xs leading-none tracking-tight"
-      >
-        {glyph}
-      </span>
-    )
-  }
-  return (
-    <span
-      aria-hidden
-      data-key={type}
-      className={cx(
-        "grid size-icon place-items-center font-content text-base leading-none [&_.block-glyph]:text-current [&_.block-glyph-fill]:bg-current",
-        kindOf(type).slot === "hash" && "font-bold",
-      )}
-    >
-      <BlockKey type={type} />
-    </span>
-  )
-}
-
 /** A pinned block's row: the block's marker glyph (`BlockGlyph`) and its
  * text, with the note it opens in as the row's tooltip. Current while its
  * note is open focused into it — the row's own link, exactly. */
@@ -717,7 +674,7 @@ function NavLink({
 const isPlainClick = (event: React.MouseEvent) =>
   event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey
 
-/** A note row in the sidebar list: its favicon and its display name. */
+/** A page row in the sidebar list: its icon (`PageIcon`) and its display name. */
 function NoteNavItem({
   note,
   title,
@@ -783,7 +740,9 @@ function NoteNavItem({
         onNavigate?.()
       }}
     >
-      <NavRowIcon icon={<NoteFavicon note={note} />} filled={<NoteFavicon note={note} filled />} />
+      {/* The page's key, as its row on the notes page draws it: a heading's
+          `#`, not a note icon (`PageIcon`). */}
+      <NavRowIcon icon={<PageIcon note={note} />} filled={<PageIcon note={note} filled />} />
       {/* Show the note's name, matching the page header. Ids are minted and
           opaque now (docs/graph-storage.md), so the name is the title —
           which is what `displayName` resolves. */}
