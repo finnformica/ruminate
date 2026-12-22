@@ -1,279 +1,356 @@
 // Ported from diagram-ui's docs-site bundle (module 19156). See README.md.
+import type { Point, Rect, Segment } from "../types"
+
+/** An SVG arc segment, in endpoint form. */
+export type ArcSegment = Extract<Segment, { type: "A" }>
+
+/** An arc in centre form: centre, radii, the rotation's cos and sin, start angle and sweep angle. */
+export interface ArcCenter {
+  cx: number
+  cy: number
+  rx: number
+  ry: number
+  cos: number
+  sin: number
+  start: number
+  sweep: number
+}
+
+/** The nearest point of a path to a point: how far along (0–1 of its length), where, and how far away. */
+export interface PathPointHit {
+  at: number
+  point: Point
+  distance: number
+}
+
 // SVG arc (endpoint form) to centre form: cx, cy, rx, ry, cos, sin, start angle, sweep angle; null when degenerate
-export function arcCenterOf(a, b) {
-  let c = Math.abs(b.rx),
-    d = Math.abs(b.ry);
-  if (0 === c || 0 === d || a.x === b.x && a.y === b.y) return null;
-  let e = b.rotation * Math.PI / 180,
-    f = Math.cos(e),
-    g = Math.sin(e),
-    h = (a.x - b.x) / 2,
-    i = (a.y - b.y) / 2,
-    j = f * h + g * i,
-    k = -g * h + f * i,
-    l = j * j / (c * c) + k * k / (d * d);
-  l > 1 && (c *= Math.sqrt(l), d *= Math.sqrt(l));
-  let m = c * c * d * d - c * c * k * k - d * d * j * j,
-    n = c * c * k * k + d * d * j * j,
-    o = (b.largeArc === b.sweep ? -1 : 1) * Math.sqrt(Math.max(0, m / n)),
-    p = o * c * k / d,
-    q = -o * d * j / c,
-    r = (a, b, c, d) => Math.atan2(a * d - b * c, a * c + b * d),
-    s = r(1, 0, (j - p) / c, (k - q) / d),
-    t = r((j - p) / c, (k - q) / d, (-j - p) / c, (-k - q) / d);
-  return !b.sweep && t > 0 && (t -= 2 * Math.PI), b.sweep && t < 0 && (t += 2 * Math.PI), {
-    cx: f * p - g * q + (a.x + b.x) / 2,
-    cy: g * p + f * q + (a.y + b.y) / 2,
-    rx: c,
-    ry: d,
-    cos: f,
-    sin: g,
-    start: s,
-    sweep: t
-  };
+export function arcCenterOf(start: Point, arc: ArcSegment): ArcCenter | null {
+  let rx = Math.abs(arc.rx)
+  let ry = Math.abs(arc.ry)
+  if (rx === 0 || ry === 0 || (start.x === arc.x && start.y === arc.y)) return null
+  const rotation = (arc.rotation * Math.PI) / 180
+  const cos = Math.cos(rotation)
+  const sin = Math.sin(rotation)
+  const dx = (start.x - arc.x) / 2
+  const dy = (start.y - arc.y) / 2
+  // The half-chord in the ellipse's own frame
+  const x1 = cos * dx + sin * dy
+  const y1 = -sin * dx + cos * dy
+  const radiiCheck = (x1 * x1) / (rx * rx) + (y1 * y1) / (ry * ry)
+  if (radiiCheck > 1) {
+    rx *= Math.sqrt(radiiCheck)
+    ry *= Math.sqrt(radiiCheck)
+  }
+  const numerator = rx * rx * ry * ry - rx * rx * y1 * y1 - ry * ry * x1 * x1
+  const denominator = rx * rx * y1 * y1 + ry * ry * x1 * x1
+  const sign =
+    (arc.largeArc === arc.sweep ? -1 : 1) * Math.sqrt(Math.max(0, numerator / denominator))
+  const cx1 = (sign * rx * y1) / ry
+  const cy1 = (-sign * ry * x1) / rx
+  const angleBetween = (ux: number, uy: number, vx: number, vy: number): number =>
+    Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy)
+  const startAngle = angleBetween(1, 0, (x1 - cx1) / rx, (y1 - cy1) / ry)
+  let sweepAngle = angleBetween(
+    (x1 - cx1) / rx,
+    (y1 - cy1) / ry,
+    (-x1 - cx1) / rx,
+    (-y1 - cy1) / ry,
+  )
+  if (!arc.sweep && sweepAngle > 0) sweepAngle -= 2 * Math.PI
+  if (arc.sweep && sweepAngle < 0) sweepAngle += 2 * Math.PI
+  return {
+    cx: cos * cx1 - sin * cy1 + (start.x + arc.x) / 2,
+    cy: sin * cx1 + cos * cy1 + (start.y + arc.y) / 2,
+    rx,
+    ry,
+    cos,
+    sin,
+    start: startAngle,
+    sweep: sweepAngle,
+  }
 }
+
 // Point on a centre-form arc at an angle
-export function arcPointAt(a, b) {
-  let c = a.rx * Math.cos(b),
-    d = a.ry * Math.sin(b);
+export function arcPointAt(arc: ArcCenter, angle: number): Point {
+  const x = arc.rx * Math.cos(angle)
+  const y = arc.ry * Math.sin(angle)
   return {
-    x: a.cos * c - a.sin * d + a.cx,
-    y: a.sin * c + a.cos * d + a.cy
-  };
+    x: arc.cos * x - arc.sin * y + arc.cx,
+    y: arc.sin * x + arc.cos * y + arc.cy,
+  }
 }
+
 // Tangent direction of a centre-form arc at an angle, following its sweep
-export function arcTangentAt(a, b) {
-  let c = a.sweep < 0 ? -1 : 1,
-    d = -a.rx * Math.sin(b) * c,
-    e = a.ry * Math.cos(b) * c;
+export function arcTangentAt(arc: ArcCenter, angle: number): Point {
+  const direction = arc.sweep < 0 ? -1 : 1
+  const x = -arc.rx * Math.sin(angle) * direction
+  const y = arc.ry * Math.cos(angle) * direction
   return {
-    x: a.cos * d - a.sin * e,
-    y: a.sin * d + a.cos * e
-  };
+    x: arc.cos * x - arc.sin * y,
+    y: arc.sin * x + arc.cos * y,
+  }
 }
+
 // a + b
-export let pointAdd = (a, b) => ({
-    x: a.x + b.x,
-    y: a.y + b.y
-  }),
-  pointSub = (a, b) => ({
-    x: a.x - b.x,
-    y: a.y - b.y
-  }),
-  pointScale = (a, b) => ({
-    x: a.x * b,
-    y: a.y * b
-  }),
-  pointDot = (a, b) => a.x * b.x + a.y * b.y,
-  pointDistance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+export const pointAdd = (left: Point, right: Point): Point => ({
+  x: left.x + right.x,
+  y: left.y + right.y,
+})
+// a - b
+export const pointSub = (left: Point, right: Point): Point => ({
+  x: left.x - right.x,
+  y: left.y - right.y,
+})
+// point * scalar
+export const pointScale = (point: Point, factor: number): Point => ({
+  x: point.x * factor,
+  y: point.y * factor,
+})
+// Dot product
+export const pointDot = (left: Point, right: Point): number => left.x * right.x + left.y * right.y
+// Euclidean distance
+export const pointDistance = (left: Point, right: Point): number =>
+  Math.hypot(left.x - right.x, left.y - right.y)
+
 // Unit vector, null for a zero vector
-export function pointNormalize(a) {
-  let b = Math.hypot(a.x, a.y);
-  return b > 1e-12 ? {
-    x: a.x / b,
-    y: a.y / b
-  } : null;
+export function pointNormalize(vector: Point): Point | null {
+  const length = Math.hypot(vector.x, vector.y)
+  return length > 1e-12 ? { x: vector.x / length, y: vector.y / length } : null
 }
+
+// An arc as 24 points along it (the end last); only the end when the arc is degenerate
+function flattenArc(start: Point, arc: ArcSegment): Point[] {
+  const end: Point = { x: arc.x, y: arc.y }
+  const center = arcCenterOf(start, arc)
+  if (!center) return [end]
+  const points: Point[] = []
+  for (let step = 1; step < 24; step++) {
+    points.push(arcPointAt(center, center.start + (center.sweep * step) / 24))
+  }
+  points.push(end)
+  return points
+}
+
 // Path segments to a polyline (Q/C/A sampled at 24 steps)
-export function flattenSegments(a) {
-  let b,
-    c = [];
-  for (let d of a) {
-    let a = {
-      x: d.x,
-      y: d.y
-    };
-    if ("M" !== d.type && "L" !== d.type && b) {
-      if ("Q" === d.type) {
-        let a = b;
-        for (let b = 1; b <= 24; b++) {
-          let e = b / 24,
-            f = 1 - e;
-          c.push({
-            x: f * f * a.x + 2 * f * e * d.x1 + e * e * d.x,
-            y: f * f * a.y + 2 * f * e * d.y1 + e * e * d.y
-          });
+export function flattenSegments(segments: readonly Segment[]): Point[] {
+  let previous: Point | undefined
+  const points: Point[] = []
+  for (const segment of segments) {
+    const end: Point = { x: segment.x, y: segment.y }
+    if (segment.type !== "M" && segment.type !== "L" && previous) {
+      if (segment.type === "Q") {
+        const start = previous
+        for (let step = 1; step <= 24; step++) {
+          const t = step / 24
+          const u = 1 - t
+          points.push({
+            x: u * u * start.x + 2 * u * t * segment.x1 + t * t * segment.x,
+            y: u * u * start.y + 2 * u * t * segment.y1 + t * t * segment.y,
+          })
         }
-      } else if ("C" === d.type) {
-        let a = b;
-        for (let b = 1; b <= 24; b++) {
-          let e = b / 24,
-            f = 1 - e,
-            g = f * f * f,
-            h = 3 * f * f * e,
-            i = 3 * f * e * e,
-            j = e * e * e;
-          c.push({
-            x: g * a.x + h * d.x1 + i * d.x2 + j * d.x,
-            y: g * a.y + h * d.y1 + i * d.y2 + j * d.y
-          });
+      } else if (segment.type === "C") {
+        const start = previous
+        for (let step = 1; step <= 24; step++) {
+          const t = step / 24
+          const u = 1 - t
+          const w0 = u * u * u
+          const w1 = 3 * u * u * t
+          const w2 = 3 * u * t * t
+          const w3 = t * t * t
+          points.push({
+            x: w0 * start.x + w1 * segment.x1 + w2 * segment.x2 + w3 * segment.x,
+            y: w0 * start.y + w1 * segment.y1 + w2 * segment.y2 + w3 * segment.y,
+          })
         }
-      } else c.push(...function (a, b) {
-        let c = {
-            x: b.x,
-            y: b.y
-          },
-          d = arcCenterOf(a, b);
-        if (!d) return [c];
-        let e = [];
-        for (let a = 1; a < 24; a++) e.push(arcPointAt(d, d.start + d.sweep * a / 24));
-        return e.push(c), e;
-      }(b, d));
-    } else c.push(a);
-    b = a;
+      } else {
+        points.push(...flattenArc(previous, segment))
+      }
+    } else {
+      points.push(end)
+    }
+    previous = end
   }
-  return c;
+  return points
 }
+
 // Unit direction of a path at a fraction of its length (for content/labels along the line)
-export function pathDirectionAt(a, b) {
-  let c = flattenSegments(a),
-    d = [];
-  for (let a = 1; a < c.length; a++) {
-    let b = c[a - 1],
-      e = c[a],
-      f = pointDistance(b, e);
-    f > 0 && d.push({
-      a: b,
-      b: e,
-      length: f
-    });
+export function pathDirectionAt(segments: readonly Segment[], at: number): Point | undefined {
+  const points = flattenSegments(segments)
+  const runs: { a: Point; b: Point; length: number }[] = []
+  for (let index = 1; index < points.length; index++) {
+    const a = points[index - 1]
+    const b = points[index]
+    const length = pointDistance(a, b)
+    if (length > 0) runs.push({ a, b, length })
   }
-  let e = d.reduce((a, b) => a + b.length, 0);
-  if (0 === e) return;
-  let f = Math.min(1, Math.max(0, b)) * e,
-    g = d[0];
-  for (let a of d) {
-    if (g = a, f <= a.length) break;
-    f -= a.length;
+  const total = runs.reduce((sum, run) => sum + run.length, 0)
+  if (total === 0) return
+  let remaining = Math.min(1, Math.max(0, at)) * total
+  let run = runs[0]
+  for (const candidate of runs) {
+    run = candidate
+    if (remaining <= candidate.length) break
+    remaining -= candidate.length
   }
   return {
-    x: (g.b.x - g.a.x) / g.length,
-    y: (g.b.y - g.a.y) / g.length
-  };
+    x: (run.b.x - run.a.x) / run.length,
+    y: (run.b.y - run.a.y) / run.length,
+  }
 }
+
 // Nearest point of a path to a point: { at (fraction of length), point, distance }
-export function closestPointOnPath(a, b) {
-  let c = flattenSegments(a),
-    d = c[0];
-  if (!d) return;
-  let e = {
-      at: 0,
-      point: {
-        ...d
-      },
-      distance: pointDistance(d, b)
-    },
-    f = 0,
-    g = 0;
-  for (let a = 1; a < c.length; a++) {
-    let d = c[a - 1],
-      h = c[a],
-      i = h.x - d.x,
-      j = h.y - d.y,
-      k = Math.hypot(i, j),
-      l = k > 0 ? Math.min(1, Math.max(0, ((b.x - d.x) * i + (b.y - d.y) * j) / (k * k))) : 0,
-      m = {
-        x: d.x + i * l,
-        y: d.y + j * l
-      },
-      n = pointDistance(m, b);
-    n < e.distance && (e = {
-      at: 0,
-      point: m,
-      distance: n
-    }, f = g + k * l), g += k;
+export function closestPointOnPath(
+  segments: readonly Segment[],
+  target: Point,
+): PathPointHit | undefined {
+  const points = flattenSegments(segments)
+  const first = points[0]
+  if (!first) return
+  let best: PathPointHit = {
+    at: 0,
+    point: { ...first },
+    distance: pointDistance(first, target),
   }
-  return e.at = g > 0 ? f / g : 0, e;
+  let bestLength = 0
+  let length = 0
+  for (let index = 1; index < points.length; index++) {
+    const a = points[index - 1]
+    const b = points[index]
+    const dx = b.x - a.x
+    const dy = b.y - a.y
+    const runLength = Math.hypot(dx, dy)
+    const t =
+      runLength > 0
+        ? Math.min(
+            1,
+            Math.max(0, ((target.x - a.x) * dx + (target.y - a.y) * dy) / (runLength * runLength)),
+          )
+        : 0
+    const candidate: Point = { x: a.x + dx * t, y: a.y + dy * t }
+    const distance = pointDistance(candidate, target)
+    if (distance < best.distance) {
+      best = { at: 0, point: candidate, distance }
+      bestLength = length + runLength * t
+    }
+    length += runLength
+  }
+  best.at = length > 0 ? bestLength / length : 0
+  return best
 }
+
 // Bounding rect of path segments including control points (arcs by radius)
-export function segmentsBounds(a) {
-  let b = 1 / 0,
-    c = 1 / 0,
-    d = -1 / 0,
-    e = -1 / 0,
-    f = (a, f, g = 0, h = g) => {
-      b = Math.min(b, a - g), c = Math.min(c, f - h), d = Math.max(d, a + g), e = Math.max(e, f + h);
-    };
-  for (let b of a) "Q" === b.type && f(b.x1, b.y1), "C" === b.type && (f(b.x1, b.y1), f(b.x2, b.y2)), "A" === b.type ? f(b.x, b.y, 2 * Math.max(b.rx, b.ry)) : f(b.x, b.y);
-  if (1 / 0 !== b) return {
-    x: b,
-    y: c,
-    width: d - b,
-    height: e - c
-  };
-}
-// n points evenly spaced along a path's length (for morphing between paths)
-export function samplePathPoints(a, b) {
-  let c = flattenSegments(a),
-    d = c[0];
-  if (!d) return [];
-  let e = [0];
-  for (let a = 1; a < c.length; a++) e.push(e[a - 1] + pointDistance(c[a - 1], c[a]));
-  let f = e[e.length - 1],
-    g = [],
-    h = 1;
-  for (let a = 0; a < b; a++) {
-    if (0 === f) {
-      g.push({
-        ...d
-      });
-      continue;
-    }
-    if (a === b - 1) {
-      g.push({
-        ...c[c.length - 1]
-      });
-      continue;
-    }
-    let i = f * a / (b - 1);
-    for (; h < c.length - 1 && e[h] < i;) h++;
-    let j = e[h - 1],
-      k = e[h],
-      l = c[h - 1],
-      m = c[h],
-      n = k > j ? (i - j) / (k - j) : 0;
-    g.push({
-      x: l.x + (m.x - l.x) * n,
-      y: l.y + (m.y - l.y) * n
-    });
+export function segmentsBounds(segments: readonly Segment[]): Rect | undefined {
+  let minX = Infinity
+  let minY = Infinity
+  let maxX = -Infinity
+  let maxY = -Infinity
+  const include = (x: number, y: number, dx = 0, dy = dx) => {
+    minX = Math.min(minX, x - dx)
+    minY = Math.min(minY, y - dy)
+    maxX = Math.max(maxX, x + dx)
+    maxY = Math.max(maxY, y + dy)
   }
-  return g;
-}
-// Total length of a list of points
-export function polylineLength(a) {
-  let b = 0;
-  for (let c = 1; c < a.length; c++) b += pointDistance(a[c - 1], a[c]);
-  return b;
-}
-// Appends L (and Q for rounded corners of a radius) segments through points onto a segment list; exported as the path builder's lineThrough core
-export function appendRoundedPolyline(a, b, c, d) {
-  let e = b;
-  for (let b = 0; b < c.length; b++) {
-    var f, g;
-    let h = c[b],
-      i = c[b + 1],
-      j = i ? Math.max(0, Math.min(d, pointDistance(e, h) / 2, pointDistance(h, i) / 2)) : 0,
-      k = pointNormalize(pointSub(h, e)),
-      l = i ? pointNormalize(pointSub(i, h)) : null;
-    if (j < 1e-6 || !k || !l || (f = k, g = l, 1e-6 > Math.abs(f.x * g.y - f.y * g.x) && f.x * g.x + f.y * g.y > 0)) a.push({
-      type: "L",
-      x: h.x,
-      y: h.y
-    });else {
-      let b = pointSub(h, pointScale(k, j)),
-        c = pointAdd(h, pointScale(l, j));
-      a.push({
-        type: "L",
-        x: b.x,
-        y: b.y
-      }, {
-        type: "Q",
-        x1: h.x,
-        y1: h.y,
-        x: c.x,
-        y: c.y
-      });
+  for (const segment of segments) {
+    if (segment.type === "Q") include(segment.x1, segment.y1)
+    if (segment.type === "C") {
+      include(segment.x1, segment.y1)
+      include(segment.x2, segment.y2)
     }
-    e = h;
+    if (segment.type === "A") include(segment.x, segment.y, 2 * Math.max(segment.rx, segment.ry))
+    else include(segment.x, segment.y)
+  }
+  if (minX !== Infinity) {
+    return {
+      x: minX,
+      y: minY,
+      width: maxX - minX,
+      height: maxY - minY,
+    }
+  }
+}
+
+// n points evenly spaced along a path's length (for morphing between paths)
+export function samplePathPoints(segments: readonly Segment[], count: number): Point[] {
+  const points = flattenSegments(segments)
+  const first = points[0]
+  if (!first) return []
+  // The length of the polyline up to each point
+  const lengths = [0]
+  for (let index = 1; index < points.length; index++) {
+    lengths.push(lengths[index - 1] + pointDistance(points[index - 1], points[index]))
+  }
+  const total = lengths[lengths.length - 1]
+  const samples: Point[] = []
+  let cursor = 1
+  for (let sample = 0; sample < count; sample++) {
+    if (total === 0) {
+      samples.push({ ...first })
+      continue
+    }
+    if (sample === count - 1) {
+      samples.push({ ...points[points.length - 1] })
+      continue
+    }
+    const target = (total * sample) / (count - 1)
+    while (cursor < points.length - 1 && lengths[cursor] < target) cursor++
+    const from = lengths[cursor - 1]
+    const to = lengths[cursor]
+    const a = points[cursor - 1]
+    const b = points[cursor]
+    const t = to > from ? (target - from) / (to - from) : 0
+    samples.push({
+      x: a.x + (b.x - a.x) * t,
+      y: a.y + (b.y - a.y) * t,
+    })
+  }
+  return samples
+}
+
+// Total length of a list of points
+export function polylineLength(points: readonly Point[]): number {
+  let length = 0
+  for (let index = 1; index < points.length; index++) {
+    length += pointDistance(points[index - 1], points[index])
+  }
+  return length
+}
+
+// Appends L (and Q for rounded corners of a radius) segments through points onto a segment list; exported as the path builder's lineThrough core
+export function appendRoundedPolyline(
+  segments: Segment[],
+  start: Point,
+  points: readonly Point[],
+  radius: number,
+): void {
+  let previous = start
+  for (let index = 0; index < points.length; index++) {
+    const corner = points[index]
+    const next: Point | undefined = points[index + 1]
+    const cornerRadius = next
+      ? Math.max(
+          0,
+          Math.min(radius, pointDistance(previous, corner) / 2, pointDistance(corner, next) / 2),
+        )
+      : 0
+    const incoming = pointNormalize(pointSub(corner, previous))
+    const outgoing = next ? pointNormalize(pointSub(next, corner)) : null
+    if (
+      cornerRadius < 1e-6 ||
+      !incoming ||
+      !outgoing ||
+      // The two directions are the same: a straight run, no corner to round
+      (Math.abs(incoming.x * outgoing.y - incoming.y * outgoing.x) < 1e-6 &&
+        incoming.x * outgoing.x + incoming.y * outgoing.y > 0)
+    ) {
+      segments.push({ type: "L", x: corner.x, y: corner.y })
+    } else {
+      const before = pointSub(corner, pointScale(incoming, cornerRadius))
+      const after = pointAdd(corner, pointScale(outgoing, cornerRadius))
+      segments.push(
+        { type: "L", x: before.x, y: before.y },
+        { type: "Q", x1: corner.x, y1: corner.y, x: after.x, y: after.y },
+      )
+    }
+    previous = corner
   }
 }

@@ -5,6 +5,8 @@
   "description": "A port of Claudio Scotto's unreleased diagram-ui, transcribed from its docs-site bundle. To be replaced by the npm package when it ships. See README.md.",
   "type": "module",
   "sideEffects": false,
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
   "exports": {
     ".": {
       "types": "./src/index.ts",
@@ -37,6 +39,31 @@
     "./collisions": {
       "types": "./src/collisions/index.ts",
       "default": "./src/collisions/index.ts"
+    }
+  },
+  "typesVersions": {
+    "*": {
+      "paths": [
+        "./src/paths/index.ts"
+      ],
+      "shapes": [
+        "./src/shapes/index.ts"
+      ],
+      "markers": [
+        "./src/markers/index.ts"
+      ],
+      "background": [
+        "./src/background/index.ts"
+      ],
+      "transitions": [
+        "./src/transitions/index.ts"
+      ],
+      "modifiers": [
+        "./src/modifiers/index.ts"
+      ],
+      "collisions": [
+        "./src/collisions/index.ts"
+      ]
     }
   },
   "files": [

@@ -1,268 +1,428 @@
 // Ported from diagram-ui's docs-site bundle (module 80391). See README.md.
 import { pointAdd, pointDistance, pointScale, pointSub } from "../motion/path-geometry"
-import { SHAPES_INSIDE_BOUNDS, sideAlignedEnd } from "./edge-ends"
+import type { NodeGeometry, Point, Rect, ResolvedEnd } from "../types"
+import { SHAPES_INSIDE_BOUNDS, sideAlignedEnd, type ResolvedEdgeEnd } from "./edge-ends"
 import { resolveEdgeEnds } from "./edge-route"
-import { ROUTE_EPSILON, axisDirection, orthogonalRouteCost, pickOrthogonalRoute, shrinkRect, simplifyRoute, smoothStepStub, turnCost, uniqueCoords } from "./orthogonal-route"
+import {
+  ROUTE_EPSILON,
+  axisDirection,
+  orthogonalRouteCost,
+  pickOrthogonalRoute,
+  shrinkRect,
+  simplifyRoute,
+  smoothStepStub,
+  turnCost,
+  uniqueCoords,
+} from "./orthogonal-route"
+import type { CrossFlags, EdgeEndOverrides, EdgePath, MarkerLengths } from "./path-config"
+
+/** A smoothStep path as the engine routes it. */
+type SmoothStepPath = Extract<EdgePath, { type: "smoothStep" }>
+
+/** What the orthogonal routers work from: the stubs' lengths, the nodes' boxes and which ends cross. */
+interface SmoothStepOptions {
+  offset: number
+  startPull: number
+  endPull: number
+  startExtra: number
+  endExtra: number
+  boxes: Rect[]
+  cross: CrossFlags
+}
+
+/** A partial route through the given points: where it has got to, its cost so far and its last direction. */
+interface LegCandidate {
+  dir: Point
+  score: number
+  route: Point[]
+}
 
 // Only the two ResolvedEnds (point + normal) of an edge, side-aligned for smoothStep; used for end transitions
-export function resolveEdgeEndPoints(a, b, c, d = {}, e = {}) {
-  let {
-    a: f,
-    b: g
-  } = resolveEdgeEnds(a, b, c, undefined, d, e);
-  return "smoothStep" !== a.type ? {
-    from: f.end,
-    to: g.end
-  } : {
-    from: sideAlignedEnd(f).end,
-    to: sideAlignedEnd(g).end
-  };
+export function resolveEdgeEndPoints(
+  path: EdgePath,
+  fromNode: NodeGeometry,
+  toNode: NodeGeometry,
+  overrides: EdgeEndOverrides = {},
+  markerLengths: MarkerLengths = {},
+): { from: ResolvedEnd; to: ResolvedEnd } {
+  const { a: from, b: to } = resolveEdgeEnds(
+    path,
+    fromNode,
+    toNode,
+    undefined,
+    overrides,
+    markerLengths,
+  )
+  return path.type !== "smoothStep"
+    ? { from: from.end, to: to.end }
+    : { from: sideAlignedEnd(from).end, to: sideAlignedEnd(to).end }
 }
+
 // smoothStep router: ends, pull distances for shapes inside their box, then the orthogonal route through given points or the automatic one (candidate corridors scored by bends, crossings and length)
-export function routeSmoothStep(a, b, c, d, e, f, g, h = {
-  start: false,
-  end: false
-}) {
-  let i = sideAlignedEnd(b),
-    j = sideAlignedEnd(c),
-    k = a.radius ?? 8,
-    l = e + f + g.start + g.end,
-    [m, n] = d.length > 0 ? [0, 0] : function (a, b, c) {
-      let d = ({
-          node: {
-            bounds: a,
-            shape: b
-          },
-          end: {
-            point: c,
-            normal: d
-          }
-        }) => {
-          if (!SHAPES_INSIDE_BOUNDS.has(b.kind)) return 0;
-          let e = axisDirection(d),
-            f = {
-              x: a.x + a.width,
-              y: a.y + a.height
-            },
-            g = e.x > 0 ? f.x - c.x : c.x - a.x,
-            h = e.y > 0 ? f.y - c.y : c.y - a.y;
-          return Math.max(0, e.x ? g : h);
-        },
-        [e, f] = [d(a), d(b)],
-        [g, h] = [axisDirection(a.end.normal), axisDirection(b.end.normal)],
-        i = (b.end.point.x - a.end.point.x) * g.x + (b.end.point.y - a.end.point.y) * g.y - c;
-      return g.x + h.x === 0 && g.y + h.y === 0 && i > 0 && e + f > i ? [0, 0] : [e, f];
-    }(i, j, l),
-    o = {
-      offset: a.offset ?? 16,
-      startPull: e,
-      endPull: f,
-      startExtra: g.start + m,
-      endExtra: g.end + n,
-      boxes: [i.node.bounds, j.node.bounds],
-      cross: h
-    },
-    p = d.length > 0 ? function (a, b, c, d) {
-      let e = axisDirection(a.normal),
-        f = axisDirection(b.normal),
-        g = Math.max(0, d.offset),
-        {
-          startExtra: h = 0,
-          endExtra: i = 0,
-          startPull: j,
-          endPull: k
-        } = d,
-        l = Math.max(1, g),
-        m = d.cross,
-        n = smoothStepStub(a.point, e, j, h, g, c[0], m?.start),
-        o = smoothStepStub(b.point, f, k, i, g, c.at(-1), m?.end),
-        {
-          line: p,
-          end: q,
-          back: r
-        } = n,
-        {
-          line: s,
-          end: t,
-          back: u
-        } = o,
-        v = Math.max(g, 2 * d.radius),
-        w = d.boxes.map(a => shrinkRect(a, 0.5)),
-        x = [q, ...c];
-      u || x.push(t);
-      let y = c[0],
-        z = [r ? {
-          dir: pointScale(e, -1),
-          score: pointDistance(q, y),
-          route: [p, q, y]
-        } : {
-          dir: e,
-          score: 0,
-          route: [p, q]
-        }];
-      for (let a = r ? 2 : 1; a < x.length; a++) {
-        let b = 1 === a && pointDistance(p, q) - h < ROUTE_EPSILON ? 1e12 : l,
-          c = x[a - 1],
-          e = x[a],
-          i = a !== x.length - 1 || u ? null : pointScale(f, -1),
-          j = new Map();
-        for (let a of z) {
-          let f = function (a, b, c, d) {
-            if (Math.abs(a.x - b.x) >= ROUTE_EPSILON && Math.abs(a.y - b.y) >= ROUTE_EPSILON) return false;
-            let e = pointDistance(a, b),
-              f = e < ROUTE_EPSILON ? c : pointScale(pointSub(b, a), 1 / e),
-              g = a => f.x * a.x + f.y * a.y > -0.5;
-            return g(c) && (!d || g(d));
-          }(c, e, a.dir, i);
-          for (let h of f ? [[e]] : function (a, b, c, d, e, f) {
-            let g = [];
-            if (Math.abs(a.x - b.x) < ROUTE_EPSILON || Math.abs(a.y - b.y) < ROUTE_EPSILON) g.push([b]);else {
-              let d = [{
-                  x: b.x,
-                  y: a.y
-                }, b],
-                e = [{
-                  x: a.x,
-                  y: b.y
-                }, b];
-              Math.abs(c.y) > 0.5 ? g.push(e, d) : g.push(d, e);
-            }
-            let h = [a.x + d, a.x - d, b.x + d, b.x - d],
-              i = [a.y + d, a.y - d, b.y + d, b.y - d];
-            for (let a of f) h.push(a.x - e, a.x + a.width + e), i.push(a.y - e, a.y + a.height + e);
-            for (let c of uniqueCoords(h)) g.push([{
-              x: c,
-              y: a.y
-            }, {
-              x: c,
-              y: b.y
-            }, b]);
-            for (let c of uniqueCoords(i)) g.push([{
-              x: a.x,
-              y: c
-            }, {
-              x: b.x,
-              y: c
-            }, b]);
-            return g;
-          }(c, e, a.dir, v, g, d.boxes)) !function (a, b, c, d) {
-            let e = b.score + d.cost + 0.001 * (c.length > 2),
-              f = `${d.dir.x},${d.dir.y}`,
-              g = a.get(f);
-            (!g || e < g.score - ROUTE_EPSILON) && a.set(f, {
-              dir: d.dir,
-              score: e,
-              route: [...b.route, ...c]
-            });
-          }(j, a, h, orthogonalRouteCost(c, a.dir, h, b, l, f ? [] : w));
+export function routeSmoothStep(
+  path: SmoothStepPath,
+  from: ResolvedEdgeEnd,
+  to: ResolvedEdgeEnd,
+  via: readonly Point[],
+  startGap: number,
+  endGap: number,
+  extra: { start: number; end: number },
+  cross: CrossFlags = { start: false, end: false },
+): { a: ResolvedEdgeEnd; b: ResolvedEdgeEnd; points: Point[] } {
+  const start = sideAlignedEnd(from)
+  const end = sideAlignedEnd(to)
+  const radius = path.radius ?? 8
+  const gaps = startGap + endGap + extra.start + extra.end
+  const [startPull, endPull] = via.length > 0 ? [0, 0] : insideBoundsPulls(start, end, gaps)
+  const options: SmoothStepOptions = {
+    offset: path.offset ?? 16,
+    startPull: startGap,
+    endPull: endGap,
+    startExtra: extra.start + startPull,
+    endExtra: extra.end + endPull,
+    boxes: [start.node.bounds, end.node.bounds],
+    cross,
+  }
+  const points =
+    via.length > 0
+      ? routeThroughPoints(start.end, end.end, via, { ...options, radius })
+      : routeAutomatic(start.end, end.end, options)
+  return { a: start, b: end, points }
+}
+
+// How far each end's stub is pulled out to its bounding box (shapes whose border sits inside it); none when the two pulls would meet face to face
+function insideBoundsPulls(
+  from: ResolvedEdgeEnd,
+  to: ResolvedEdgeEnd,
+  gaps: number,
+): [number, number] {
+  const pullOf = ({ node: { bounds, shape }, end: { point, normal } }: ResolvedEdgeEnd): number => {
+    if (!SHAPES_INSIDE_BOUNDS.has(shape.kind)) return 0
+    const direction = axisDirection(normal)
+    const far = { x: bounds.x + bounds.width, y: bounds.y + bounds.height }
+    const alongX = direction.x > 0 ? far.x - point.x : point.x - bounds.x
+    const alongY = direction.y > 0 ? far.y - point.y : point.y - bounds.y
+    return Math.max(0, direction.x ? alongX : alongY)
+  }
+  const [startPull, endPull] = [pullOf(from), pullOf(to)]
+  const [startDirection, endDirection] = [
+    axisDirection(from.end.normal),
+    axisDirection(to.end.normal),
+  ]
+  const facing =
+    (to.end.point.x - from.end.point.x) * startDirection.x +
+    (to.end.point.y - from.end.point.y) * startDirection.y -
+    gaps
+  return startDirection.x + endDirection.x === 0 &&
+    startDirection.y + endDirection.y === 0 &&
+    facing > 0 &&
+    startPull + endPull > facing
+    ? [0, 0]
+    : [startPull, endPull]
+}
+
+// The smoothStep through its given points: a stub out of each end, then the cheapest orthogonal legs between consecutive points (bends, crossings, length)
+function routeThroughPoints(
+  from: ResolvedEnd,
+  to: ResolvedEnd,
+  points: readonly Point[],
+  options: SmoothStepOptions & { radius: number },
+): Point[] {
+  const startDirection = axisDirection(from.normal)
+  const endDirection = axisDirection(to.normal)
+  const offset = Math.max(0, options.offset)
+  const { startExtra = 0, endExtra = 0, startPull, endPull } = options
+  const bendCost = Math.max(1, offset)
+  const cross = options.cross
+  const startStub = smoothStepStub(
+    from.point,
+    startDirection,
+    startPull,
+    startExtra,
+    offset,
+    points[0],
+    cross?.start,
+  )
+  const endStub = smoothStepStub(
+    to.point,
+    endDirection,
+    endPull,
+    endExtra,
+    offset,
+    points.at(-1),
+    cross?.end,
+  )
+  const { line: startLine, end: startOut, back: startBack } = startStub
+  const { line: endLine, end: endOut, back: endBack } = endStub
+  const span = Math.max(offset, 2 * options.radius)
+  const obstacles = options.boxes.map((box) => shrinkRect(box, 0.5))
+  const stops: Point[] = [startOut, ...points]
+  if (!endBack) stops.push(endOut)
+  const firstPoint = points[0]
+  let candidates: LegCandidate[] = [
+    startBack
+      ? {
+          dir: pointScale(startDirection, -1),
+          score: pointDistance(startOut, firstPoint),
+          route: [startLine, startOut, firstPoint],
         }
-        z = [...j.values()];
+      : { dir: startDirection, score: 0, route: [startLine, startOut] },
+  ]
+  for (let index = startBack ? 2 : 1; index < stops.length; index++) {
+    const firstBendCost =
+      index === 1 && pointDistance(startLine, startOut) - startExtra < ROUTE_EPSILON
+        ? 1e12
+        : bendCost
+    const legStart = stops[index - 1]
+    const legEnd = stops[index]
+    const requiredDirection =
+      index !== stops.length - 1 || endBack ? null : pointScale(endDirection, -1)
+    const next = new Map<string, LegCandidate>()
+    for (const candidate of candidates) {
+      const straight = isStraightLeg(legStart, legEnd, candidate.dir, requiredDirection)
+      const legs = straight
+        ? [[legEnd]]
+        : legCandidates(legStart, legEnd, candidate.dir, span, offset, options.boxes)
+      for (const leg of legs) {
+        offerCandidate(
+          next,
+          candidate,
+          leg,
+          orthogonalRouteCost(
+            legStart,
+            candidate.dir,
+            leg,
+            firstBendCost,
+            bendCost,
+            straight ? [] : obstacles,
+          ),
+        )
       }
-      let A = function (a, b, c, d, {
-        back: e,
-        bend: f,
-        turn: g
-      }) {
-        let h = null;
-        for (let i of a) {
-          let a = e ? i.score + orthogonalRouteCost(b, i.dir, [c], f, f, []).cost : i.score + turnCost(i.dir, d, g);
-          (!h || a < h.score - ROUTE_EPSILON) && (h = {
-            ...i,
-            score: a,
-            route: e ? [...i.route, c] : i.route
-          });
-        }
-        return h;
-      }(z, x.at(-1), t, pointScale(f, -1), {
-        back: u,
-        bend: l,
-        turn: pointDistance(t, s) - i < ROUTE_EPSILON ? 1e12 : l
-      });
-      return simplifyRoute([...(A?.route ?? [p, q, ...c, t]), s]);
-    }(i.end, j.end, d, {
-      ...o,
-      radius: k
-    }) : function (a, b, c) {
-      var d, e, f, g, h, i;
-      let j,
-        k = axisDirection(a.normal),
-        l = axisDirection(b.normal),
-        m = pointAdd(a.point, pointScale(k, c.startPull)),
-        n = pointAdd(b.point, pointScale(l, c.endPull)),
-        o = c.startExtra ?? 0,
-        p = c.endExtra ?? 0,
-        q = (d = m, e = n, f = k, g = l, h = Math.max(0, c.offset), i = o + p, j = (e.x - d.x) * f.x + (e.y - d.y) * f.y, f.x + g.x !== 0 || f.y + g.y !== 0 || j <= 0 ? h : Math.min(h, Math.max(0, (j - i) / 2))),
-        r = pointAdd(m, pointScale(k, q + o)),
-        s = pointAdd(n, pointScale(l, q + p)),
-        t = Math.min(r.x, s.x),
-        u = Math.max(r.x, s.x),
-        v = Math.min(r.y, s.y),
-        w = Math.max(r.y, s.y);
-      for (let a of c.boxes) t = Math.min(t, a.x - q), u = Math.max(u, a.x + a.width + q), v = Math.min(v, a.y - q), w = Math.max(w, a.y + a.height + q);
-      let x = uniqueCoords([(r.x + s.x) / 2, r.x, s.x, u, t]),
-        y = uniqueCoords([(r.y + s.y) / 2, r.y, s.y, w, v]),
-        z = a => [{
-          x: r.x,
-          y: a
-        }, {
-          x: s.x,
-          y: a
-        }],
-        A = a => [{
-          x: a,
-          y: r.y
-        }, {
-          x: a,
-          y: s.y
-        }],
-        B = x.map(A);
-      k.y && l.y && B.unshift(z((r.y + s.y) / 2));
-      let C = (a, b) => [[{
-          x: a,
-          y: r.y
-        }, {
-          x: a,
-          y: b
-        }, {
-          x: s.x,
-          y: b
-        }], [{
-          x: r.x,
-          y: b
-        }, {
-          x: a,
-          y: b
-        }, {
-          x: a,
-          y: s.y
-        }]],
-        D = k.x === l.x && k.y === l.y,
-        E = [],
-        [F, G] = function ([a, b]) {
-          let c = (c, d) => {
-            if (!a || !b) return null;
-            let e = Math.min(a[c] + a[d], b[c] + b[d]),
-              f = Math.max(a[c], b[c]);
-            return e < f ? (e + f) / 2 : null;
-          };
-          return [c("x", "width"), c("y", "height")];
-        }(c.boxes);
-      !k.y != !l.y ? (null !== F && B.unshift(A(F)), null !== G && B.unshift(z(G))) : D && k.x && null !== F ? E.push(...y.flatMap(a => C(F, a))) : D && k.y && null !== G && E.push(...x.flatMap(a => C(a, G))), B.push(...y.map(z));
-      let H = c.boxes.map(a => shrinkRect(a, 0.5)),
-        I = pickOrthogonalRoute(B, m, r, s, n, k, l, q, H);
-      if (!I || I.crossings > 0) {
-        let a = pickOrthogonalRoute(x.flatMap(a => y.flatMap(b => C(a, b))), m, r, s, n, k, l, q, H);
-        a && (!I || a.score < I.score - ROUTE_EPSILON) && (I = a);
-      }
-      let J = I && pickOrthogonalRoute(E, m, r, s, n, k, l, q, H);
-      return J && I && Math.abs(J.score - I.score) < ROUTE_EPSILON && (I = J), I?.route ?? simplifyRoute([m, r, {
-        x: r.x,
-        y: s.y
-      }, s, n]);
-    }(i.end, j.end, o);
-  return {
-    a: i,
-    b: j,
-    points: p
-  };
+    }
+    candidates = [...next.values()]
+  }
+  const best = finishRoute(candidates, stops.at(-1)!, endOut, pointScale(endDirection, -1), {
+    back: endBack,
+    bend: bendCost,
+    turn: pointDistance(endOut, endLine) - endExtra < ROUTE_EPSILON ? 1e12 : bendCost,
+  })
+  return simplifyRoute([...(best?.route ?? [startLine, startOut, ...points, endOut]), endLine])
+}
+
+// A leg is one straight line: axis-aligned, not back on the direction it starts in, nor against the direction it must end in
+function isStraightLeg(
+  start: Point,
+  end: Point,
+  direction: Point,
+  requiredDirection: Point | null,
+): boolean {
+  if (Math.abs(start.x - end.x) >= ROUTE_EPSILON && Math.abs(start.y - end.y) >= ROUTE_EPSILON) {
+    return false
+  }
+  const length = pointDistance(start, end)
+  const along = length < ROUTE_EPSILON ? direction : pointScale(pointSub(end, start), 1 / length)
+  const forward = (vector: Point) => along.x * vector.x + along.y * vector.y > -0.5
+  return forward(direction) && (!requiredDirection || forward(requiredDirection))
+}
+
+// The orthogonal legs to try between two points: the one or two L bends, then the U corridors `span` away from either point and `offset` outside each box
+function legCandidates(
+  start: Point,
+  end: Point,
+  direction: Point,
+  span: number,
+  offset: number,
+  boxes: readonly Rect[],
+): Point[][] {
+  const legs: Point[][] = []
+  if (Math.abs(start.x - end.x) < ROUTE_EPSILON || Math.abs(start.y - end.y) < ROUTE_EPSILON) {
+    legs.push([end])
+  } else {
+    const horizontalFirst = [{ x: end.x, y: start.y }, end]
+    const verticalFirst = [{ x: start.x, y: end.y }, end]
+    if (Math.abs(direction.y) > 0.5) legs.push(verticalFirst, horizontalFirst)
+    else legs.push(horizontalFirst, verticalFirst)
+  }
+  const xs = [start.x + span, start.x - span, end.x + span, end.x - span]
+  const ys = [start.y + span, start.y - span, end.y + span, end.y - span]
+  for (const box of boxes) {
+    xs.push(box.x - offset, box.x + box.width + offset)
+    ys.push(box.y - offset, box.y + box.height + offset)
+  }
+  for (const x of uniqueCoords(xs)) legs.push([{ x, y: start.y }, { x, y: end.y }, end])
+  for (const y of uniqueCoords(ys)) legs.push([{ x: start.x, y }, { x: end.x, y }, end])
+  return legs
+}
+
+// Keeps the cheapest candidate per final direction
+function offerCandidate(
+  next: Map<string, LegCandidate>,
+  candidate: LegCandidate,
+  leg: readonly Point[],
+  cost: { cost: number; dir: Point },
+): void {
+  const score = candidate.score + cost.cost + (leg.length > 2 ? 0.001 : 0)
+  const key = `${cost.dir.x},${cost.dir.y}`
+  const known = next.get(key)
+  if (!known || score < known.score - ROUTE_EPSILON) {
+    next.set(key, { dir: cost.dir, score, route: [...candidate.route, ...leg] })
+  }
+}
+
+// The cheapest candidate once it turns into the end's stub (or, when the end folds back, runs on to the stub's end)
+function finishRoute(
+  candidates: readonly LegCandidate[],
+  last: Point,
+  endOut: Point,
+  endDirection: Point,
+  { back, bend, turn }: { back: boolean; bend: number; turn: number },
+): LegCandidate | null {
+  let best: LegCandidate | null = null
+  for (const candidate of candidates) {
+    const score = back
+      ? candidate.score + orthogonalRouteCost(last, candidate.dir, [endOut], bend, bend, []).cost
+      : candidate.score + turnCost(candidate.dir, endDirection, turn)
+    if (!best || score < best.score - ROUTE_EPSILON) {
+      best = { ...candidate, score, route: back ? [...candidate.route, endOut] : candidate.route }
+    }
+  }
+  return best
+}
+
+// The automatic smoothStep: stubs out of both ends, then the best of the corridors between them (one bend, two bends, zigzags through the gap between the boxes)
+function routeAutomatic(from: ResolvedEnd, to: ResolvedEnd, options: SmoothStepOptions): Point[] {
+  const startDirection = axisDirection(from.normal)
+  const endDirection = axisDirection(to.normal)
+  const start = pointAdd(from.point, pointScale(startDirection, options.startPull))
+  const end = pointAdd(to.point, pointScale(endDirection, options.endPull))
+  const startExtra = options.startExtra ?? 0
+  const endExtra = options.endExtra ?? 0
+  const stubLength = stubLengthOf(
+    start,
+    end,
+    startDirection,
+    endDirection,
+    Math.max(0, options.offset),
+    startExtra + endExtra,
+  )
+  const startOut = pointAdd(start, pointScale(startDirection, stubLength + startExtra))
+  const endOut = pointAdd(end, pointScale(endDirection, stubLength + endExtra))
+  let left = Math.min(startOut.x, endOut.x)
+  let right = Math.max(startOut.x, endOut.x)
+  let top = Math.min(startOut.y, endOut.y)
+  let bottom = Math.max(startOut.y, endOut.y)
+  for (const box of options.boxes) {
+    left = Math.min(left, box.x - stubLength)
+    right = Math.max(right, box.x + box.width + stubLength)
+    top = Math.min(top, box.y - stubLength)
+    bottom = Math.max(bottom, box.y + box.height + stubLength)
+  }
+  const xs = uniqueCoords([(startOut.x + endOut.x) / 2, startOut.x, endOut.x, right, left])
+  const ys = uniqueCoords([(startOut.y + endOut.y) / 2, startOut.y, endOut.y, bottom, top])
+  const horizontalAt = (y: number): Point[] => [
+    { x: startOut.x, y },
+    { x: endOut.x, y },
+  ]
+  const verticalAt = (x: number): Point[] => [
+    { x, y: startOut.y },
+    { x, y: endOut.y },
+  ]
+  const corridors = xs.map(verticalAt)
+  if (startDirection.y && endDirection.y)
+    corridors.unshift(horizontalAt((startOut.y + endOut.y) / 2))
+  const zigzagsAt = (x: number, y: number): Point[][] => [
+    [
+      { x, y: startOut.y },
+      { x, y },
+      { x: endOut.x, y },
+    ],
+    [
+      { x: startOut.x, y },
+      { x, y },
+      { x, y: endOut.y },
+    ],
+  ]
+  const sameDirection = startDirection.x === endDirection.x && startDirection.y === endDirection.y
+  const zigzags: Point[][] = []
+  const [gapX, gapY] = boxGapMiddles(options.boxes)
+  if (!startDirection.y !== !endDirection.y) {
+    if (gapX !== null) corridors.unshift(verticalAt(gapX))
+    if (gapY !== null) corridors.unshift(horizontalAt(gapY))
+  } else if (sameDirection && startDirection.x && gapX !== null) {
+    zigzags.push(...ys.flatMap((y) => zigzagsAt(gapX, y)))
+  } else if (sameDirection && startDirection.y && gapY !== null) {
+    zigzags.push(...xs.flatMap((x) => zigzagsAt(x, gapY)))
+  }
+  corridors.push(...ys.map(horizontalAt))
+  const obstacles = options.boxes.map((box) => shrinkRect(box, 0.5))
+  let best = pickOrthogonalRoute(
+    corridors,
+    start,
+    startOut,
+    endOut,
+    end,
+    startDirection,
+    endDirection,
+    stubLength,
+    obstacles,
+  )
+  if (!best || best.crossings > 0) {
+    const twoBends = pickOrthogonalRoute(
+      xs.flatMap((x) => ys.flatMap((y) => zigzagsAt(x, y))),
+      start,
+      startOut,
+      endOut,
+      end,
+      startDirection,
+      endDirection,
+      stubLength,
+      obstacles,
+    )
+    if (twoBends && (!best || twoBends.score < best.score - ROUTE_EPSILON)) best = twoBends
+  }
+  const zigzag =
+    best &&
+    pickOrthogonalRoute(
+      zigzags,
+      start,
+      startOut,
+      endOut,
+      end,
+      startDirection,
+      endDirection,
+      stubLength,
+      obstacles,
+    )
+  if (zigzag && best && Math.abs(zigzag.score - best.score) < ROUTE_EPSILON) best = zigzag
+  return (
+    best?.route ?? simplifyRoute([start, startOut, { x: startOut.x, y: endOut.y }, endOut, end])
+  )
+}
+
+// The stubs' length: the offset, shortened to share the distance between ends that face each other
+function stubLengthOf(
+  start: Point,
+  end: Point,
+  startDirection: Point,
+  endDirection: Point,
+  offset: number,
+  extras: number,
+): number {
+  const along = (end.x - start.x) * startDirection.x + (end.y - start.y) * startDirection.y
+  return startDirection.x + endDirection.x !== 0 ||
+    startDirection.y + endDirection.y !== 0 ||
+    along <= 0
+    ? offset
+    : Math.min(offset, Math.max(0, (along - extras) / 2))
+}
+
+// The middle of the gap between the two boxes on each axis, null where they overlap
+function boxGapMiddles([first, second]: readonly Rect[]): [number | null, number | null] {
+  const middle = (position: "x" | "y", size: "width" | "height"): number | null => {
+    if (!first || !second) return null
+    const nearEdge = Math.min(first[position] + first[size], second[position] + second[size])
+    const farEdge = Math.max(first[position], second[position])
+    return nearEdge < farEdge ? (nearEdge + farEdge) / 2 : null
+  }
+  return [middle("x", "width"), middle("y", "height")]
 }

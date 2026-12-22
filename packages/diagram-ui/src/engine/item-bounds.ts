@@ -1,59 +1,97 @@
 // Ported from diagram-ui's docs-site bundle (module 48670). See README.md.
 import { unionOfRects } from "../motion/geometry"
 import { flattenSegments } from "../motion/path-geometry"
+import type { ItemId, NodeId, Point, Rect, ResolvedAnchor } from "../types"
+import type { Engine } from "./types"
+
+type Store = Engine["store"]
+type EdgeGeometryStore = Engine["edges"]
+
+// The fields of the store's records that the bounds read. TODO(port): use the engine's record types once engine.ts declares them.
+interface PortRecord {
+  node: NodeId
+  anchor: ResolvedAnchor
+}
+interface EdgeRecord {
+  from: NodeId | null
+  to: NodeId | null
+}
 
 // A port's absolute point from the edge store's live node geometry, or from the settled store bounds when `settled`
-export function portPointOf(a, b, c, d) {
-  let e = c.getPort(a);
-  if (!e) return;
-  let f = d ? c.getAbsoluteBounds(e.node) : b.nodeGeometry(e.node)?.bounds;
-  if (!f) return;
-  let {
-    x: g,
-    y: h,
-    offsetX: i = 0,
-    offsetY: j = 0
-  } = e.anchor;
+export function portPointOf(
+  id: ItemId,
+  edges: EdgeGeometryStore,
+  store: Store,
+  settled: boolean,
+): Point | undefined {
+  const port: PortRecord | undefined = store.getPort(id)
+  if (!port) return undefined
+  const bounds: Rect | undefined = settled
+    ? store.getAbsoluteBounds(port.node)
+    : edges.nodeGeometry(port.node)?.bounds
+  if (!bounds) return undefined
+  const { x, y, offsetX = 0, offsetY = 0 } = port.anchor
   return {
-    x: f.x + g * f.width + i,
-    y: f.y + h * f.height + j
-  };
+    x: bounds.x + x * bounds.width + offsetX,
+    y: bounds.y + y * bounds.height + offsetY,
+  }
 }
+
 // Union bounds of item ids (node geometry, edge segment points or draft points, port points); `settled` reads the store's settled positions instead of animating ones
-export function boundsOfItems(a, b, c, d = {}) {
-  let e = d.settled ?? false,
-    f = a => e ? c.getAbsoluteBounds(a) : b.nodeGeometry(a)?.bounds,
-    g = [];
-  for (let d of a) {
-    let a = f(d) ?? function (a) {
-      let d = b.get(a)?.segments,
-        f = d ? h(flattenSegments(d)) ?? undefined : undefined,
-        g = c.getEdge(a);
-      if (!e || !f || !g || i(g.from) && i(g.to)) return f;
-      let j = b.points(a, true);
-      return j ? h(j) ?? f : f;
-    }(d) ?? function (a) {
-      let d = portPointOf(a, b, c, e);
-      return d && {
-        ...d,
-        width: 0,
-        height: 0
-      };
-    }(d);
-    a && g.push(a);
+export function boundsOfItems(
+  ids: Iterable<ItemId>,
+  edges: EdgeGeometryStore,
+  store: Store,
+  options: { settled?: boolean } = {},
+): Rect | null {
+  const settled = options.settled ?? false
+  const nodeBoundsOf = (id: ItemId): Rect | undefined =>
+    settled ? store.getAbsoluteBounds(id) : edges.nodeGeometry(id)?.bounds
+  const rects: Rect[] = []
+
+  // Zero-size rects at the points, united
+  function pointsBounds(points: readonly Point[]): Rect | null {
+    return unionOfRects(points.map((point) => ({ ...point, width: 0, height: 0 })))
   }
-  return unionOfRects(g);
-  function h(a) {
-    return unionOfRects(a.map(a => ({
-      ...a,
-      width: 0,
-      height: 0
-    })));
+
+  // True for a free end, or a node whose settled bounds equal its live geometry
+  function isSettledAt(end: NodeId | null): boolean {
+    if (end === null) return true
+    const settledBounds: Rect | undefined = store.getAbsoluteBounds(end)
+    const liveBounds: Rect | undefined = edges.nodeGeometry(end)?.bounds
+    return (
+      !!settledBounds &&
+      !!liveBounds &&
+      settledBounds.x === liveBounds.x &&
+      settledBounds.y === liveBounds.y &&
+      settledBounds.width === liveBounds.width &&
+      settledBounds.height === liveBounds.height
+    )
   }
-  function i(a) {
-    if (null === a) return true;
-    let d = c.getAbsoluteBounds(a),
-      e = b.nodeGeometry(a)?.bounds;
-    return !!d && !!e && d.x === e.x && d.y === e.y && d.width === e.width && d.height === e.height;
+
+  // An edge's bounds from its segments; when `settled` and an end still animates, from its settled points instead
+  function edgeBoundsOf(id: ItemId): Rect | null | undefined {
+    const segments = edges.get(id)?.segments
+    const segmentBounds = segments
+      ? (pointsBounds(flattenSegments(segments)) ?? undefined)
+      : undefined
+    const edge: EdgeRecord | undefined = store.getEdge(id)
+    if (!settled || !segmentBounds || !edge || (isSettledAt(edge.from) && isSettledAt(edge.to))) {
+      return segmentBounds
+    }
+    const settledPoints = edges.points(id, true)
+    return settledPoints ? (pointsBounds(settledPoints) ?? segmentBounds) : segmentBounds
   }
+
+  // A zero-size rect at a port's point
+  function portBoundsOf(id: ItemId): Rect | undefined {
+    const point = portPointOf(id, edges, store, settled)
+    return point && { ...point, width: 0, height: 0 }
+  }
+
+  for (const id of ids) {
+    const rect = nodeBoundsOf(id) ?? edgeBoundsOf(id) ?? portBoundsOf(id)
+    if (rect) rects.push(rect)
+  }
+  return unionOfRects(rects)
 }

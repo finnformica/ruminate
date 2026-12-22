@@ -1,79 +1,338 @@
 // Ported from diagram-ui's docs-site bundle (module 12344). See README.md.
-import { Fragment, useContext, useEffectEvent, useLayoutEffect, useRef, useState } from "react"
-import { CONTROL_SELECTOR, ITEM_SELECTOR, isItemOrContainer, itemIdAt, itemOrPortIdAt, pressKeepingControlAt } from "./item-selectors"
-import { isSelectableOrInSelectable, selectByKeyboard, selectableAncestorOf } from "./item-state-attrs"
-import { Node } from "./node"
-import { ShortcutHelpDialog, isFocusableElement } from "./shortcut-help"
-import { nextFrame } from "../editor/editor-dom-utils"
+import {
+  Fragment,
+  useContext,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ComponentPropsWithoutRef,
+  type FocusEvent as ReactFocusEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
+  type RefObject,
+} from "react"
+import {
+  ITEM_SELECTOR,
+  isItemOrContainer,
+  itemIdAt,
+  itemOrPortIdAt,
+  pressKeepingControlAt,
+} from "./item-selectors"
+import {
+  isSelectableOrInSelectable,
+  selectByKeyboard,
+  selectableAncestorOf,
+} from "./item-state-attrs"
+import type { SelectionBoxClaim, SelectionBoxGesture } from "./selection-box"
+import type { SelectionToolbarEntry } from "./selection-toolbar"
+import { ShortcutHelpDialog } from "./shortcut-help"
+import {
+  edgeContentControlOf,
+  firstNodeControlOf,
+  firstPortOrChildOf,
+  followConnection,
+  handFocusOutside,
+  nearestNavigationTarget,
+  nextEdgeByAngle,
+  nextTabbableOutside,
+  viewportKeyAction,
+} from "./viewport-keyboard"
+import { useEffectEvent } from "../compat/use-effect-event"
+import { withRef } from "../compat/with-ref"
 import { EditorContext, InsideViewportContext, useEngine } from "../engine/contexts"
 import { chainHandler, useDevCheck, useMergedRefs, useSubscription } from "../engine/react-utils"
 import { selectionAfterClick, toggleInSelection, uniqueIds } from "../engine/selection-utils"
-import { ARROW_KEY_DIRECTIONS, DIRECTION_VECTORS, compareIds, connectionsOf, freeEdgeMidpoint, navigationCentreOf, navigationRectOf, nearestInDirection, portAbsolutePoint, topLeftmostId } from "../engine/spatial-navigation"
+import { ARROW_KEY_DIRECTIONS, freeEdgeMidpoint } from "../engine/spatial-navigation"
+import type { ShortcutSource } from "../engine/shortcuts-store"
+import type { DeleteKeyHandler, DragPress, DrawHandle, DrawPress, Engine } from "../engine/types"
 import { createWheelInterpreter } from "../engine/wheel-interpreter"
 import { viewportTransformCss } from "../hooks"
 import { inflateRect, normalizeInsets } from "../motion/geometry"
+import type {
+  Direction,
+  Insets,
+  ItemId,
+  Point,
+  Rect,
+  Viewport as ViewportState,
+  ViewportChangeReason,
+  ZoomLevels,
+} from "../types"
 import { numberOrDefault } from "../util/number-guards"
 
-// Diagram.Viewport (displayName at L15550). Takes `ref` as a plain prop. Reads the Root context (dd) and the Editor context (c2) to pick role group/application and the aria-description; inits the viewport store from `viewport`/`defaultViewport` (or {0,0,1}) on first render; a `useState` bag holds all gesture state (pan, pinch touches, Space-drag, press, selection box, drag claim, draw claim, wheel timer, uncaptured pointers); layout effects push minZoom/maxZoom/panBounds (`{content, padding}` becomes a content-bounds thunk)/zoomLevels/insets/css timing into the store, size it with a ResizeObserver, mirror the store to the content div's transform and `--diagram-zoom`/`data-zoom-level`, run defaultViewport='fit' once content bounds exist, and route a non-passive wheel listener through the wheel interpreter (cH). Pointer handlers claim, in order: draw layer, path edit, content move, connect, edge move, node resize, node drag, then the selection box, then pan (by `panOn`: empty/edge/middle/space; touch: one finger pans, two pinch); pointer capture only after 3px. Pointer up applies click selection (cS) and focuses edge content labels. Key handler: `?` opens the shortcut help dialog (h_), Alt+F10 enters the selection toolbar, then each editor feature's `key`/`nudge`/`tab`/deleteKey, then Tab out of the diagram (sentinel span trick), Esc up a level, Space toggles selection on key-up, Ctrl/Cmd+A, arrow spatial navigation (cw/cs), `E` cycles edges by angle, `]`/`[` follow outgoing/incoming, Enter into ports/children/content, and finally keyboard pan (50px, Shift 200px) / zoom (x1.2) / Ctrl+0 fit with announcements. Renders the backgrounds, content (with optional edge-handles layer when the editor has reconnect/editPath) and overlay slots the Root context exposes as ref setters.
-export let Viewport = function ({
-  ref: a,
-  ...d
-}) {
-  var e, g, h;
-  let i,
-    j,
-    k,
-    l,
-    m,
-    {
-      viewport: n,
-      defaultViewport: o,
-      onViewportChange: p,
-      minZoom: q = 0.2,
-      maxZoom: r = 2,
-      panBounds: s,
-      panOn: t,
-      wheel: u = "auto",
-      zoomLevels: v,
-      insets: w,
-      shortcuts: x,
-      style: y,
-      children: z,
-      onPointerDown: A,
-      onPointerMove: B,
-      onPointerUp: C,
-      onPointerCancel: D,
-      onKeyDown: E,
-      onKeyUp: F,
-      onFocus: G,
-      onBlur: I,
-      onMouseDown: J,
-      ...K
-    } = d,
-    L = useEngine("Diagram.Viewport"),
-    M = useContext(EditorContext),
-    N = M?.enabled === true,
-    {
-      viewport: O,
-      store: P,
-      culler: Q,
-      selection: R,
-      focus: S
-    } = L,
-    U = useRef(null),
-    V = useRef(null),
-    W = useMergedRefs(a, U),
-    X = useMergedRefs(V, L.content.set);
-  useDevCheck("Diagram.Viewport", K), useState(() => (O.init(n ?? ("object" == typeof o ? o : {
-    x: 0,
-    y: 0,
-    zoom: 1
-  })), null));
-  let [Y] = useState(() => ({
-      origin: {
-        x: 0,
-        y: 0
+// The props of Diagram.Viewport, as the docs' Viewport page prints `ViewportProps` (`DivProps` is the div's own props)
+export interface ViewportProps extends ComponentPropsWithoutRef<"div"> {
+  viewport?: ViewportState
+  defaultViewport?: ViewportState | "fit"
+  onViewportChange?: (viewport: ViewportState, details: { reason: ViewportChangeReason }) => void
+  /** @default 0.2 */
+  minZoom?: number
+  /** @default 2 */
+  maxZoom?: number
+  /** Limit panning: 'content' with optional padding, or a fixed rect. Default: unbounded. */
+  panBounds?: { content: true; padding?: number } | Rect
+  /**
+   * Which gestures pan: dragging on empty canvas (a mouse, a pen or one finger), dragging on an
+   * edge's line, content or label that the editor doesn't take, the middle mouse button,
+   * `Space`-drag. A press on a node or its ports never pans. Two fingers always pinch to zoom and
+   * pan. With `Diagram.SelectionBox` mounted, dragging on empty canvas draws the box instead.
+   * @default ['empty', 'edge', 'middle', 'space']
+   */
+  panOn?: Array<"empty" | "edge" | "middle" | "space">
+  /**
+   * `'auto'` tells a trackpad's scroll (pans) and pinch (zooms) from a mouse wheel (zooms);
+   * `'zoom'` and `'pan'` force one behaviour.
+   * @default 'auto'
+   */
+  wheel?: "auto" | "zoom" | "pan"
+  /** Your own named zoom levels, written to `data-zoom-level` on the viewport for CSS. */
+  zoomLevels?: ZoomLevels
+  /**
+   * Screen px along each edge that the app's own UI covers: one number for every side, or some
+   * sides. The viewport gets `data-insets` when any side isn't 0.
+   * @default 0
+   */
+  insets?: number | { top?: number; right?: number; bottom?: number; left?: number }
+  /** Your own keys, listed in the `?` shortcut help after the library's. */
+  shortcuts?: readonly { keys: readonly string[]; description: string }[]
+  /** Names the diagram. Give it this or `aria-labelledby`. */
+  "aria-label"?: string
+  /** The id of a visible element that names the diagram, such as its heading. */
+  "aria-labelledby"?: string
+}
+
+type PanTrigger = NonNullable<ViewportProps["panOn"]>[number]
+
+// ---- The gesture state, one mutable bag per viewport (never a re-render).
+
+/** A press that may still be a click: cleared once it moves past 3px. */
+interface PressRecord {
+  pointerId: number
+  start: Point
+  item: ItemId | null
+  toggle: boolean
+  /** The press is on edge content, an edge handle or path handles, not on a control: pointer-up focuses the edge. */
+  label: boolean
+}
+
+interface GestureState {
+  /** The viewport's top-left on screen, taken when a gesture starts. */
+  origin: Point
+  pan: { pointerId: number; last: Point } | null
+  touches: Map<number, Point>
+  pinching: boolean
+  space: boolean
+  /** The item focused when Space went down; toggled on key-up. */
+  spaceItem: ItemId | null
+  press: PressRecord | null
+  box: { pointerId: number; drag: SelectionBoxGesture } | null
+  drag: { pointerId: number; press: DragPress; last?: PointerEvent } | null
+  draw: { pointerId: number; press: DrawPress } | null
+  wheelTimer: ReturnType<typeof setTimeout> | undefined
+  wheelReason: ViewportChangeReason
+  pointerDown: boolean
+  /** Pointers pressed but not yet captured: captured once they move past 3px. */
+  uncaptured: Map<number, Point>
+}
+
+type WheelInterpreter = ReturnType<typeof createWheelInterpreter>
+
+// Pushes minZoom/maxZoom/panBounds (`{content, padding}` becomes a content-bounds thunk), the CSS transition timing reader, zoomLevels and insets into the viewport store
+function useViewportStoreOptions(
+  viewportStore: Engine["viewport"],
+  store: Engine["store"],
+  viewportRef: RefObject<HTMLDivElement>,
+  options: {
+    minZoom: number
+    maxZoom: number
+    panBounds: ViewportProps["panBounds"]
+    zoomLevels: ZoomLevels | undefined
+    insets: Insets
+  },
+): void {
+  const { minZoom, maxZoom, panBounds, zoomLevels, insets } = options
+  const { top, right, bottom, left } = insets
+  useLayoutEffect(() => {
+    viewportStore.setInsets({ top, right, bottom, left })
+  }, [viewportStore, top, right, bottom, left])
+  const panBoundsKey = panBounds ? JSON.stringify(panBounds) : ""
+  const zoomLevelsKey = zoomLevels ? JSON.stringify(zoomLevels) : ""
+  useLayoutEffect(() => {
+    let bounds: (() => Rect | null) | null = null
+    if (panBounds && "content" in panBounds) {
+      const padding = numberOrDefault(panBounds.padding, "finite", 0, "")
+      bounds = () => {
+        const content: Rect | null = store.getContentBounds()
+        return content ? inflateRect(content, padding, padding) : null
+      }
+    } else if (panBounds) {
+      bounds = () => panBounds
+    }
+    viewportStore.setOptions({ minZoom, maxZoom, panBounds: bounds })
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- panBounds is compared by its JSON key
+  }, [viewportStore, store, minZoom, maxZoom, panBoundsKey])
+  useLayoutEffect(() => {
+    viewportStore.setOptions({
+      cssTiming: () => {
+        const element = viewportRef.current
+        if (!element) return {}
+        const style = getComputedStyle(element)
+        return {
+          duration: style.getPropertyValue("--diagram-transition-duration"),
+          easing: style.getPropertyValue("--diagram-transition-easing"),
+        }
       },
+    })
+  }, [viewportStore, viewportRef])
+  useLayoutEffect(() => {
+    viewportStore.setOptions({
+      zoomLevels: zoomLevelsKey ? (JSON.parse(zoomLevelsKey) as ZoomLevels) : null,
+    })
+  }, [viewportStore, zoomLevelsKey])
+}
+
+// Registers the viewport element with the engine and keeps the store's size (and the culler's visible area) at the element's client size, through a ResizeObserver
+function useViewportSize(engine: Engine, viewportRef: RefObject<HTMLDivElement>): void {
+  const { viewport: viewportStore, culler } = engine
+  const viewportElement: { current: HTMLElement | null } = engine.viewportElement
+  useLayoutEffect(() => {
+    const element = viewportRef.current
+    if (!element) return
+    viewportElement.current = element
+    const measure = () => {
+      const width = element.clientWidth
+      const height = element.clientHeight
+      viewportStore.setSize({ width, height })
+      culler.setVisibleArea(viewportStore.getVisibleBounds())
+    }
+    measure()
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure)
+    observer?.observe(element)
+    return () => {
+      observer?.disconnect()
+      if (viewportElement.current === element) viewportElement.current = null
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the slot is the engine's own; the bundle's list
+  }, [engine, viewportStore, culler, viewportRef])
+}
+
+// A non-passive wheel listener on the viewport, routed through the wheel interpreter: zooms around the pointer or pans, holds the 'wheel' interaction, and settles 150ms after the last event. Wheel events over an overlay (but not over the draw layer) are left alone
+function useWheelGestures(
+  engine: Engine,
+  viewportRef: RefObject<HTMLDivElement>,
+  gestures: GestureState,
+  interpreter: WheelInterpreter,
+  wheel: NonNullable<ViewportProps["wheel"]>,
+): void {
+  const { viewport: viewportStore, interaction } = engine
+  const wheelMode = useEffectEvent(() => wheel)
+  useLayoutEffect(() => {
+    const element = viewportRef.current
+    if (!element) return
+    const onWheel = (event: WheelEvent) => {
+      const target = event.target as Element | null
+      if (
+        target?.closest?.("[data-diagram-overlay]") &&
+        !target.closest("[data-diagram-draw-layer]")
+      )
+        return
+      event.preventDefault()
+      if (gestures.wheelTimer === undefined) {
+        const rect = element.getBoundingClientRect()
+        gestures.origin = { x: rect.left, y: rect.top }
+        interaction.set("wheel", true)
+      }
+      const action = interpreter.interpret(event, wheelMode(), event.timeStamp)
+      if (action.kind === "zoom") {
+        const around: Point = {
+          x: event.clientX - gestures.origin.x,
+          y: event.clientY - gestures.origin.y,
+        }
+        // the bundle passed the gesture as a third argument, which zoomBy ignores
+        viewportStore.zoomBy(action.factor, around)
+        gestures.wheelReason = action.gesture
+      } else {
+        // likewise a third "wheel" argument that panBy ignores
+        viewportStore.panBy(action.dx, action.dy)
+        gestures.wheelReason = "wheel"
+      }
+      clearTimeout(gestures.wheelTimer)
+      gestures.wheelTimer = setTimeout(() => {
+        gestures.wheelTimer = undefined
+        viewportStore.settle(gestures.wheelReason)
+        interaction.set("wheel", false)
+      }, 150)
+    }
+    element.addEventListener("wheel", onWheel, { passive: false })
+    return () => {
+      element.removeEventListener("wheel", onWheel)
+      clearTimeout(gestures.wheelTimer)
+      gestures.wheelTimer = undefined
+      interaction.set("wheel", false)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- wheelMode is the effect event (stable); the bundle's list
+  }, [viewportStore, interaction, viewportRef, gestures, interpreter])
+}
+
+// True when any registered Diagram.EdgeContent has `onPositionChange` (the editor's `moveContent` flag, for the shortcut list)
+function anyContentMovable(contents: Engine["contents"]): boolean {
+  for (const registrations of contents.values()) {
+    for (const registration of registrations) {
+      if (registration.props.current.onPositionChange) return true
+    }
+  }
+  return false
+}
+
+// Diagram.Viewport. Reads the Root context and the Editor context to pick role group/application and the aria-description; inits the viewport store from `viewport`/`defaultViewport` (or {0,0,1}) on first render; a `useState` bag holds all gesture state (pan, pinch touches, Space-drag, press, selection box, drag claim, draw claim, wheel timer, uncaptured pointers); layout effects push minZoom/maxZoom/panBounds/zoomLevels/insets/css timing into the store, size it with a ResizeObserver, mirror the store to the content div's transform and `--diagram-zoom`/`data-zoom-level`, run defaultViewport='fit' once content bounds exist, and route a non-passive wheel listener through the wheel interpreter. Pointer handlers claim, in order: draw layer, path edit, content move, connect, edge move, node resize, node drag, then the selection box, then pan (by `panOn`: empty/edge/middle/space; touch: one finger pans, two pinch); pointer capture only after 3px. Pointer up applies click selection and focuses edge content labels. Key handler: `?` opens the shortcut help dialog, Alt+F10 enters the selection toolbar, then each editor feature's `key`/`nudge`/`tab`/deleteKey, then Tab out of the diagram (sentinel span trick), Esc up a level, Space toggles selection on key-up, Ctrl/Cmd+A, arrow spatial navigation, `E` cycles edges by angle, `]`/`[` follow outgoing/incoming, Enter into ports/children/content, and finally keyboard pan (50px, Shift 200px) / zoom (x1.2) / Ctrl+0 fit with announcements. Renders the backgrounds, content (with optional edge-handles layer when the editor has reconnect/editPath) and overlay slots the Root context exposes as ref setters.
+export const Viewport = withRef<HTMLDivElement, ViewportProps>(
+  "Diagram.Viewport",
+  function Viewport({ ref, ...props }) {
+    const {
+      viewport,
+      defaultViewport,
+      onViewportChange,
+      minZoom = 0.2,
+      maxZoom = 2,
+      panBounds,
+      panOn,
+      wheel = "auto",
+      zoomLevels,
+      insets,
+      shortcuts,
+      style,
+      children,
+      onPointerDown,
+      onPointerMove,
+      onPointerUp,
+      onPointerCancel,
+      onKeyDown,
+      onKeyUp,
+      onFocus,
+      onBlur,
+      onMouseDown,
+      ...rest
+    } = props
+    const engine: Engine = useEngine("Diagram.Viewport")
+    const editor = useContext(EditorContext)
+    const editing = editor?.enabled === true
+    const { viewport: viewportStore, store, culler, selection, focus } = engine
+    const viewportRef = useRef<HTMLDivElement>(null)
+    const contentRef = useRef<HTMLDivElement>(null)
+    const mergedViewportRef = useMergedRefs(ref, viewportRef)
+    const mergedContentRef = useMergedRefs(contentRef, engine.content.set)
+    useDevCheck("Diagram.Viewport", rest)
+    useState(() => {
+      viewportStore.init(
+        viewport ??
+          (typeof defaultViewport === "object" ? defaultViewport : { x: 0, y: 0, zoom: 1 }),
+      )
+      return null
+    })
+    const [gestures] = useState<GestureState>(() => ({
+      origin: { x: 0, y: 0 },
       pan: null,
       touches: new Map(),
       pinching: false,
@@ -86,690 +345,832 @@ export let Viewport = function ({
       wheelTimer: undefined,
       wheelReason: "wheel",
       pointerDown: false,
-      uncaptured: new Map()
-    })),
-    [Z, $] = useState(false);
-  e = L.shortcuts, g = () => ({
-    messages: N && M ? M.messages(L.messages.current) : L.messages.current,
-    mode: R.getMode(),
-    selectionToolbar: null !== L.selectionToolbar.current,
-    editor: N && M ? {
-      ...M,
-      moveContent: function (a) {
-        for (let b of a.values()) for (let a of b) if (a.props.current.onPositionChange) return true;
-        return false;
-      }(L.contents)
-    } : null,
-    app: x
-  }), useLayoutEffect(() => {
-    e.source.current = g, e.refresh();
-  }), useLayoutEffect(() => () => {
-    e.source.current = null, e.refresh();
-  }, [e]);
-  let _ = useSubscription(S.subscribeAll, () => null === S.getTabStop()),
-    [aa] = useState(createWheelInterpreter),
-    ab = normalizeInsets(w),
-    ac = 0 !== ab.top || 0 !== ab.right || 0 !== ab.bottom || 0 !== ab.left;
-  i = useRef(n), j = useEffectEvent(() => {
-    if (!n) return;
-    let a = i.current;
-    i.current = n, a && a.x === n.x && a.y === n.y && a.zoom === n.zoom || O.setExternal(n);
-  }), useLayoutEffect(() => j(), [O, n?.x, n?.y, n?.zoom]), function (a, b, d, e) {
-    let {
-        minZoom: g,
-        maxZoom: h,
-        panBounds: i,
-        zoomLevels: j,
-        insets: k
-      } = e,
-      {
-        top: l,
-        right: m,
-        bottom: n,
-        left: o
-      } = k;
+      uncaptured: new Map(),
+    }))
+    const [helpOpen, setHelpOpen] = useState(false)
+
+    // The shortcut list's source: what applies right now (messages, selection mode, toolbar, editor features, the app's own keys)
+    const shortcutsStore = engine.shortcuts
+    const shortcutsSourceSlot: { current: (() => ShortcutSource) | null } = shortcutsStore.source
+    const shortcutsSource = (): ShortcutSource => ({
+      messages:
+        editing && editor ? editor.messages(engine.messages.current) : engine.messages.current,
+      mode: selection.getMode(),
+      selectionToolbar: engine.selectionToolbar.current !== null,
+      editor:
+        editing && editor ? { ...editor, moveContent: anyContentMovable(engine.contents) } : null,
+      app: shortcuts,
+    })
     useLayoutEffect(() => {
-      a.setInsets({
-        top: l,
-        right: m,
-        bottom: n,
-        left: o
-      });
-    }, [a, l, m, n, o]);
-    let p = i ? JSON.stringify(i) : "",
-      q = j ? JSON.stringify(j) : "";
-    useLayoutEffect(() => {
-      let c = null;
-      if (i && "content" in i) {
-        let a = numberOrDefault(i.padding, "finite", 0, "");
-        c = () => {
-          let c = b.getContentBounds();
-          return c ? inflateRect(c, a, a) : null;
-        };
-      } else i && (c = () => i);
-      a.setOptions({
-        minZoom: g,
-        maxZoom: h,
-        panBounds: c
-      });
-    }, [a, b, g, h, p]), useLayoutEffect(() => {
-      a.setOptions({
-        cssTiming: () => {
-          let a = d.current;
-          if (!a) return {};
-          let b = getComputedStyle(a);
-          return {
-            duration: b.getPropertyValue("--diagram-transition-duration"),
-            easing: b.getPropertyValue("--diagram-transition-easing")
-          };
-        }
-      });
-    }, [a, d]), useLayoutEffect(() => {
-      a.setOptions({
-        zoomLevels: q ? JSON.parse(q) : null
-      });
-    }, [a, q]);
-  }(O, P, U, {
-    minZoom: q,
-    maxZoom: r,
-    panBounds: s,
-    zoomLevels: v,
-    insets: ab
-  }), k = useEffectEvent(() => {
-    Y.wheelTimer && O.settle(Y.wheelReason), Y.box?.drag.end(false), Y.box = null, ai(false), ag(null);
-  }), useLayoutEffect(() => () => O.stop(), [O]), useLayoutEffect(() => () => k(), []), function (a, b) {
-    let {
-      viewport: d,
-      culler: e
-    } = a;
-    useLayoutEffect(() => {
-      let c = b.current;
-      if (!c) return;
-      a.viewportElement.current = c;
-      let f = () => {
-        let a = c.clientWidth,
-          b = c.clientHeight;
-        d.setSize({
-          width: a,
-          height: b
-        }), e.setVisibleArea(d.getVisibleBounds());
-      };
-      f();
-      let g = "u" < typeof ResizeObserver ? null : new ResizeObserver(f);
-      return g?.observe(c), () => {
-        g?.disconnect(), a.viewportElement.current === c && (a.viewportElement.current = null);
-      };
-    }, [a, d, e, b]);
-  }(L, U), l = useEffectEvent((a, b) => p?.(a, {
-    reason: b
-  })), useLayoutEffect(() => {
-    let a,
-      b = U.current,
-      c = V.current;
-    if (!b || !c) return;
-    let d = 0 / 0,
-      e = 0 / 0,
-      f = () => {
-        clearTimeout(a), e = d;
-        let c = String(d);
-        b.style.getPropertyValue("--diagram-zoom") !== c && b.style.setProperty("--diagram-zoom", c);
+      shortcutsSourceSlot.current = shortcutsSource
+      shortcutsStore.refresh()
+    })
+    useLayoutEffect(
+      () => () => {
+        shortcutsSourceSlot.current = null
+        shortcutsStore.refresh()
       },
-      g = b => {
-        c.style.transform = viewportTransformCss(b);
-        let g = b.zoom !== d;
-        if (c.style.willChange = g ? "" : "transform", d = b.zoom, g) {
-          let b = Math.abs(Math.log(d / e)) < Math.log(1.05);
-          clearTimeout(a), b ? a = setTimeout(f, 100) : f();
-        }
-        Q.setVisibleArea(O.getVisibleBounds()), Y.drag?.last && Y.drag.press.move(Y.drag.last, true);
-      };
-    g(O.get());
-    let h = O.subscribe(g),
-      i = a => {
-        null === a ? delete b.dataset.zoomLevel : b.dataset.zoomLevel = a;
-      };
-    i(O.getLevel());
-    let j = O.subscribeLevel(i),
-      k = O.subscribeSettled((a, b) => {
-        c.style.willChange = "", f(), b.external || l(a, b.reason);
-      });
-    return () => {
-      clearTimeout(a), h(), j(), k();
-    };
-  }, [O, Y, Q, U, V]), h = "fit" === o && !n, m = useEffectEvent(() => {
-    if (!h) return;
-    let a = () => O.fit(P.getContentBounds(), {
-      transition: null
-    });
-    if (P.flush(), P.getContentBounds()) return void a();
-    let b = false,
-      c = O.subscribeSettled(() => {
-        b = true;
-      }),
-      d = P.subscribe(() => {
-        !b && P.getContentBounds() && (d(), a());
-      });
-    return () => {
-      c(), d();
-    };
-  }), useLayoutEffect(() => m(), []), function (a, b, d, e, f) {
-    let {
-        viewport: g,
-        interaction: h
-      } = a,
-      i = useEffectEvent(() => f);
+      // eslint-disable-next-line react-hooks/exhaustive-deps -- the slot is the store's own; the bundle's list
+      [shortcutsStore],
+    )
+
+    const viewportIsTabStop: boolean = useSubscription(
+      focus.subscribeAll,
+      () => focus.getTabStop() === null,
+    )
+    const [wheelInterpreter] = useState<WheelInterpreter>(createWheelInterpreter)
+    const normalizedInsets = normalizeInsets(insets)
+    const hasInsets =
+      normalizedInsets.top !== 0 ||
+      normalizedInsets.right !== 0 ||
+      normalizedInsets.bottom !== 0 ||
+      normalizedInsets.left !== 0
+
+    // A controlled `viewport` prop reaches the store when it changes
+    const lastViewportProp = useRef<ViewportState | undefined>(viewport)
+    const syncControlledViewport = useEffectEvent(() => {
+      if (!viewport) return
+      const previous = lastViewportProp.current
+      lastViewportProp.current = viewport
+      if (
+        previous &&
+        previous.x === viewport.x &&
+        previous.y === viewport.y &&
+        previous.zoom === viewport.zoom
+      )
+        return
+      viewportStore.setExternal(viewport)
+    })
+    useLayoutEffect(
+      () => syncControlledViewport(),
+      // eslint-disable-next-line react-hooks/exhaustive-deps -- the effect event is stable; the effect runs per coordinate of the prop
+      [viewportStore, viewport?.x, viewport?.y, viewport?.zoom],
+    )
+
+    useViewportStoreOptions(viewportStore, store, viewportRef, {
+      minZoom,
+      maxZoom,
+      panBounds,
+      zoomLevels,
+      insets: normalizedInsets,
+    })
+
+    // Unmount: settle a pending wheel, end the selection box, the drag and the drawing
+    const teardownGestures = useEffectEvent(() => {
+      if (gestures.wheelTimer) viewportStore.settle(gestures.wheelReason)
+      gestures.box?.drag.end(false)
+      gestures.box = null
+      endDrag(false)
+      endDraw(null)
+    })
+    useLayoutEffect(() => () => viewportStore.stop(), [viewportStore])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once, on unmount, through the effect event
+    useLayoutEffect(() => () => teardownGestures(), [])
+
+    useViewportSize(engine, viewportRef)
+
+    const reportViewportChange = useEffectEvent(
+      (next: ViewportState, reason: ViewportChangeReason) => onViewportChange?.(next, { reason }),
+    )
+    // Mirrors the store to the DOM: the content div's transform and will-change, `--diagram-zoom` (debounced 100ms while the zoom moves in small steps), `data-zoom-level`, the culler's visible area, a drag's replayed move; reports settled changes that are not the controlled prop's own
     useLayoutEffect(() => {
-      let a = b.current;
-      if (!a) return;
-      let c = b => {
-        let c = b.target;
-        if (c.closest?.("[data-diagram-overlay]") && !c.closest("[data-diagram-draw-layer]")) return;
-        if (b.preventDefault(), undefined === d.wheelTimer) {
-          let b = a.getBoundingClientRect();
-          d.origin = {
-            x: b.left,
-            y: b.top
-          }, h.set("wheel", true);
+      let zoomVarTimer: ReturnType<typeof setTimeout> | undefined
+      const element = viewportRef.current
+      const content = contentRef.current
+      if (!element || !content) return
+      let zoom = NaN
+      let writtenZoom = NaN
+      const writeZoomVar = () => {
+        clearTimeout(zoomVarTimer)
+        writtenZoom = zoom
+        const value = String(zoom)
+        if (element.style.getPropertyValue("--diagram-zoom") !== value) {
+          element.style.setProperty("--diagram-zoom", value)
         }
-        let f = e.interpret(b, i(), b.timeStamp);
-        if ("zoom" === f.kind) {
-          let a = {
-            x: b.clientX - d.origin.x,
-            y: b.clientY - d.origin.y
-          };
-          g.zoomBy(f.factor, a, f.gesture), d.wheelReason = f.gesture;
-        } else g.panBy(f.dx, f.dy, "wheel"), d.wheelReason = "wheel";
-        clearTimeout(d.wheelTimer), d.wheelTimer = setTimeout(() => {
-          d.wheelTimer = undefined, g.settle(d.wheelReason), h.set("wheel", false);
-        }, 150);
-      };
-      return a.addEventListener("wheel", c, {
-        passive: false
-      }), () => {
-        a.removeEventListener("wheel", c), clearTimeout(d.wheelTimer), d.wheelTimer = undefined, h.set("wheel", false);
-      };
-    }, [g, h, b, d, e]);
-  }(L, U, Y, aa, u);
-  let ad = a => ({
-    x: a.x - Y.origin.x,
-    y: a.y - Y.origin.y
-  });
-  function ae(a) {
-    let b = a.currentTarget.getBoundingClientRect();
-    Y.origin = {
-      x: b.left,
-      y: b.top
-    }, Y.uncaptured.set(a.pointerId, {
-      x: a.clientX,
-      y: a.clientY
-    });
-  }
-  function af(a) {
-    let b = L.selectionBox.current;
-    if (!b || !Y.press || null !== Y.press.item) return false;
-    let c = a.currentTarget.getBoundingClientRect(),
-      d = {
-        x: a.clientX - c.left,
-        y: a.clientY - c.top
-      },
-      e = b.claim(a.nativeEvent, d);
-    return !!e && (ae(a), Y.box = {
-      pointerId: a.pointerId,
-      drag: e
-    }, true);
-  }
-  function ag(a) {
-    let b = Y.draw;
-    Y.draw = null, b?.press.end(a);
-  }
-  function ah(a) {
-    let b = Y.box;
-    Y.box = null, b?.drag.end(a);
-  }
-  function ai(a, b) {
-    let c = Y.drag;
-    Y.drag = null, c?.press.end(a, b);
-  }
-  function aj(a) {
-    Y.pointerDown = false, Y.uncaptured.delete(a.pointerId);
-    let b = Y.press;
-    if (b?.pointerId === a.pointerId) {
-      Y.press = null;
-      let c = Y.drag?.pointerId === a.pointerId && Y.drag.press.ownsClick;
-      "pointerup" !== a.type || Y.pinching || c || (b.label && null !== b.item && L.focusItem(b.item, {
-        reveal: false,
-        reason: "pointer"
-      }), function (a, b) {
-        let c = R.getMode();
-        if ("none" === c) return;
-        if (null === a) {
-          b || R.request([], "pointer");
-          return;
+      }
+      const apply = (state: ViewportState) => {
+        content.style.transform = viewportTransformCss(state)
+        const zoomChanged = state.zoom !== zoom
+        content.style.willChange = zoomChanged ? "" : "transform"
+        zoom = state.zoom
+        if (zoomChanged) {
+          const smallStep = Math.abs(Math.log(zoom / writtenZoom)) < Math.log(1.05)
+          clearTimeout(zoomVarTimer)
+          if (smallStep) zoomVarTimer = setTimeout(writeZoomVar, 100)
+          else writeZoomVar()
         }
-        let d = R.isSelectable(a) ? a : selectableAncestorOf(L, a);
-        undefined !== d && R.request(selectionAfterClick(R.get(), d, b, c), "pointer");
-      }(b.item, b.toggle));
-    }
-    if (!function (a) {
-      let b = "pointerup" === a.type;
-      if (Y.draw?.pointerId === a.pointerId) ag(b ? a.nativeEvent : null);else if (Y.drag?.pointerId === a.pointerId) ai(b, a.nativeEvent);else {
-        if (Y.box?.pointerId !== a.pointerId) return false;
-        ah(b);
+        culler.setVisibleArea(viewportStore.getVisibleBounds())
+        if (gestures.drag?.last) gestures.drag.press.move(gestures.drag.last, true)
       }
-      return Y.touches.delete(a.pointerId), true;
-    }(a)) {
-      if (Y.touches.delete(a.pointerId), Y.pinching && Y.touches.size < 2) {
-        Y.pinching = false, Y.pan = null, O.settle("pinch"), L.interaction.set("pinch", false);
-        return;
+      apply(viewportStore.get())
+      const unsubscribe = viewportStore.subscribe(apply)
+      const applyLevel = (level: string | null) => {
+        if (level === null) delete element.dataset.zoomLevel
+        else element.dataset.zoomLevel = level
       }
-      Y.pan?.pointerId === a.pointerId && (Y.pan = null, U.current && delete U.current.dataset.panning, O.settle("drag"), L.interaction.set("pan", false));
+      applyLevel(viewportStore.getLevel())
+      const unsubscribeLevel = viewportStore.subscribeLevel(applyLevel)
+      const unsubscribeSettled = viewportStore.subscribeSettled(
+        (state: ViewportState, details: { reason: ViewportChangeReason; external: boolean }) => {
+          content.style.willChange = ""
+          writeZoomVar()
+          if (!details.external) reportViewportChange(state, details.reason)
+        },
+      )
+      return () => {
+        clearTimeout(zoomVarTimer)
+        unsubscribe()
+        unsubscribeLevel()
+        unsubscribeSettled()
+      }
+      // eslint-disable-next-line react-hooks/exhaustive-deps -- reportViewportChange is the effect event (stable); the bundle's list
+    }, [viewportStore, gestures, culler, viewportRef, contentRef])
+
+    // defaultViewport='fit', once: now when the content has bounds, else as soon as it does (unless the viewport settled first)
+    const fitsByDefault = defaultViewport === "fit" && !viewport
+    const fitOnce = useEffectEvent(() => {
+      if (!fitsByDefault) return
+      const fit = () => viewportStore.fit(store.getContentBounds(), { transition: null })
+      store.flush()
+      if (store.getContentBounds()) {
+        fit()
+        return
+      }
+      let settled = false
+      const unsubscribeSettled = viewportStore.subscribeSettled(() => {
+        settled = true
+      })
+      const unsubscribe = store.subscribe(() => {
+        if (!settled && store.getContentBounds()) {
+          unsubscribe()
+          fit()
+        }
+      })
+      return () => {
+        unsubscribeSettled()
+        unsubscribe()
+      }
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once, on mount, through the effect event
+    useLayoutEffect(() => fitOnce(), [])
+
+    useWheelGestures(engine, viewportRef, gestures, wheelInterpreter, wheel)
+
+    // The engine's claim slots, typed by what the features put in them
+    const { pathEdit, contentMove, connect, edgeMove, nodeResize, nodeDrag } = engine
+    const selectionBox: { current: SelectionBoxClaim | null } = engine.selectionBox
+    const drawLayer: { current: DrawHandle | null } = engine.draw
+    const deleteKey: { current: DeleteKeyHandler | null } = engine.deleteKey
+    const selectionToolbar: { current: SelectionToolbarEntry | null } = engine.selectionToolbar
+
+    // A screen point relative to the viewport's origin taken at the gesture's start
+    const relativeToOrigin = (point: Point): Point => ({
+      x: point.x - gestures.origin.x,
+      y: point.y - gestures.origin.y,
+    })
+
+    // A gesture starts: remembers the viewport's origin and the pointer as not yet captured
+    function beginGesture(event: ReactPointerEvent<HTMLDivElement>): void {
+      const rect = event.currentTarget.getBoundingClientRect()
+      gestures.origin = { x: rect.left, y: rect.top }
+      gestures.uncaptured.set(event.pointerId, { x: event.clientX, y: event.clientY })
     }
-  }
-  let ak = O.get();
-  return <Fragment><div ref={W} role={N ? "application" : "group"} aria-roledescription="diagram" aria-description={N ? L.messages.current.helpHint : `${L.messages.current.readOnly} ${L.messages.current.helpHint}`} data-readonly={N ? undefined : ""} tabIndex={_ ? 0 : -1} data-diagram-viewport="" data-zoom-level={O.getLevel() ?? undefined} data-insets={ac ? "" : undefined} {...K} style={{
+
+    // Offers a press on empty canvas to the selection box; true when it took it
+    function claimSelectionBox(event: ReactPointerEvent<HTMLDivElement>): boolean {
+      const box = selectionBox.current
+      if (!box || !gestures.press || gestures.press.item !== null) return false
+      const rect = event.currentTarget.getBoundingClientRect()
+      const point: Point = { x: event.clientX - rect.left, y: event.clientY - rect.top }
+      const drag = box.claim(event.nativeEvent, point)
+      if (!drag) return false
+      beginGesture(event)
+      gestures.box = { pointerId: event.pointerId, drag }
+      return true
+    }
+
+    function endDraw(event: PointerEvent | null): void {
+      const draw = gestures.draw
+      gestures.draw = null
+      draw?.press.end(event)
+    }
+
+    function endSelectionBox(completed: boolean): void {
+      const box = gestures.box
+      gestures.box = null
+      box?.drag.end(completed)
+    }
+
+    function endDrag(completed: boolean, event?: PointerEvent): void {
+      const drag = gestures.drag
+      gestures.drag = null
+      drag?.press.end(completed, event)
+    }
+
+    // Click selection on pointer-up: nothing in mode 'none'; empty canvas clears (unless toggling); an item selects itself or its selectable ancestor
+    function selectOnClick(item: ItemId | null, toggle: boolean): void {
+      const mode = selection.getMode()
+      if (mode === "none") return
+      if (item === null) {
+        if (!toggle) selection.request([], "pointer")
+        return
+      }
+      const target: ItemId | undefined = selection.isSelectable(item)
+        ? item
+        : selectableAncestorOf(engine, item)
+      if (target !== undefined) {
+        selection.request(selectionAfterClick(selection.get(), target, toggle, mode), "pointer")
+      }
+    }
+
+    // Ends the drawing, drag or selection box this pointer owns; false when it owns none
+    function endClaimedGesture(event: ReactPointerEvent<HTMLDivElement>): boolean {
+      const completed = event.type === "pointerup"
+      if (gestures.draw?.pointerId === event.pointerId)
+        endDraw(completed ? event.nativeEvent : null)
+      else if (gestures.drag?.pointerId === event.pointerId) endDrag(completed, event.nativeEvent)
+      else {
+        if (gestures.box?.pointerId !== event.pointerId) return false
+        endSelectionBox(completed)
+      }
+      gestures.touches.delete(event.pointerId)
+      return true
+    }
+
+    // Pointer up and cancel: applies the click (selection, edge label focus), ends the claimed gesture, the pinch or the pan
+    function handlePointerEnd(event: ReactPointerEvent<HTMLDivElement>): void {
+      gestures.pointerDown = false
+      gestures.uncaptured.delete(event.pointerId)
+      const press = gestures.press
+      if (press?.pointerId === event.pointerId) {
+        gestures.press = null
+        const dragOwnsClick =
+          gestures.drag?.pointerId === event.pointerId && gestures.drag.press.ownsClick
+        if (event.type === "pointerup" && !gestures.pinching && !dragOwnsClick) {
+          if (press.label && press.item !== null) {
+            engine.focusItem(press.item, { reveal: false, reason: "pointer" })
+          }
+          selectOnClick(press.item, press.toggle)
+        }
+      }
+      if (endClaimedGesture(event)) return
+      gestures.touches.delete(event.pointerId)
+      if (gestures.pinching && gestures.touches.size < 2) {
+        gestures.pinching = false
+        gestures.pan = null
+        viewportStore.settle("pinch")
+        engine.interaction.set("pinch", false)
+        return
+      }
+      if (gestures.pan?.pointerId === event.pointerId) {
+        gestures.pan = null
+        if (viewportRef.current) delete viewportRef.current.dataset.panning
+        viewportStore.settle("drag")
+        engine.interaction.set("pan", false)
+      }
+    }
+
+    // Offers the press to the draw layer; true when it took it (the press is then no click)
+    function claimDraw(event: ReactPointerEvent<HTMLDivElement>): boolean {
+      const layer = drawLayer.current
+      if (gestures.draw?.press.done) gestures.draw = null
+      if (!layer || gestures.draw || gestures.touches.size > 0) return false
+      const press = layer.claim(event.nativeEvent, event.currentTarget)
+      if (!press) return false
+      gestures.press = null
+      const rect = event.currentTarget.getBoundingClientRect()
+      gestures.origin = { x: rect.left, y: rect.top }
+      if (event.pointerType === "touch") {
+        gestures.touches.set(event.pointerId, { x: event.clientX, y: event.clientY })
+      }
+      gestures.draw = { pointerId: event.pointerId, press }
+      return true
+    }
+
+    function startPan(event: ReactPointerEvent<HTMLDivElement>): void {
+      gestures.pan = { pointerId: event.pointerId, last: { x: event.clientX, y: event.clientY } }
+    }
+
+    // A touch goes down: two fingers pinch (ending any box, drag, drawing or pan); one finger pans when the selection box does not take it and the press may pan
+    function handleTouchDown(event: ReactPointerEvent<HTMLDivElement>, mayPan: boolean): void {
+      gestures.touches.set(event.pointerId, { x: event.clientX, y: event.clientY })
+      if (gestures.touches.size === 2) {
+        beginGesture(event)
+        endSelectionBox(false)
+        endDrag(false, event.nativeEvent)
+        endDraw(null)
+        if (gestures.pan) {
+          gestures.pan = null
+          if (viewportRef.current) delete viewportRef.current.dataset.panning
+          engine.interaction.set("pan", false)
+        }
+        gestures.pinching = true
+      } else if (gestures.touches.size === 1 && !claimSelectionBox(event) && mayPan) {
+        beginGesture(event)
+        startPan(event)
+      }
+    }
+
+    function handlePointerDown(event: ReactPointerEvent<HTMLDivElement>): void {
+      gestures.pointerDown = true
+      gestures.spaceItem = null
+      if (claimDraw(event)) return
+      const target = event.target as Element
+      const itemElement = target.closest?.(ITEM_SELECTOR)
+      const control: Element | null = pressKeepingControlAt(target, event.currentTarget)
+      if (event.button !== 0 || gestures.space || gestures.touches.size !== 0) {
+        gestures.press = null
+      } else {
+        const notOnControl = !control
+        gestures.press = {
+          pointerId: event.pointerId,
+          start: { x: event.clientX, y: event.clientY },
+          item: itemIdAt(target, event.currentTarget),
+          toggle: event.shiftKey || event.metaKey || event.ctrlKey,
+          label:
+            notOnControl &&
+            !!target.closest?.(
+              "[data-diagram-edge-content], [data-diagram-edge-handle], [data-diagram-path-handles]",
+            ),
+        }
+      }
+      if (control) return
+      const press: DragPress | null =
+        pathEdit.current?.claim(event.nativeEvent, event.currentTarget) ??
+        contentMove.current?.claim(event.nativeEvent, event.currentTarget) ??
+        connect.current?.claim(event.nativeEvent, event.currentTarget) ??
+        edgeMove.current?.claim(event.nativeEvent, event.currentTarget) ??
+        nodeResize.current?.claim(event.nativeEvent, event.currentTarget) ??
+        nodeDrag.current?.claim(event.nativeEvent, event.currentTarget) ??
+        null
+      if (press && gestures.press) {
+        beginGesture(event)
+        gestures.drag = { pointerId: event.pointerId, press }
+      } else {
+        press?.end(false)
+      }
+      const panTriggers: PanTrigger[] = panOn ?? ["empty", "edge", "middle", "space"]
+      const mayPan =
+        !itemElement?.hasAttribute("data-diagram-node") &&
+        panTriggers.includes(itemElement ? "edge" : "empty")
+      if (event.pointerType === "touch") {
+        handleTouchDown(event, mayPan)
+        return
+      }
+      if (gestures.drag || claimSelectionBox(event)) return
+      const pans =
+        (event.button === 0 && panTriggers.includes("space") && gestures.space) ||
+        (event.button === 0 && mayPan) ||
+        (event.button === 1 && panTriggers.includes("middle"))
+      if (!pans) return
+      if (event.button === 1) event.preventDefault()
+      beginGesture(event)
+      startPan(event)
+      if (viewportRef.current) viewportRef.current.dataset.panning = ""
+    }
+
+    // A primary mouse press on an item (not on a control it keeps) focuses its selectable self or ancestor, without the browser's own focus move
+    function handleMouseDown(event: ReactMouseEvent<HTMLDivElement>): void {
+      if (event.button !== 0 || pressKeepingControlAt(event.target, event.currentTarget)) return
+      const id: ItemId | null = itemOrPortIdAt(event.target, event.currentTarget)
+      const target: ItemId | undefined = id === null ? undefined : selectableAncestorOf(engine, id)
+      if (target !== undefined) {
+        event.preventDefault()
+        engine.focusItem(target, { reveal: false, reason: "pointer" })
+      }
+    }
+
+    function handlePointerMove(event: ReactPointerEvent<HTMLDivElement>): void {
+      const uncaptured = gestures.uncaptured.get(event.pointerId)
+      if (
+        uncaptured &&
+        Math.hypot(event.clientX - uncaptured.x, event.clientY - uncaptured.y) > 3
+      ) {
+        gestures.uncaptured.delete(event.pointerId)
+        try {
+          event.currentTarget.setPointerCapture?.(event.pointerId)
+        } catch {
+          // the pointer may be gone already
+        }
+      }
+      const press = gestures.press
+      if (
+        press?.pointerId === event.pointerId &&
+        Math.hypot(event.clientX - press.start.x, event.clientY - press.start.y) > 3
+      ) {
+        gestures.press = null
+      }
+      if (gestures.draw?.pointerId === event.pointerId) {
+        gestures.draw.press.move(event.nativeEvent)
+        return
+      }
+      if (gestures.drag?.pointerId === event.pointerId) {
+        gestures.drag.last = event.nativeEvent
+        gestures.drag.press.move(event.nativeEvent)
+        return
+      }
+      if (gestures.box?.pointerId === event.pointerId) {
+        gestures.box.drag.move(relativeToOrigin({ x: event.clientX, y: event.clientY }))
+        return
+      }
+      if (gestures.pinching && gestures.touches.has(event.pointerId)) {
+        const pointerIds = [...gestures.touches.keys()]
+        const before = pointerIds.map((id) => gestures.touches.get(id))
+        gestures.touches.set(event.pointerId, { x: event.clientX, y: event.clientY })
+        const after = pointerIds.map((id) => gestures.touches.get(id))
+        const [before1, before2] = before
+        const [after1, after2] = after
+        if (before1 && before2 && after1 && after2) {
+          engine.interaction.set("pinch", true)
+          viewportStore.pinch(
+            [relativeToOrigin(before1), relativeToOrigin(before2)],
+            [relativeToOrigin(after1), relativeToOrigin(after2)],
+          )
+        }
+        return
+      }
+      if (gestures.touches.has(event.pointerId)) {
+        gestures.touches.set(event.pointerId, { x: event.clientX, y: event.clientY })
+      }
+      const pan = gestures.pan
+      if (pan && pan.pointerId === event.pointerId) {
+        if (event.clientX !== pan.last.x || event.clientY !== pan.last.y) {
+          engine.interaction.set("pan", true)
+        }
+        viewportStore.panBy(event.clientX - pan.last.x, event.clientY - pan.last.y)
+        pan.last = { x: event.clientX, y: event.clientY }
+      }
+    }
+
+    // Tab (no modifier) on the viewport, or inside an enabled editor on an item: leaves the diagram for the page's next (previous) control; when the browser cannot be handed one, the sentinel trick lets it decide
+    function handleTabOut(event: ReactKeyboardEvent<HTMLDivElement>): boolean {
+      if (event.key !== "Tab" || event.ctrlKey || event.metaKey || event.altKey) return false
+      const viewportElement = event.currentTarget
+      if (
+        event.target !== viewportElement &&
+        !(editing && isItemOrContainer(event.target, viewportElement))
+      )
+        return false
+      const next = nextTabbableOutside(viewportElement, event.shiftKey, engine.contains)
+      next?.focus()
+      if (!next || document.activeElement !== next) {
+        handFocusOutside(viewportElement, event.shiftKey)
+        return false
+      }
+      event.preventDefault()
+      return true
+    }
+
+    // Escape on an item or inside one: up a level (content to its item, a port to its node, a nested node to its parent, an edge to the node it was reached from), selecting what it lands on when nothing is selected; at the top with nothing selected, the viewport itself
+    function handleEscapeUp(event: ReactKeyboardEvent<HTMLDivElement>): boolean {
+      let destination: ItemId | undefined
+      if (event.key !== "Escape" || event.target === event.currentTarget) return false
+      const id: ItemId | null = itemOrPortIdAt(event.target, event.currentTarget)
+      if (id === null) return false
+      let selectOnlyWhenEmpty: boolean | null = true
+      if (isItemOrContainer(event.target, event.currentTarget)) {
+        if (store.getEdge(id)) {
+          destination = focus.originOf(id)
+          selectOnlyWhenEmpty = null
+        } else {
+          const port = store.getPort(id)
+          destination = port?.node ?? store.getNode(id)?.parentId
+          selectOnlyWhenEmpty = !!port
+        }
+      } else {
+        destination = id
+      }
+      if (destination === undefined) {
+        if (selection.getMode() === "none" || !(selection.get().length > 0)) {
+          event.preventDefault()
+          event.currentTarget.focus({ preventScroll: true })
+          return true
+        }
+        return false
+      }
+      event.preventDefault()
+      if (selectOnlyWhenEmpty !== null)
+        selectByKeyboard(engine, destination, false, selectOnlyWhenEmpty)
+      engine.focusItem(destination, { reason: "keyboard" })
+      return true
+    }
+
+    // Space (held, on an item), Ctrl/Cmd+A, and Escape with a selection
+    function handleSelectionKeys(event: ReactKeyboardEvent<HTMLDivElement>): boolean {
+      if (!isItemOrContainer(event.target, event.currentTarget)) return false
+      const mode = selection.getMode()
+      const id: ItemId | null =
+        event.target === event.currentTarget
+          ? null
+          : itemOrPortIdAt(event.target, event.currentTarget)
+      if (event.key === " " && id !== null) {
+        event.preventDefault()
+        gestures.space = true
+        if (!event.repeat) gestures.spaceItem = id
+        return true
+      }
+      if (
+        (event.key === "a" || event.key === "A") &&
+        (event.ctrlKey || event.metaKey) &&
+        !event.altKey
+      ) {
+        event.preventDefault()
+        store.flush()
+        const current: ItemId[] = selection.get()
+        const all: ItemId[] = store.itemIds()
+        const isSelectable: (id: ItemId) => boolean = selection.isSelectable
+        const next =
+          mode !== "multiple" ? current : uniqueIds([...current, ...all.filter(isSelectable)])
+        selection.request(next, "keyboard")
+        return true
+      }
+      if (event.key === "Escape" && mode !== "none" && selection.get().length > 0) {
+        selection.request([], "keyboard")
+        return true
+      }
+      return false
+    }
+
+    // Arrows (spatial navigation), E / Shift+E (edges by angle), ] / [ (follow a connection), Enter (into an edge's controls, a node's ports or children, or its content)
+    function handleNavigationKeys(event: ReactKeyboardEvent<HTMLDivElement>): boolean {
+      if (
+        event.altKey ||
+        !isItemOrContainer(event.target, event.currentTarget) ||
+        engine.interaction.editing()
+      )
+        return false
+      const { messages } = engine
+      const direction: Direction | undefined = ARROW_KEY_DIRECTIONS[event.key]
+      const key = event.key.toLowerCase()
+      const isNavigationKey =
+        direction !== undefined || key === "e" || key === "]" || key === "[" || key === "enter"
+      const withModifier = event.ctrlKey || event.metaKey
+      if (!isNavigationKey || (direction === undefined && withModifier)) return false
+      const selects = direction !== undefined
+      store.flush()
+      if (event.target === event.currentTarget) {
+        const tabStop: ItemId | null = focus.getTabStop()
+        if (!(key === "enter" || (direction !== undefined && withModifier)) || tabStop === null)
+          return false
+        event.preventDefault()
+        if (selects) selectByKeyboard(engine, tabStop, event.shiftKey, false)
+        engine.focusItem(tabStop, { reason: "keyboard" })
+        return true
+      }
+      const id: ItemId | null = itemOrPortIdAt(event.target, event.currentTarget)
+      if (id === null) return false
+      const edge = store.getEdge(id)
+      // From an edge, arrows move as if from the node or port it was reached from; an edge with two free ends stands for itself
+      const origin: ItemId | undefined = edge
+        ? (focus.originOf(id) ?? (freeEdgeMidpoint(store, id) ? id : undefined))
+        : id
+      if (origin === undefined) return false
+      if (direction !== undefined) {
+        event.preventDefault()
+        const target = nearestNavigationTarget(
+          store,
+          origin,
+          direction,
+          isSelectableOrInSelectable(engine),
+        )
+        if (target === null) {
+          engine.announce("navigation", messages.current.noNodeInDirection(direction))
+        } else {
+          if (selects) selectByKeyboard(engine, target, event.shiftKey, false)
+          engine.focusItem(target, { reason: "keyboard" })
+        }
+        return true
+      }
+      if (key === "e") {
+        event.preventDefault()
+        const nextEdge = nextEdgeByAngle(store, origin, edge ? id : null, event.shiftKey)
+        if (nextEdge !== null) engine.focusItem(nextEdge, { from: origin, reason: "keyboard" })
+        return true
+      }
+      if (key === "]" || key === "[") {
+        event.preventDefault()
+        const kind = key === "]" ? "outgoing" : "incoming"
+        const end: ItemId | null = edge
+          ? kind === "outgoing"
+            ? (edge.toPort ?? edge.to)
+            : (edge.fromPort ?? edge.from)
+          : followConnection(store, origin, kind)
+        if (end !== null && (store.getNode(end) || store.getPort(end))) {
+          engine.focusItem(end, { reason: "keyboard" })
+        } else {
+          engine.announce("navigation", messages.current.noConnection(kind))
+        }
+        return true
+      }
+      if (edge) {
+        const control = edgeContentControlOf(event.currentTarget, id)
+        if (!control) return false
+        event.preventDefault()
+        control.focus()
+        return true
+      }
+      if (store.getPort(id)) return false
+      const inner = firstPortOrChildOf(store, id)
+      if (inner !== null) {
+        event.preventDefault()
+        selectByKeyboard(engine, inner, false, false)
+        engine.focusItem(inner, { reason: "keyboard" })
+        return true
+      }
+      const control = firstNodeControlOf(event.target as Element)
+      if (!control) return false
+      event.preventDefault()
+      control.focus()
+      return true
+    }
+
+    function handleKeyDown(event: ReactKeyboardEvent<HTMLDivElement>): void {
+      if (
+        event.key === "?" &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.altKey &&
+        isItemOrContainer(event.target, event.currentTarget)
+      ) {
+        event.preventDefault()
+        setHelpOpen(true)
+        return
+      }
+      if (event.key === "F10" && event.altKey && !event.ctrlKey && !event.metaKey) {
+        if (selectionToolbar.current?.enter(event.target as HTMLElement | null))
+          event.preventDefault()
+        return
+      }
+      const native = event.nativeEvent
+      const viewportElement = event.currentTarget
+      if (
+        edgeMove.current?.key(native, viewportElement) ||
+        pathEdit.current?.key(native, viewportElement) ||
+        contentMove.current?.key(native, viewportElement) ||
+        connect.current?.key(native, viewportElement) ||
+        nodeResize.current?.key(native, viewportElement) ||
+        nodeDrag.current?.key(native, viewportElement) ||
+        edgeMove.current?.nudge?.(native, viewportElement) ||
+        nodeDrag.current?.nudge?.(native, viewportElement) ||
+        deleteKey.current?.(native, viewportElement) ||
+        nodeDrag.current?.tab?.(native, viewportElement) ||
+        handleTabOut(event) ||
+        handleEscapeUp(event) ||
+        handleSelectionKeys(event) ||
+        handleNavigationKeys(event)
+      )
+        return
+      if (event.key === " ") {
+        gestures.space = true
+        if (event.target === event.currentTarget) event.preventDefault()
+        return
+      }
+      const action = viewportKeyAction(native)
+      if (!action || (action.kind === "pan" && event.target !== event.currentTarget)) return
+      event.preventDefault()
+      const { messages } = engine
+      if (action.kind === "pan") {
+        viewportStore.panBy(action.dx, action.dy)
+        viewportStore.settle("keyboard")
+        const direction: Direction | undefined = ARROW_KEY_DIRECTIONS[event.key]
+        if (direction) engine.announce("viewport", messages.current.panned(direction))
+        return
+      }
+      if (action.kind === "zoom") {
+        viewportStore.zoomTo(viewportStore.getTarget().zoom * action.factor, { reason: "keyboard" })
+      } else {
+        store.flush()
+        viewportStore.fit(store.getContentBounds(), { reason: "keyboard" })
+      }
+      const percent = Math.round(100 * viewportStore.getTarget().zoom)
+      engine.announce("viewport", messages.current.zoomed(percent))
+    }
+
+    // Space comes up: toggles the item it went down on, when it is still focused and selectable (never a port)
+    function handleKeyUp(event: ReactKeyboardEvent<HTMLDivElement>): void {
+      if (event.key !== " ") return
+      gestures.space = false
+      const item = gestures.spaceItem
+      gestures.spaceItem = null
+      if (
+        item !== null &&
+        focus.getFocused() === item &&
+        !store.getPort(item) &&
+        selection.isSelectable(item)
+      ) {
+        selection.request(toggleInSelection(selection.get(), item, selection.getMode()), "keyboard")
+      }
+    }
+
+    // Focus inside the viewport: undoes any scroll the browser did, tells the focus store what has focus (an item, content inside one, or the viewport itself) and reveals a newly focused item unless a pointer or a landing is at work
+    function handleFocus(event: ReactFocusEvent<HTMLDivElement>): void {
+      const viewportElement = event.currentTarget
+      if (viewportElement.scrollLeft !== 0) viewportElement.scrollLeft = 0
+      if (viewportElement.scrollTop !== 0) viewportElement.scrollTop = 0
+      const id: ItemId | null =
+        event.target === viewportElement ? null : itemOrPortIdAt(event.target, viewportElement)
+      const changed = id !== focus.getFocused()
+      focus.setFocused(id, {
+        content: !isItemOrContainer(event.target, viewportElement),
+        viewport: event.target === viewportElement,
+      })
+      if (id === null || !changed || gestures.pointerDown || engine.landing.current) return
+      engine.reveal(id)
+    }
+
+    // Blur: releases Space, tells each feature, and clears the focused item when focus leaves the diagram (or leaves the viewport element itself)
+    function handleBlur(event: ReactFocusEvent<HTMLDivElement>): void {
+      gestures.space = false
+      gestures.spaceItem = null
+      nodeDrag.current?.blur(event.target, event.relatedTarget)
+      nodeResize.current?.blur(event.target, event.relatedTarget)
+      connect.current?.blur(event.target, event.relatedTarget)
+      pathEdit.current?.blur(event.target, event.relatedTarget)
+      contentMove.current?.blur(event.target, event.relatedTarget)
+      edgeMove.current?.blur(event.target, event.relatedTarget)
+      if (engine.contains(event.relatedTarget)) {
+        if (event.target === event.currentTarget) focus.setFocused(null)
+        return
+      }
+      focus.setFocused(null)
+    }
+
+    const current: ViewportState = viewportStore.get()
+    const viewportStyle = {
       position: "relative",
       overflow: "hidden",
       touchAction: "none",
-      ...y,
-      "--diagram-zoom": ak.zoom
-    }} onPointerDown={chainHandler(A, function (a) {
-      var b, c, d;
-      if (Y.pointerDown = true, Y.spaceItem = null, function (a) {
-        let b = L.draw.current;
-        if (Y.draw?.press.done && (Y.draw = null), !b || Y.draw || Y.touches.size > 0) return false;
-        let c = b.claim(a.nativeEvent, a.currentTarget);
-        if (!c) return false;
-        Y.press = null;
-        let d = a.currentTarget.getBoundingClientRect();
-        return Y.origin = {
-          x: d.left,
-          y: d.top
-        }, "touch" === a.pointerType && Y.touches.set(a.pointerId, {
-          x: a.clientX,
-          y: a.clientY
-        }), Y.draw = {
-          pointerId: a.pointerId,
-          press: c
-        }, true;
-      }(a)) return;
-      let e = a.target.closest?.(ITEM_SELECTOR),
-        f = pressKeepingControlAt(a.target, a.currentTarget);
-      if (Y.press = 0 !== a.button || Y.space || 0 !== Y.touches.size ? null : (b = !f, {
-        pointerId: a.pointerId,
-        start: {
-          x: a.clientX,
-          y: a.clientY
-        },
-        item: itemIdAt(a.target, a.currentTarget),
-        toggle: a.shiftKey || a.metaKey || a.ctrlKey,
-        label: b && !!a.target.closest?.("[data-diagram-edge-content], [data-diagram-edge-handle], [data-diagram-path-handles]")
-      }), f) return;
-      let g = L.pathEdit.current?.claim(a.nativeEvent, a.currentTarget) ?? L.contentMove.current?.claim(a.nativeEvent, a.currentTarget) ?? L.connect.current?.claim(a.nativeEvent, a.currentTarget) ?? L.edgeMove.current?.claim(a.nativeEvent, a.currentTarget) ?? L.nodeResize.current?.claim(a.nativeEvent, a.currentTarget) ?? L.nodeDrag.current?.claim(a.nativeEvent, a.currentTarget) ?? null;
-      g && Y.press ? (ae(a), Y.drag = {
-        pointerId: a.pointerId,
-        press: g
-      }) : g?.end(false);
-      let h = t ?? ["empty", "edge", "middle", "space"],
-        i = !e?.hasAttribute("data-diagram-node") && h.includes(e ? "edge" : "empty");
-      "touch" === a.pointerType ? (c = a, d = i, Y.touches.set(c.pointerId, {
-        x: c.clientX,
-        y: c.clientY
-      }), 2 === Y.touches.size ? (ae(c), ah(false), ai(false, c.nativeEvent), ag(null), Y.pan && (Y.pan = null, U.current && delete U.current.dataset.panning, L.interaction.set("pan", false)), Y.pinching = true) : 1 === Y.touches.size && !af(c) && d && (ae(c), Y.pan = {
-        pointerId: c.pointerId,
-        last: {
-          x: c.clientX,
-          y: c.clientY
-        }
-      })) : Y.drag || af(a) || (0 === a.button && h.includes("space") && Y.space || 0 === a.button && i || 1 === a.button && h.includes("middle")) && (1 === a.button && a.preventDefault(), ae(a), Y.pan = {
-        pointerId: a.pointerId,
-        last: {
-          x: a.clientX,
-          y: a.clientY
-        }
-      }, U.current && (U.current.dataset.panning = ""));
-    })} onMouseDown={chainHandler(J, function (a) {
-      if (0 !== a.button || pressKeepingControlAt(a.target, a.currentTarget)) return;
-      let b = itemOrPortIdAt(a.target, a.currentTarget),
-        c = null === b ? undefined : selectableAncestorOf(L, b);
-      undefined !== c && (a.preventDefault(), L.focusItem(c, {
-        reveal: false,
-        reason: "pointer"
-      }));
-    })} onPointerMove={chainHandler(B, function (a) {
-      let b = Y.uncaptured.get(a.pointerId);
-      if (!(!b || 3 >= Math.hypot(a.clientX - b.x, a.clientY - b.y))) {
-        Y.uncaptured.delete(a.pointerId);
-        try {
-          a.currentTarget.setPointerCapture?.(a.pointerId);
-        } catch {}
-      }
-      let c = Y.press;
-      if (c?.pointerId === a.pointerId && Math.hypot(a.clientX - c.start.x, a.clientY - c.start.y) > 3 && (Y.press = null), Y.draw?.pointerId === a.pointerId) return void Y.draw.press.move(a.nativeEvent);
-      if (Y.drag?.pointerId === a.pointerId) {
-        Y.drag.last = a.nativeEvent, Y.drag.press.move(a.nativeEvent);
-        return;
-      }
-      if (Y.box?.pointerId === a.pointerId) return void Y.box.drag.move(ad({
-        x: a.clientX,
-        y: a.clientY
-      }));
-      if (Y.pinching && Y.touches.has(a.pointerId)) {
-        let b = [...Y.touches.keys()],
-          c = b.map(a => Y.touches.get(a));
-        Y.touches.set(a.pointerId, {
-          x: a.clientX,
-          y: a.clientY
-        });
-        let d = b.map(a => Y.touches.get(a)),
-          [e, f] = c,
-          [g, h] = d;
-        e && f && g && h && (L.interaction.set("pinch", true), O.pinch([ad(e), ad(f)], [ad(g), ad(h)]));
-        return;
-      }
-      Y.touches.has(a.pointerId) && Y.touches.set(a.pointerId, {
-        x: a.clientX,
-        y: a.clientY
-      });
-      let d = Y.pan;
-      d && d.pointerId === a.pointerId && ((a.clientX !== d.last.x || a.clientY !== d.last.y) && L.interaction.set("pan", true), O.panBy(a.clientX - d.last.x, a.clientY - d.last.y, "drag"), d.last = {
-        x: a.clientX,
-        y: a.clientY
-      });
-    })} onPointerUp={chainHandler(C, aj)} onPointerCancel={chainHandler(D, aj)} onKeyDown={chainHandler(E, function (a) {
-      if ("?" === a.key && !a.ctrlKey && !a.metaKey && !a.altKey && isItemOrContainer(a.target, a.currentTarget)) {
-        a.preventDefault(), $(true);
-        return;
-      }
-      if ("F10" === a.key && a.altKey && !a.ctrlKey && !a.metaKey) {
-        L.selectionToolbar.current?.enter(a.target) && a.preventDefault();
-        return;
-      }
-      if (L.edgeMove.current?.key(a.nativeEvent, a.currentTarget) || L.pathEdit.current?.key(a.nativeEvent, a.currentTarget) || L.contentMove.current?.key(a.nativeEvent, a.currentTarget) || L.connect.current?.key(a.nativeEvent, a.currentTarget) || L.nodeResize.current?.key(a.nativeEvent, a.currentTarget) || L.nodeDrag.current?.key(a.nativeEvent, a.currentTarget) || L.edgeMove.current?.nudge?.(a.nativeEvent, a.currentTarget) || L.nodeDrag.current?.nudge?.(a.nativeEvent, a.currentTarget) || L.deleteKey.current?.(a.nativeEvent, a.currentTarget) || L.nodeDrag.current?.tab?.(a.nativeEvent, a.currentTarget) || function (a) {
-        if ("Tab" !== a.key || a.ctrlKey || a.metaKey || a.altKey) return false;
-        let b = a.currentTarget;
-        if (a.target !== b && !(N && isItemOrContainer(a.target, b))) return false;
-        let c = function (a, b, c) {
-          let d = null;
-          for (let e of document.querySelectorAll(CONTROL_SELECTOR)) {
-            if (c(e) || !isFocusableElement(e) || e.closest("[inert]") || e.checkVisibility?.({
-              visibilityProperty: true
-            }) === false) continue;
-            let f = a.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING;
-            if (!b && f) return e;
-            b && !f && (d = e);
+      ...style,
+      "--diagram-zoom": current.zoom,
+    } as CSSProperties
+    return (
+      <Fragment>
+        <div
+          ref={mergedViewportRef}
+          role={editing ? "application" : "group"}
+          aria-roledescription="diagram"
+          aria-description={
+            editing
+              ? engine.messages.current.helpHint
+              : `${engine.messages.current.readOnly} ${engine.messages.current.helpHint}`
           }
-          return d;
-        }(b, a.shiftKey, L.contains);
-        if (c?.focus(), !c || document.activeElement !== c) {
-          var d;
-          let c, e, f;
-          return d = a.shiftKey, c = document.activeElement, (e = document.createElement("span")).tabIndex = -1, f = () => e.remove(), e.addEventListener("blur", f, {
-            once: true
-          }), d ? b.before(e) : b.after(e), e.focus({
-            preventScroll: true
-          }), nextFrame(() => {
-            document.activeElement === e && document.hasFocus() && c?.isConnected && c.focus({
-              preventScroll: true
-            }), f();
-          }), false;
-        }
-        return a.preventDefault(), true;
-      }(a) || function (a) {
-        let b;
-        if ("Escape" !== a.key || a.target === a.currentTarget) return false;
-        let c = itemOrPortIdAt(a.target, a.currentTarget);
-        if (null === c) return false;
-        let d = true;
-        if (isItemOrContainer(a.target, a.currentTarget)) {
-          if (P.getEdge(c)) b = S.originOf(c), d = null;else {
-            let a = P.getPort(c);
-            b = a?.node ?? P.getNode(c)?.parentId, d = !!a;
-          }
-        } else b = c;
-        return undefined === b ? ("none" === R.getMode() || !(R.get().length > 0)) && (a.preventDefault(), a.currentTarget.focus({
-          preventScroll: true
-        }), true) : (a.preventDefault(), null !== d && selectByKeyboard(L, b, false, d), L.focusItem(b, {
-          reason: "keyboard"
-        }), true);
-      }(a) || function (a) {
-        if (!isItemOrContainer(a.target, a.currentTarget)) return false;
-        let b = R.getMode(),
-          c = a.target === a.currentTarget ? null : itemOrPortIdAt(a.target, a.currentTarget);
-        if (" " === a.key && null !== c) return a.preventDefault(), Y.space = true, a.repeat || (Y.spaceItem = c), true;
-        if (("a" === a.key || "A" === a.key) && (a.ctrlKey || a.metaKey) && !a.altKey) {
-          var d, e, f;
-          return a.preventDefault(), P.flush(), R.request((d = R.get(), e = P.itemIds(), f = R.isSelectable, "multiple" !== b ? d : uniqueIds([...d, ...e.filter(f)])), "keyboard"), true;
-        }
-        return "Escape" === a.key && "none" !== b && R.get().length > 0 && (R.request([], "keyboard"), true);
-      }(a) || function (a) {
-        if (a.altKey || !isItemOrContainer(a.target, a.currentTarget) || L.interaction.editing()) return false;
-        let {
-            messages: b
-          } = L,
-          c = ARROW_KEY_DIRECTIONS[a.key],
-          d = a.key.toLowerCase(),
-          e = undefined !== c || "e" === d || "]" === d || "[" === d || "enter" === d,
-          f = a.ctrlKey || a.metaKey;
-        if (!e || undefined === c && f) return false;
-        let g = undefined !== c;
-        if (P.flush(), a.target === a.currentTarget) {
-          let b = S.getTabStop();
-          return !!("enter" === d || undefined !== c && f) && null !== b && (a.preventDefault(), g && selectByKeyboard(L, b, a.shiftKey), L.focusItem(b, {
-            reason: "keyboard"
-          }), true);
-        }
-        let h = itemOrPortIdAt(a.target, a.currentTarget);
-        if (null === h) return false;
-        let i = P.getEdge(h),
-          j = i ? S.originOf(h) ?? (freeEdgeMidpoint(P, h) && h) : h;
-        if (undefined === j) return false;
-        if (undefined !== c) {
-          a.preventDefault();
-          let d = function (a, b, c, d) {
-            let e,
-              f,
-              g = navigationRectOf(a, b);
-            if (!g) return null;
-            let h = d && !d(b) ? d : undefined,
-              i = [];
-            for (let c of undefined !== (f = (e = a.getPort(b)) ? e.node : a.getNode(b)?.parentId) ? [...a.portsOf(f), ...a.childrenOf(f)] : a.itemIds().filter(b => {
-              let c = a.getNode(b);
-              return c ? undefined === c.parentId : undefined !== freeEdgeMidpoint(a, b);
-            })) {
-              if (c === b || h?.(c)) continue;
-              let d = navigationRectOf(a, c);
-              d && i.push({
-                id: c,
-                rect: d
-              });
-            }
-            return nearestInDirection(g, i, c);
-          }(P, j, c, isSelectableOrInSelectable(L));
-          return null === d ? L.announce("navigation", b.current.noNodeInDirection(c)) : (g && selectByKeyboard(L, d, a.shiftKey), L.focusItem(d, {
-            reason: "keyboard"
-          })), true;
-        }
-        if ("e" === d) {
-          a.preventDefault();
-          let b = function (a, b, c, d) {
-            let e = navigationCentreOf(a, b);
-            if (!e) return null;
-            let f = [];
-            for (let {
-              id: c,
-              other: d
-            } of connectionsOf(a, b)) {
-              let b = navigationCentreOf(a, d);
-              b && f.push({
-                id: c,
-                point: b
-              });
-            }
-            let g = f.map(a => ({
-              id: a.id,
-              angle: function (a, b) {
-                let c = b.x - a.x,
-                  d = b.y - a.y;
-                if (0 === c && 0 === d) return -1;
-                let e = Math.atan2(c, -d);
-                return e < 0 ? e + 2 * Math.PI : e;
-              }(e, a.point)
-            })).sort((a, b) => a.angle - b.angle || compareIds(a.id, b.id)).map(a => a.id);
-            if (0 === g.length) return null;
-            let h = null === c ? -1 : g.indexOf(c);
-            return -1 === h ? (d ? g.at(-1) : g[0]) ?? null : g[(h + (d ? -1 : 1) + g.length) % g.length] ?? null;
-          }(P, j, i ? h : null, a.shiftKey);
-          return null !== b && L.focusItem(b, {
-            from: j,
-            reason: "keyboard"
-          }), true;
-        }
-        if ("]" === d || "[" === d) {
-          a.preventDefault();
-          let c = "]" === d ? "outgoing" : "incoming",
-            e = i ? "outgoing" === c ? i.toPort ?? i.to : i.fromPort ?? i.from : function (a, b, c) {
-              for (let d of connectionsOf(a, b)) if ((!d.outgoing || !d.incoming) && "string" == typeof d.other && ("outgoing" === c ? d.outgoing : d.incoming)) return d.other;
-              return null;
-            }(P, j, c);
-          return null !== e && (P.getNode(e) || P.getPort(e)) ? L.focusItem(e, {
-            reason: "keyboard"
-          }) : L.announce("navigation", b.current.noConnection(c)), true;
-        }
-        if (i) {
-          let b = function (a, b) {
-            for (let c of a.querySelectorAll("[data-diagram-edge-content]")) if (c.getAttribute("data-diagram-edge-content") === b) {
-              for (let a of c.querySelectorAll(CONTROL_SELECTOR)) if (isFocusableElement(a)) return a;
-            }
-            return null;
-          }(a.currentTarget, h);
-          return !!b && (a.preventDefault(), b.focus(), true);
-        }
-        if (P.getPort(h)) return false;
-        let k = function (a, b) {
-          let c = [];
-          for (let d of a.portsOf(b)) {
-            let b = portAbsolutePoint(a, d);
-            b && c.push({
-              id: d,
-              point: b
-            });
-          }
-          if (c.length > 0) return topLeftmostId(c);
-          let d = [];
-          for (let c of a.childrenOf(b)) {
-            let b = a.getAbsolutePosition(c);
-            b && d.push({
-              id: c,
-              point: b
-            });
-          }
-          return topLeftmostId(d);
-        }(P, h);
-        if (null !== k) return a.preventDefault(), selectByKeyboard(L, k, false), L.focusItem(k, {
-          reason: "keyboard"
-        }), true;
-        let l = function (a) {
-          for (let b of a.querySelectorAll(CONTROL_SELECTOR)) if (!(b.closest("[data-diagram-node]") !== a || b.closest("[data-diagram-port]")) && isFocusableElement(b)) return b;
-          return null;
-        }(a.target);
-        return !!l && (a.preventDefault(), l.focus(), true);
-      }(a)) return;
-      if (" " === a.key) {
-        Y.space = true, a.target === a.currentTarget && a.preventDefault();
-        return;
-      }
-      let b = function (a) {
-        if (a.altKey) return null;
-        if (!(a.ctrlKey || a.metaKey)) {
-          let b = ARROW_KEY_DIRECTIONS[a.key];
-          if (!b) return null;
-          let c = a.shiftKey ? 200 : 50;
-          return {
-            kind: "pan",
-            dx: 0 - DIRECTION_VECTORS[b].x * c,
-            dy: 0 - DIRECTION_VECTORS[b].y * c
-          };
-        }
-        switch (a.key) {
-          case "=":
-          case "+":
-            return {
-              kind: "zoom",
-              factor: 1.2
-            };
-          case "-":
-          case "_":
-            return {
-              kind: "zoom",
-              factor: 1 / 1.2
-            };
-          case "0":
-            return {
-              kind: "fit"
-            };
-          default:
-            return null;
-        }
-      }(a);
-      if (!b || "pan" === b.kind && a.target !== a.currentTarget) return;
-      a.preventDefault();
-      let {
-        messages: c
-      } = L;
-      if ("pan" === b.kind) {
-        O.panBy(b.dx, b.dy, "keyboard"), O.settle("keyboard");
-        let d = ARROW_KEY_DIRECTIONS[a.key];
-        d && L.announce("viewport", c.current.panned(d));
-        return;
-      }
-      "zoom" === b.kind ? O.zoomTo(O.getTarget().zoom * b.factor, {
-        reason: "keyboard"
-      }) : (P.flush(), O.fit(P.getContentBounds(), {
-        reason: "keyboard"
-      }));
-      let d = Math.round(100 * O.getTarget().zoom);
-      L.announce("viewport", c.current.zoomed(d));
-    })} onKeyUp={chainHandler(F, function (a) {
-      if (" " !== a.key) return;
-      Y.space = false;
-      let b = Y.spaceItem;
-      Y.spaceItem = null, null !== b && S.getFocused() === b && !P.getPort(b) && R.isSelectable(b) && R.request(toggleInSelection(R.get(), b, R.getMode()), "keyboard");
-    })} onFocus={chainHandler(G, function (a) {
-      let b = a.currentTarget;
-      0 !== b.scrollLeft && (b.scrollLeft = 0), 0 !== b.scrollTop && (b.scrollTop = 0);
-      let c = a.target === b ? null : itemOrPortIdAt(a.target, b),
-        d = c !== S.getFocused();
-      S.setFocused(c, {
-        content: !isItemOrContainer(a.target, b),
-        viewport: a.target === b
-      }), null === c || !d || Y.pointerDown || L.landing.current || L.reveal(c);
-    })} onBlur={chainHandler(I, function (a) {
-      if (Y.space = false, Y.spaceItem = null, L.nodeDrag.current?.blur(a.target, a.relatedTarget), L.nodeResize.current?.blur(a.target, a.relatedTarget), L.connect.current?.blur(a.target, a.relatedTarget), L.pathEdit.current?.blur(a.target, a.relatedTarget), L.contentMove.current?.blur(a.target, a.relatedTarget), L.edgeMove.current?.blur(a.target, a.relatedTarget), L.contains(a.relatedTarget)) {
-        a.target === a.currentTarget && S.setFocused(null);
-        return;
-      }
-      S.setFocused(null);
-    })}><div ref={L.background.set} aria-hidden="true" data-diagram-backgrounds="" style={{
-        position: "absolute",
-        inset: 0,
-        overflow: "hidden",
-        pointerEvents: "none"
-      }} /><div ref={X} data-diagram-content="" style={{
-        position: "absolute",
-        left: 0,
-        top: 0,
-        transformOrigin: "0 0",
-        transform: viewportTransformCss(ak)
-      }}><InsideViewportContext.Provider value>{z}</InsideViewportContext.Provider>{N && (M?.reconnect || M?.editPath) ? <div ref={L.edgeHandles.set} data-diagram-edge-handles="" style={{
-          position: "absolute",
-          left: 0,
-          top: 0,
-          zIndex: 0x7fffffff
-        }} /> : null}</div><div ref={L.overlay.set} data-diagram-overlay="" style={{
-        position: "absolute",
-        inset: 0,
-        overflow: "hidden",
-        pointerEvents: "none"
-      }} /></div>{Z ? <ShortcutHelpDialog messages={L.messages.current} store={L.shortcuts} onClose={() => $(false)} /> : null}</Fragment>;
-};
-Viewport.displayName = "Diagram.Viewport";
+          data-readonly={editing ? undefined : ""}
+          tabIndex={viewportIsTabStop ? 0 : -1}
+          data-diagram-viewport=""
+          data-zoom-level={viewportStore.getLevel() ?? undefined}
+          data-insets={hasInsets ? "" : undefined}
+          {...rest}
+          style={viewportStyle}
+          onPointerDown={chainHandler(onPointerDown, handlePointerDown)}
+          onMouseDown={chainHandler(onMouseDown, handleMouseDown)}
+          onPointerMove={chainHandler(onPointerMove, handlePointerMove)}
+          onPointerUp={chainHandler(onPointerUp, handlePointerEnd)}
+          onPointerCancel={chainHandler(onPointerCancel, handlePointerEnd)}
+          onKeyDown={chainHandler(onKeyDown, handleKeyDown)}
+          onKeyUp={chainHandler(onKeyUp, handleKeyUp)}
+          onFocus={chainHandler(onFocus, handleFocus)}
+          onBlur={chainHandler(onBlur, handleBlur)}
+        >
+          <div
+            ref={engine.background.set}
+            aria-hidden="true"
+            data-diagram-backgrounds=""
+            style={{ position: "absolute", inset: 0, overflow: "hidden", pointerEvents: "none" }}
+          />
+          <div
+            ref={mergedContentRef}
+            data-diagram-content=""
+            style={{
+              position: "absolute",
+              left: 0,
+              top: 0,
+              transformOrigin: "0 0",
+              transform: viewportTransformCss(current),
+            }}
+          >
+            <InsideViewportContext.Provider value={true}>{children}</InsideViewportContext.Provider>
+            {editing && (editor?.reconnect || editor?.editPath) ? (
+              <div
+                ref={engine.edgeHandles.set}
+                data-diagram-edge-handles=""
+                style={{ position: "absolute", left: 0, top: 0, zIndex: 0x7fffffff }}
+              />
+            ) : null}
+          </div>
+          <div
+            ref={engine.overlay.set}
+            data-diagram-overlay=""
+            style={{ position: "absolute", inset: 0, overflow: "hidden", pointerEvents: "none" }}
+          />
+        </div>
+        {helpOpen ? (
+          <ShortcutHelpDialog
+            messages={engine.messages.current}
+            store={engine.shortcuts}
+            onClose={() => setHelpOpen(false)}
+          />
+        ) : null}
+      </Fragment>
+    )
+  },
+)

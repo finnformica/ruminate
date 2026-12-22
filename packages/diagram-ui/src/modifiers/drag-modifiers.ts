@@ -1,501 +1,802 @@
-const factory = (a) => {
-  var b = a.i(40663),
-    c = a.i(43809),
-    d = a.i(1668);
-  function e(a, b) {
-    return function (c, d) {
-      return Array.isArray(c) ? a(c, d) : b(c, d);
-    };
+// Ported from diagram-ui's docs-site bundle (module 97915, diagram-ui/modifiers). See README.md.
+import { RESIZE_HANDLE_VECTORS } from "../editor/resize-math"
+import { MAX_NESTING_DEPTH } from "../geometry/edge-geometry"
+import { shapeGeometryOf } from "../shapes/shape-geometry"
+import type {
+  DragContext,
+  DragModifier,
+  DragQuery,
+  Insets,
+  NodeChange,
+  NodeId,
+  NodeResizeChange,
+  Padding,
+  Point,
+  Rect,
+  ResizeContext,
+  ResizeModifier,
+} from "../types"
+
+type Axis = "x" | "y"
+type Size = { width: number; height: number }
+/** A box's four sides, in diagram coordinates. */
+type Sides = { left: number; top: number; right: number; bottom: number }
+/** What a resize modifier may return: the box, or the box with the ancestors' changes. */
+type ResizeResult = Rect | { box: Rect; changes: NodeResizeChange[] }
+
+/**
+ * A snap for one side of a resized box: `axis`, the side's `value`, the `reference` it is measured
+ * from (the opposite side, or the centre when resizing from the centre) and the `direction` the
+ * side moves in (+1 or -1); returns where the side goes.
+ */
+type SideSnap = (axis: Axis, value: number, reference: number, direction: number) => number
+/**
+ * When resizing from the centre, picks the half extent from the two sides' candidates (`a` for the
+ * handle's side, `b` for its mirror) and the current `half`; the default keeps the handle's.
+ */
+type HalfExtentPick = (a: number, b: number, half: number) => number
+
+// A modifier that works for a drag (an array of changes) and for a resize (a box).
+function dragOrResize(
+  onDrag: DragModifier,
+  onResize: ResizeModifier,
+): DragModifier & ResizeModifier {
+  function modifier(changes: NodeChange[], context: DragContext): NodeChange[]
+  function modifier(box: Rect, context: ResizeContext): ResizeResult
+  function modifier(input: NodeChange[] | Rect, context: DragContext | ResizeContext) {
+    return Array.isArray(input)
+      ? onDrag(input, context as DragContext)
+      : onResize(input, context as ResizeContext)
   }
-  function f(a, b, c, e = (a) => a) {
-    let g = d.p[b.handle],
-      h = { ...a };
-    for (let d of ["x", "y"]) {
-      let f = g[d];
-      if (0 === f) continue;
-      let i = "x" === d ? "width" : "height",
-        j = a[d],
-        k = j + a[i];
-      if (b.fromCenter) {
-        let b = a[i] / 2,
-          g = j + b,
-          l = Math.max(
-            0,
-            e(f * (c(d, f > 0 ? k : j, g, f) - g), -f * (c(d, f > 0 ? j : k, g, -f) - g), b),
-          );
-        ((h[d] = g - l), (h[i] = 2 * l));
-        continue;
-      }
-      let l = f > 0 ? c(d, k, j, 1) : c(d, j, k, -1);
-      ((h[d] = f > 0 ? j : l), (h[i] = f > 0 ? l - j : k - l));
+  return modifier
+}
+
+// Moves each side the handle drags through `snapSide`; from the centre both sides move together.
+function resizeSides(
+  box: Rect,
+  context: ResizeContext,
+  snapSide: SideSnap,
+  pickHalfExtent: HalfExtentPick = (a) => a,
+): Rect {
+  const vector = RESIZE_HANDLE_VECTORS[context.handle]
+  const result: Rect = { ...box }
+  for (const axis of ["x", "y"] as const) {
+    const direction = vector[axis]
+    if (direction === 0) continue
+    const sizeKey = axis === "x" ? "width" : "height"
+    const low = box[axis]
+    const high = low + box[sizeKey]
+    if (context.fromCenter) {
+      const half = box[sizeKey] / 2
+      const center = low + half
+      const extent = Math.max(
+        0,
+        pickHalfExtent(
+          direction * (snapSide(axis, direction > 0 ? high : low, center, direction) - center),
+          -direction * (snapSide(axis, direction > 0 ? low : high, center, -direction) - center),
+          half,
+        ),
+      )
+      result[axis] = center - extent
+      result[sizeKey] = 2 * extent
+      continue
     }
-    return h;
+    const snapped = direction > 0 ? snapSide(axis, high, low, 1) : snapSide(axis, low, high, -1)
+    result[axis] = direction > 0 ? low : snapped
+    result[sizeKey] = direction > 0 ? snapped - low : high - snapped
   }
-  function g(a, b, c) {
-    if (void 0 === b) return { x: 0, y: 0 };
-    let d = c ?? a.bounds(b);
-    if (!d) return;
-    let e = a.insets(b);
-    return { x: d.x + e.left, y: d.y + e.top };
+  return result
+}
+
+// Where a node's children's coordinates start: its bounds' corner plus its insets; the origin for no parent.
+function contentOriginOf(
+  query: DragQuery,
+  id: NodeId | undefined,
+  bounds?: Rect,
+): Point | undefined {
+  if (id === undefined) return { x: 0, y: 0 }
+  const rect = bounds ?? query.bounds(id)
+  if (!rect) return
+  const insets = query.insets(id)
+  return { x: rect.x + insets.left, y: rect.y + insets.top }
+}
+
+// A change's node at the change's position, in diagram coordinates.
+function absoluteBoxOf(query: DragQuery, change: NodeChange): Rect | undefined {
+  const bounds = query.bounds(change.id)
+  if (!bounds) return
+  const origin = contentOriginOf(query, query.parent(change.id)) ?? { x: 0, y: 0 }
+  return {
+    x: origin.x + change.x,
+    y: origin.y + change.y,
+    width: bounds.width,
+    height: bounds.height,
   }
-  function h(a, b) {
-    let c = a.bounds(b.id);
-    if (!c) return;
-    let d = g(a, a.parent(b.id)) ?? { x: 0, y: 0 };
-    return { x: d.x + b.x, y: d.y + b.y, width: c.width, height: c.height };
-  }
-  function i(a, b) {
-    let c = 1 / 0,
-      d = 1 / 0,
-      e = -1 / 0,
-      f = -1 / 0;
-    for (let g of b) {
-      let b = h(a, g);
-      b &&
-        ((c = Math.min(c, b.x)),
-        (d = Math.min(d, b.y)),
-        (e = Math.max(e, b.x + b.width)),
-        (f = Math.max(f, b.y + b.height)));
+}
+
+// The union of the changes' boxes, in diagram coordinates; undefined when none has bounds.
+function unionOfChanges(query: DragQuery, changes: NodeChange[]): Rect | undefined {
+  let minX = Infinity
+  let minY = Infinity
+  let maxX = -Infinity
+  let maxY = -Infinity
+  for (const change of changes) {
+    const box = absoluteBoxOf(query, change)
+    if (box) {
+      minX = Math.min(minX, box.x)
+      minY = Math.min(minY, box.y)
+      maxX = Math.max(maxX, box.x + box.width)
+      maxY = Math.max(maxY, box.y + box.height)
     }
-    if (1 / 0 !== c) return { x: c, y: d, width: e - c, height: f - d };
   }
-  function j(a, b, c) {
-    return 0 === b && 0 === c ? a : a.map((a) => ({ id: a.id, x: a.x + b, y: a.y + c }));
-  }
-  let k = (a, b) => [a, a + b / 2, a + b];
-  function l(a, b, c) {
-    let d = null,
-      e = 1 / 0;
-    for (let f of b)
-      for (let b of a)
-        for (let a of f) {
-          let f = a - b;
-          Math.abs(f) <= c && Math.abs(f) < e && ((d = f), (e = Math.abs(f)));
+  if (minX !== Infinity) return { x: minX, y: minY, width: maxX - minX, height: maxY - minY }
+}
+
+// Every change moved by (dx, dy); the same array when nothing moves.
+function shiftChanges(changes: NodeChange[], dx: number, dy: number): NodeChange[] {
+  return dx === 0 && dy === 0
+    ? changes
+    : changes.map((change) => ({ id: change.id, x: change.x + dx, y: change.y + dy }))
+}
+
+// The three lines of a box on one axis: start, middle, end.
+const axisLines = (start: number, size: number): number[] => [start, start + size / 2, start + size]
+
+// The smallest move that puts one of `lines` on one of the others' lines, within `threshold`; null when none.
+function nearestLineOffset(
+  lines: number[],
+  otherLines: number[][],
+  threshold: number,
+): number | null {
+  let best: number | null = null
+  let bestDistance = Infinity
+  for (const others of otherLines)
+    for (const line of lines)
+      for (const other of others) {
+        const offset = other - line
+        if (Math.abs(offset) <= threshold && Math.abs(offset) < bestDistance) {
+          best = offset
+          bestDistance = Math.abs(offset)
         }
-    return d;
-  }
-  function m(a, b, d) {
-    let e = b;
-    for (let b = 0; void 0 !== e && b <= c.r; b++) {
-      if (d.has(e)) return !0;
-      e = a.parent(e);
-    }
-    return !1;
-  }
-  function n(a, b, c) {
-    let d = new Map(),
-      e = (a) => ("x" === c ? k(a.x, a.width) : k(a.y, a.height)),
-      f = (a) => ("x" === c ? [a.y, a.y + a.height] : [a.x, a.x + a.width]),
-      g = e(a);
-    for (let c of b)
-      for (let b of e(c)) {
-        let e = g.find((a) => 1e-6 >= Math.abs(a - b));
-        if (void 0 === e) continue;
-        let [h, i] = f(a),
-          [j, k] = f(c),
-          l = d.get(e) ?? [h, i];
-        d.set(e, [Math.min(l[0], j), Math.max(l[1], k)]);
       }
-    return [...d].map(([a, [b, d]]) =>
-      "x" === c
-        ? [
-            { x: a, y: b },
-            { x: a, y: d },
-          ]
-        : [
-            { x: b, y: a },
-            { x: d, y: a },
-          ],
-    );
+  return best
+}
+
+// Whether `id` or one of its ancestors is in `ids`.
+function isWithinAny(query: DragQuery, id: NodeId, ids: Set<NodeId>): boolean {
+  let current: NodeId | undefined = id
+  for (let depth = 0; current !== undefined && depth <= MAX_NESTING_DEPTH; depth++) {
+    if (ids.has(current)) return true
+    current = query.parent(current)
   }
-  function o(a, b, c) {
-    let d = new Set(c),
-      e = [];
-    for (let c of a.nodesIn(b)) {
-      if (m(a, c, d)) continue;
-      let b = a.bounds(c);
-      b && e.push(b);
+  return false
+}
+
+// The guide lines on one axis where `box` lines up with `others`: each as its two ends, spanning both boxes.
+function alignmentLinesOn(box: Rect, others: Rect[], axis: Axis): [Point, Point][] {
+  const spans = new Map<number, [number, number]>()
+  const linesOf = (rect: Rect) =>
+    axis === "x" ? axisLines(rect.x, rect.width) : axisLines(rect.y, rect.height)
+  const extentOf = (rect: Rect): [number, number] =>
+    axis === "x" ? [rect.y, rect.y + rect.height] : [rect.x, rect.x + rect.width]
+  const boxLines = linesOf(box)
+  for (const other of others)
+    for (const line of linesOf(other)) {
+      const matched = boxLines.find((boxLine) => Math.abs(boxLine - line) <= 1e-6)
+      if (matched === undefined) continue
+      const [boxStart, boxEnd] = extentOf(box)
+      const [otherStart, otherEnd] = extentOf(other)
+      const span = spans.get(matched) ?? [boxStart, boxEnd]
+      spans.set(matched, [Math.min(span[0], otherStart), Math.max(span[1], otherEnd)])
     }
-    return e;
+  return [...spans].map(([line, [start, end]]) =>
+    axis === "x"
+      ? [
+          { x: line, y: start },
+          { x: line, y: end },
+        ]
+      : [
+          { x: start, y: line },
+          { x: end, y: line },
+        ],
+  )
+}
+
+// The bounds of the nodes in `area` that are not one of `excluded` or inside one.
+function boundsInAreaExcluding(query: DragQuery, area: Rect, excluded: NodeId[]): Rect[] {
+  const excludedIds = new Set(excluded)
+  const result: Rect[] = []
+  for (const id of query.nodesIn(area)) {
+    if (isWithinAny(query, id, excludedIds)) continue
+    const bounds = query.bounds(id)
+    if (bounds) result.push(bounds)
   }
-  function p(a, b, c) {
-    for (let [d, e] of [...n(a, b, "x"), ...n(a, b, "y")]) c(d, e);
+  return result
+}
+
+// Draws every line where `box` lines up with `others`.
+function drawAlignmentGuides(
+  box: Rect,
+  others: Rect[],
+  guide: (from: Point, to: Point) => void,
+): void {
+  for (const [from, to] of [
+    ...alignmentLinesOn(box, others, "x"),
+    ...alignmentLinesOn(box, others, "y"),
+  ])
+    guide(from, to)
+}
+
+// Whether two rects overlap by more than a hair.
+const rectsOverlap = (a: Rect, b: Rect): boolean =>
+  a.x < b.x + b.width - 1e-6 &&
+  b.x < a.x + a.width - 1e-6 &&
+  a.y < b.y + b.height - 1e-6 &&
+  b.y < a.y + a.height - 1e-6
+
+// A rect grown by `amount` on every side.
+const inflateRect = (rect: Rect, amount: number): Rect => ({
+  x: rect.x - amount,
+  y: rect.y - amount,
+  width: rect.width + 2 * amount,
+  height: rect.height + 2 * amount,
+})
+
+// The shift that keeps a node inside: 0 clamped to [low, high]; `low` alone when the two cross.
+const clampShift = (low: number, high: number): number =>
+  low > high ? low : Math.min(Math.max(0, low), high)
+
+// Whether `id`'s parent is one of `ids` or inside one: the node moves with its parent.
+function hasParentWithin(query: DragQuery, id: NodeId, ids: Set<NodeId>): boolean {
+  const parent = query.parent(id)
+  return parent !== undefined && isWithinAny(query, parent, ids)
+}
+
+// A `padding` option as four sides.
+function paddingToInsets(padding: Padding | undefined): Insets {
+  if (typeof padding !== "object") {
+    const all = padding ?? 0
+    return { top: all, right: all, bottom: all, left: all }
   }
-  let q = (a, b) =>
-      a.x < b.x + b.width - 1e-6 &&
-      b.x < a.x + a.width - 1e-6 &&
-      a.y < b.y + b.height - 1e-6 &&
-      b.y < a.y + a.height - 1e-6,
-    r = (a, b) => ({ x: a.x - b, y: a.y - b, width: a.width + 2 * b, height: a.height + 2 * b }),
-    s = (a, b) => (a > b ? a : Math.min(Math.max(0, a), b));
-  function t(a, b, c) {
-    let d = a.parent(b);
-    return void 0 !== d && m(a, d, c);
+  const { top = 0, right = 0, bottom = 0, left = 0 } = padding
+  return { top, right, bottom, left }
+}
+
+// How many ancestors a node has.
+function depthOf(query: DragQuery, id: NodeId): number {
+  let depth = 0
+  for (
+    let ancestor = query.parent(id);
+    ancestor !== undefined && depth < MAX_NESTING_DEPTH;
+    ancestor = query.parent(ancestor)
+  )
+    depth++
+  return depth
+}
+
+// A node's position in its parent's coordinates: the held one, else its bounds against `origin`.
+const positionOf = (
+  positions: Map<NodeId, Point>,
+  id: NodeId,
+  bounds: Rect | undefined,
+  origin: Point,
+): Point =>
+  positions.get(id) ?? {
+    x: (bounds?.x ?? origin.x) - origin.x,
+    y: (bounds?.y ?? origin.y) - origin.y,
   }
-  function u(a) {
-    if ("object" != typeof a) {
-      let b = a ?? 0;
-      return { top: b, right: b, bottom: b, left: b };
+
+// The sides a parent needs to hold `child`: the child's sides plus the padding, plus the insets
+// (unless `relaxInsets` and the child is already past the inset on that side).
+function paddedSidesOf(
+  child: Rect,
+  parent: Rect,
+  insets: Insets,
+  padding: Insets,
+  relaxInsets: boolean,
+): Sides {
+  const right = child.x + child.width
+  const bottom = child.y + child.height
+  const margin = (past: boolean, side: keyof Insets) => padding[side] + (past ? 0 : insets[side])
+  return {
+    left: child.x - margin(relaxInsets && child.x < parent.x + insets.left, "left"),
+    top: child.y - margin(relaxInsets && child.y < parent.y + insets.top, "top"),
+    right: right + margin(relaxInsets && right > parent.x + parent.width - insets.right, "right"),
+    bottom:
+      bottom + margin(relaxInsets && bottom > parent.y + parent.height - insets.bottom, "bottom"),
+  }
+}
+
+// The box `id` needs to hold its children where `positions` and `sizes` put them, never smaller than `bounds`.
+function boxAroundChildren(
+  query: DragQuery,
+  id: NodeId,
+  bounds: Rect,
+  positions: Map<NodeId, Point>,
+  sizes: Map<NodeId, Size>,
+  padding: Insets,
+): Rect {
+  let left = bounds.x
+  let top = bounds.y
+  let right = bounds.x + bounds.width
+  let bottom = bounds.y + bounds.height
+  const insets = query.insets(id)
+  const origin = { x: bounds.x + insets.left, y: bounds.y + insets.top }
+  for (const childId of query.children(id)) {
+    const childBounds = query.bounds(childId)
+    if (!childBounds) continue
+    const position = positionOf(positions, childId, childBounds, origin)
+    const size = sizes.get(childId) ?? childBounds
+    const sides = paddedSidesOf(
+      {
+        x: origin.x + position.x,
+        y: origin.y + position.y,
+        width: size.width,
+        height: size.height,
+      },
+      bounds,
+      insets,
+      padding,
+      !positions.has(childId),
+    )
+    left = Math.min(left, sides.left)
+    top = Math.min(top, sides.top)
+    right = Math.max(right, sides.right)
+    bottom = Math.max(bottom, sides.bottom)
+  }
+  return { x: left, y: top, width: right - left, height: bottom - top }
+}
+
+// Grows `id` around its children into `positions` and `sizes`; when its corner moved, keeps the
+// children still on screen. Whether anything changed.
+function growAroundChildren(
+  query: DragQuery,
+  id: NodeId,
+  positions: Map<NodeId, Point>,
+  sizes: Map<NodeId, Size>,
+  padding: Insets,
+): boolean {
+  const bounds = query.bounds(id)
+  if (!bounds) return false
+  const grown = boxAroundChildren(query, id, bounds, positions, sizes, padding)
+  const dx = grown.x - bounds.x
+  const dy = grown.y - bounds.y
+  if (dx === 0 && dy === 0 && grown.width === bounds.width && grown.height === bounds.height)
+    return false
+  const parentOrigin = contentOriginOf(query, query.parent(id)) ?? { x: 0, y: 0 }
+  positions.set(id, { x: grown.x - parentOrigin.x, y: grown.y - parentOrigin.y })
+  sizes.set(id, { width: grown.width, height: grown.height })
+  if (dx !== 0 || dy !== 0) {
+    const origin = contentOriginOf(query, id, bounds) ?? bounds
+    for (const childId of query.children(id)) {
+      const position = positionOf(positions, childId, query.bounds(childId), origin)
+      positions.set(childId, { x: position.x - dx, y: position.y - dy })
     }
-    let { top: b = 0, right: c = 0, bottom: d = 0, left: e = 0 } = a;
-    return { top: b, right: c, bottom: d, left: e };
   }
-  function v(a, b) {
-    let d = 0;
-    for (let e = a.parent(b); void 0 !== e && d < c.r; e = a.parent(e)) d++;
-    return d;
+  return true
+}
+
+// Grows each of `parents` around its children, deepest first, then each grown node's parent in
+// turn, into `positions` and `sizes`. Whether anything grew.
+function growAncestors(
+  query: DragQuery,
+  parents: (NodeId | undefined)[],
+  positions: Map<NodeId, Point>,
+  sizes: Map<NodeId, Size>,
+  padding: Insets,
+): boolean {
+  const queue: NodeId[] = []
+  const enqueue = (id: NodeId | undefined) => {
+    if (id !== undefined && !queue.includes(id)) queue.push(id)
+    queue.sort((a, b) => depthOf(query, b) - depthOf(query, a))
   }
-  let w = (a, b, c, d) => a.get(b) ?? { x: (c?.x ?? d.x) - d.x, y: (c?.y ?? d.y) - d.y };
-  function x(a, b, c, d, e) {
-    let f = a.x + a.width,
-      g = a.y + a.height,
-      h = (a, b) => d[b] + (a ? 0 : c[b]);
-    return {
-      left: a.x - h(e && a.x < b.x + c.left, "left"),
-      top: a.y - h(e && a.y < b.y + c.top, "top"),
-      right: f + h(e && f > b.x + b.width - c.right, "right"),
-      bottom: g + h(e && g > b.y + b.height - c.bottom, "bottom"),
-    };
+  for (const parent of parents) enqueue(parent)
+  let grew = false
+  for (let id = queue.shift(); id !== undefined; id = queue.shift())
+    if (growAroundChildren(query, id, positions, sizes, padding)) {
+      grew = true
+      enqueue(query.parent(id))
+    }
+  return grew
+}
+
+// The changes held in `positions` and `sizes`, except `excluded`.
+const changesOf = (
+  positions: Map<NodeId, Point>,
+  sizes: Map<NodeId, Size>,
+  excluded: NodeId[] = [],
+): NodeChange[] =>
+  [...positions]
+    .filter(([id]) => !excluded.includes(id))
+    .map(([id, position]) => ({ id, x: position.x, y: position.y, ...sizes.get(id) }))
+
+/** The shifts (dx, dy) of a dragged node that would make it overlap one box: open ranges on each axis. */
+type OverlapRange = { x0: number; x1: number; y0: number; y1: number }
+
+// Whether the shift (dx, dy) overlaps none of `ranges`.
+const isClearAt = (ranges: OverlapRange[], dx: number, dy: number): boolean =>
+  ranges.every(
+    (range) =>
+      dx <= range.x0 + 1e-6 ||
+      dx >= range.x1 - 1e-6 ||
+      dy <= range.y0 + 1e-6 ||
+      dy >= range.y1 - 1e-6,
+  )
+
+// `changes` with the proposed positions in place of theirs; a copy when nothing was proposed.
+function withProposed(changes: NodeChange[], proposed: NodeChange[]): NodeChange[] {
+  if (proposed.length === 0) return [...changes]
+  const byId = new Map(proposed.map((change) => [change.id, change]))
+  return changes.map((change) => byId.get(change.id) ?? change)
+}
+
+// A padding added to a node's insets.
+function insetsWithPadding(query: DragQuery, id: NodeId, padding: Insets): Insets {
+  const insets = query.insets(id)
+  return {
+    top: insets.top + padding.top,
+    right: insets.right + padding.right,
+    bottom: insets.bottom + padding.bottom,
+    left: insets.left + padding.left,
   }
-  function y(a, b, c, d, e) {
-    let f = [],
-      h = (b) => {
-        (void 0 === b || f.includes(b) || f.push(b), f.sort((b, c) => v(a, c) - v(a, b)));
-      };
-    for (let a of b) h(a);
-    let i = !1;
-    for (let b = f.shift(); void 0 !== b; b = f.shift())
-      (function (a, b, c, d, e) {
-        let f = a.bounds(b);
-        if (!f) return !1;
-        let h = (function (a, b, c, d, e, f) {
-            let g = c.x,
-              h = c.y,
-              i = c.x + c.width,
-              j = c.y + c.height,
-              k = a.insets(b),
-              l = { x: c.x + k.left, y: c.y + k.top };
-            for (let m of a.children(b)) {
-              let b = a.bounds(m);
-              if (!b) continue;
-              let n = w(d, m, b, l),
-                o = e.get(m) ?? b,
-                p = x(
-                  { x: l.x + n.x, y: l.y + n.y, width: o.width, height: o.height },
-                  c,
-                  k,
-                  f,
-                  !d.has(m),
-                );
-              ((g = Math.min(g, p.left)),
-                (h = Math.min(h, p.top)),
-                (i = Math.max(i, p.right)),
-                (j = Math.max(j, p.bottom)));
-            }
-            return { x: g, y: h, width: i - g, height: j - h };
-          })(a, b, f, c, d, e),
-          i = h.x - f.x,
-          j = h.y - f.y;
-        if (0 === i && 0 === j && h.width === f.width && h.height === f.height) return !1;
-        let k = g(a, a.parent(b)) ?? { x: 0, y: 0 };
-        if (
-          (c.set(b, { x: h.x - k.x, y: h.y - k.y }),
-          d.set(b, { width: h.width, height: h.height }),
-          0 !== i || 0 !== j)
-        ) {
-          let d = g(a, b, f) ?? f;
-          for (let e of a.children(b)) {
-            let b = w(c, e, a.bounds(e), d);
-            c.set(e, { x: b.x - i, y: b.y - j });
+}
+
+// The nodes in `area`, outside `excluded`, each with its bounds grown by `gap`.
+function boxesNear(
+  query: DragQuery,
+  area: Rect,
+  excluded: Set<NodeId>,
+  gap: number,
+): { id: NodeId; box: Rect }[] {
+  const result: { id: NodeId; box: Rect }[] = []
+  for (const id of query.nodesIn(area)) {
+    if (isWithinAny(query, id, excluded)) continue
+    const bounds = query.bounds(id)
+    if (bounds) result.push({ id, box: inflateRect(bounds, gap) })
+  }
+  return result
+}
+
+// The shortest shift within `limit` that clears every range: the origin when it is clear, else the
+// nearest of the ranges' edges; null when none clears.
+function shortestClearShift(ranges: OverlapRange[], limit: number): Point | null {
+  if (isClearAt(ranges, 0, 0)) return { x: 0, y: 0 }
+  const xs = [0, ...ranges.flatMap((range) => [range.x0, range.x1])].filter(
+    (value) => Math.abs(value) <= limit,
+  )
+  const ys = [0, ...ranges.flatMap((range) => [range.y0, range.y1])].filter(
+    (value) => Math.abs(value) <= limit,
+  )
+  let best: Point | null = null
+  let bestDistance = Infinity
+  for (const dx of xs)
+    for (const dy of ys) {
+      const distance = Math.hypot(dx, dy)
+      if (distance < bestDistance && isClearAt(ranges, dx, dy)) {
+        best = { x: dx, y: dy }
+        bestDistance = distance
+      }
+    }
+  return best
+}
+
+// The shifts of `change`'s node that would make it overlap one of `boxes`, skipping its own box
+// and the boxes it already overlapped where it started.
+function overlapRangesOf(
+  query: DragQuery,
+  change: NodeChange,
+  start: NodeChange | undefined,
+  boxes: { id: NodeId; box: Rect }[],
+): OverlapRange[] {
+  const moved = absoluteBoxOf(query, change)
+  if (!moved) return []
+  const startBox = start ? absoluteBoxOf(query, start) : undefined
+  const ranges: OverlapRange[] = []
+  for (const { id, box } of boxes) {
+    if (isWithinAny(query, change.id, new Set([id]))) continue
+    if (startBox && rectsOverlap(startBox, box)) continue
+    ranges.push({
+      x0: box.x - moved.x - moved.width,
+      x1: box.x + box.width - moved.x,
+      y0: box.y - moved.y - moved.height,
+      y1: box.y + box.height - moved.y,
+    })
+  }
+  return ranges
+}
+
+// A resize of `box` with the resized nodes' ancestors grown around them: `{ box, changes }` when
+// one grew, else the box.
+function expandParentOnResize(box: Rect, context: ResizeContext, padding: Insets): ResizeResult {
+  const { query, ids, start } = context
+  const positions = new Map<NodeId, Point>()
+  const sizes = new Map<NodeId, Size>()
+  const scaleX = start.width > 0 ? box.width / start.width : 1
+  const scaleY = start.height > 0 ? box.height / start.height : 1
+  for (const id of ids) {
+    const bounds = query.bounds(id)
+    const parent = query.parent(id)
+    const origin = parent === undefined ? undefined : contentOriginOf(query, parent)
+    if (!bounds || !origin) continue
+    const resized =
+      ids.length === 1
+        ? box
+        : {
+            x: box.x + (bounds.x - start.x) * scaleX,
+            y: box.y + (bounds.y - start.y) * scaleY,
+            width: bounds.width * scaleX,
+            height: bounds.height * scaleY,
           }
-        }
-        return !0;
-      })(a, b, c, d, e) && ((i = !0), h(a.parent(b)));
-    return i;
+    positions.set(id, { x: resized.x - origin.x, y: resized.y - origin.y })
+    sizes.set(id, { width: resized.width, height: resized.height })
   }
-  let z = (a, b, c = []) =>
-      [...a]
-        .filter(([a]) => !c.includes(a))
-        .map(([a, c]) => ({ id: a, x: c.x, y: c.y, ...b.get(a) })),
-    A = (a, b, c) =>
-      a.every((a) => b <= a.x0 + 1e-6 || b >= a.x1 - 1e-6 || c <= a.y0 + 1e-6 || c >= a.y1 - 1e-6);
-  a.s([
-    "L",
-    0,
-    function (a = {}) {
-      return e(
-        (b, c) => {
-          let d = a.size ?? c.gridSize,
-            e = i(c.query, b);
-          return e && d > 0
-            ? j(b, Math.round(e.x / d) * d - e.x, Math.round(e.y / d) * d - e.y)
-            : b;
-        },
-        (b, c) => {
-          let d = a.size ?? c.gridSize;
-          if (!(d > 0)) return b;
-          let e = c.fromCenter ? d / 2 : d;
-          return f(b, c, (a, b, c, f) => {
-            let g = Math.round(b / d) * d,
-              h = f > 0 ? Math.ceil((c + e) / d - 1e-6) * d : Math.floor((c - e) / d + 1e-6) * d;
-            return f > 0 ? Math.max(g, h) : Math.min(g, h);
-          });
-        },
-      );
+  const parents = ids.map((id) => query.parent(id))
+  return growAncestors(query, parents, positions, sizes, padding)
+    ? { box, changes: changesOf(positions, sizes, ids) }
+    : box
+}
+
+/** Snaps the dragged nodes' bounding box, or the resized sides, to the grid (`size`, else the Root's `gridSize`). (export L) */
+export function snapToGrid(options: { size?: number } = {}): DragModifier & ResizeModifier {
+  return dragOrResize(
+    (changes, context) => {
+      const size = options.size ?? context.gridSize
+      const union = unionOfChanges(context.query, changes)
+      return union && size > 0
+        ? shiftChanges(
+            changes,
+            Math.round(union.x / size) * size - union.x,
+            Math.round(union.y / size) * size - union.y,
+          )
+        : changes
     },
-    "O",
-    0,
-    function (a = {}) {
-      return (b, c) => {
-        let d,
-          { query: e, ids: g, start: h } = c,
-          [i] = g;
-        if (1 !== g.length || void 0 === i) return b;
-        let j = e.insets(i),
-          k = u(a.padding);
-        for (let a of e.children(i)) {
-          let b = e.bounds(a);
-          if (!b) continue;
-          let c = x(b, h, j, k, !0);
-          d = d
-            ? {
-                left: Math.min(d.left, c.left),
-                top: Math.min(d.top, c.top),
-                right: Math.max(d.right, c.right),
-                bottom: Math.max(d.bottom, c.bottom),
-              }
-            : c;
-        }
-        if (!d) return b;
-        let l = d;
-        return f(
-          b,
-          c,
-          (a, b, c, d) => {
-            let e = "x" === a ? l.left : l.top,
-              f = "x" === a ? l.right : l.bottom,
-              g = h[a] + (d > 0 ? h["x" === a ? "width" : "height"] : 0);
-            return d > 0 ? Math.max(b, Math.min(f, g)) : Math.min(b, Math.max(e, g));
+    (box, context) => {
+      const size = options.size ?? context.gridSize
+      if (!(size > 0)) return box
+      const minimum = context.fromCenter ? size / 2 : size
+      return resizeSides(box, context, (axis, value, reference, direction) => {
+        const onGrid = Math.round(value / size) * size
+        const pastReference =
+          direction > 0
+            ? Math.ceil((reference + minimum) / size - 1e-6) * size
+            : Math.floor((reference - minimum) / size + 1e-6) * size
+        return direction > 0 ? Math.max(onGrid, pastReference) : Math.min(onGrid, pastReference)
+      })
+    },
+  )
+}
+
+/** A resize modifier: keeps a group no smaller than its children plus `padding` and its insets. (export O) */
+export function restrictToChildren(options: { padding?: Padding } = {}): ResizeModifier {
+  return (box, context) => {
+    let needed: Sides | undefined
+    const { query, ids, start } = context
+    const [id] = ids
+    if (ids.length !== 1 || id === undefined) return box
+    const insets = query.insets(id)
+    const padding = paddingToInsets(options.padding)
+    for (const childId of query.children(id)) {
+      const childBounds = query.bounds(childId)
+      if (!childBounds) continue
+      const sides = paddedSidesOf(childBounds, start, insets, padding, true)
+      needed = needed
+        ? {
+            left: Math.min(needed.left, sides.left),
+            top: Math.min(needed.top, sides.top),
+            right: Math.max(needed.right, sides.right),
+            bottom: Math.max(needed.bottom, sides.bottom),
+          }
+        : sides
+    }
+    if (!needed) return box
+    const limits = needed
+    return resizeSides(
+      box,
+      context,
+      (axis, value, reference, direction) => {
+        const low = axis === "x" ? limits.left : limits.top
+        const high = axis === "x" ? limits.right : limits.bottom
+        const startSide =
+          start[axis] + (direction > 0 ? start[axis === "x" ? "width" : "height"] : 0)
+        return direction > 0
+          ? Math.max(value, Math.min(high, startSide))
+          : Math.min(value, Math.max(low, startSide))
+      },
+      Math.max,
+    )
+  }
+}
+
+/** Keeps nested nodes inside their parent's insets plus `padding`, moving the whole drag together. (export S) */
+export function restrictToParent(options: { padding?: Padding } = {}): DragModifier {
+  return (changes, context) => {
+    const { query } = context
+    const padding = paddingToInsets(options.padding)
+    const draggedIds = new Set(changes.map((change) => change.id))
+    let minDx = -Infinity
+    let maxDx = Infinity
+    let minDy = -Infinity
+    let maxDy = Infinity
+    for (const change of changes) {
+      const parent = query.parent(change.id)
+      if (parent === undefined || hasParentWithin(query, change.id, draggedIds)) continue
+      const parentBounds = query.bounds(parent)
+      const box = absoluteBoxOf(query, change)
+      if (!parentBounds || !box) continue
+      const margin = insetsWithPadding(query, parent, padding)
+      minDx = Math.max(minDx, parentBounds.x + margin.left - box.x)
+      maxDx = Math.min(
+        maxDx,
+        parentBounds.x + parentBounds.width - margin.right - box.x - box.width,
+      )
+      minDy = Math.max(minDy, parentBounds.y + margin.top - box.y)
+      maxDy = Math.min(
+        maxDy,
+        parentBounds.y + parentBounds.height - margin.bottom - box.y - box.height,
+      )
+    }
+    return minDx === -Infinity
+      ? changes
+      : shiftChanges(changes, clampShift(minDx, maxDx), clampShift(minDy, maxDy))
+  }
+}
+
+/** Snaps a pointer drag or resize to the visible nodes' edges and centres within `threshold` screen pixels (4), and draws the guides. (export W) */
+export function alignmentGuides(
+  options: { threshold?: number } = {},
+): DragModifier & ResizeModifier {
+  return dragOrResize(
+    (changes, context) => {
+      const { query } = context
+      const union = unionOfChanges(query, changes)
+      if (!union) return changes
+      const others = boundsInAreaExcluding(
+        query,
+        context.visible,
+        changes.map((change) => change.id),
+      )
+      let dx = 0
+      let dy = 0
+      if (context.reason === "pointer") {
+        const threshold = (options.threshold ?? 4) / context.zoom
+        const otherXLines = others.map((rect) => axisLines(rect.x, rect.width))
+        const otherYLines = others.map((rect) => axisLines(rect.y, rect.height))
+        const proposedUnion =
+          unionOfChanges(query, withProposed(changes, context.proposed)) ?? union
+        const proposedDx = nearestLineOffset(
+          axisLines(proposedUnion.x, proposedUnion.width),
+          otherXLines,
+          threshold,
+        )
+        const proposedDy = nearestLineOffset(
+          axisLines(proposedUnion.y, proposedUnion.height),
+          otherYLines,
+          threshold,
+        )
+        dx =
+          proposedDx === null
+            ? (nearestLineOffset(axisLines(union.x, union.width), otherXLines, threshold) ?? 0)
+            : proposedUnion.x + proposedDx - union.x
+        dy =
+          proposedDy === null
+            ? (nearestLineOffset(axisLines(union.y, union.height), otherYLines, threshold) ?? 0)
+            : proposedUnion.y + proposedDy - union.y
+      }
+      drawAlignmentGuides({ ...union, x: union.x + dx, y: union.y + dy }, others, context.guide)
+      return shiftChanges(changes, dx, dy)
+    },
+    (box, context) => {
+      const others = boundsInAreaExcluding(context.query, context.visible, context.ids)
+      let result = box
+      if (context.reason === "pointer") {
+        const threshold = (options.threshold ?? 4) / context.zoom
+        const otherXLines = others.map((rect) => axisLines(rect.x, rect.width))
+        const otherYLines = others.map((rect) => axisLines(rect.y, rect.height))
+        const { proposed } = context
+        result = resizeSides(
+          box,
+          context,
+          (axis, value, reference, direction) => {
+            const otherLines = axis === "x" ? otherXLines : otherYLines
+            const proposedSize = axis === "x" ? proposed.width : proposed.height
+            const proposedSide = proposed[axis] + (direction > 0 ? proposedSize : 0)
+            const proposedOffset = nearestLineOffset([proposedSide], otherLines, threshold)
+            return proposedOffset !== null
+              ? proposedSide + proposedOffset
+              : value + (nearestLineOffset([value], otherLines, threshold) ?? 0)
           },
-          Math.max,
-        );
-      };
+          (a, b, half) => {
+            const snapped = [a, b].filter((extent) => Math.abs(extent - half) > 1e-6)
+            return snapped.reduce(
+              (best, extent) => (Math.abs(extent - half) < Math.abs(best - half) ? extent : best),
+              snapped[0] ?? half,
+            )
+          },
+        )
+      }
+      drawAlignmentGuides(result, others, context.guide)
+      return result
     },
-    "S",
-    0,
-    function (a = {}) {
-      return (b, c) => {
-        let { query: d } = c,
-          e = u(a.padding),
-          f = new Set(b.map((a) => a.id)),
-          g = -1 / 0,
-          i = 1 / 0,
-          k = -1 / 0,
-          l = 1 / 0;
-        for (let a of b) {
-          let b = d.parent(a.id);
-          if (void 0 === b || t(d, a.id, f)) continue;
-          let c = d.bounds(b),
-            j = h(d, a);
-          if (!c || !j) continue;
-          let m = (function (a, b, c) {
-            let d = a.insets(b);
-            return {
-              top: d.top + c.top,
-              right: d.right + c.right,
-              bottom: d.bottom + c.bottom,
-              left: d.left + c.left,
-            };
-          })(d, b, e);
-          ((g = Math.max(g, c.x + m.left - j.x)),
-            (i = Math.min(i, c.x + c.width - m.right - j.x - j.width)),
-            (k = Math.max(k, c.y + m.top - j.y)),
-            (l = Math.min(l, c.y + c.height - m.bottom - j.y - j.height)));
-        }
-        return -1 / 0 === g ? b : j(b, s(g, i), s(k, l));
-      };
-    },
-    "W",
-    0,
-    function (a = {}) {
-      return e(
-        (b, c) => {
-          let { query: d } = c,
-            e = i(d, b);
-          if (!e) return b;
-          let f = o(
-              d,
-              c.visible,
-              b.map((a) => a.id),
-            ),
-            g = 0,
-            h = 0;
-          if ("pointer" === c.reason) {
-            let j = (a.threshold ?? 4) / c.zoom,
-              m = f.map((a) => k(a.x, a.width)),
-              n = f.map((a) => k(a.y, a.height)),
-              o =
-                i(
-                  d,
-                  (function (a, b) {
-                    if (0 === b.length) return [...a];
-                    let c = new Map(b.map((a) => [a.id, a]));
-                    return a.map((a) => c.get(a.id) ?? a);
-                  })(b, c.proposed),
-                ) ?? e,
-              p = l(k(o.x, o.width), m, j),
-              q = l(k(o.y, o.height), n, j);
-            ((g = null === p ? (l(k(e.x, e.width), m, j) ?? 0) : o.x + p - e.x),
-              (h = null === q ? (l(k(e.y, e.height), n, j) ?? 0) : o.y + q - e.y));
+  )
+}
+
+/** Keeps the dragged nodes from overlapping others (with `gap` between): the shortest shift that clears them, else where they started. (export a) */
+export function avoidOverlap(options: { gap?: number } = {}): DragModifier {
+  return (changes, context) => {
+    const { query } = context
+    const gap = Math.max(0, options.gap ?? 0)
+    const draggedIds = new Set(changes.map((change) => change.id))
+    const startById = new Map(context.start.map((change) => [change.id, change]))
+    const union = unionOfChanges(query, changes)
+    if (!union) return changes
+    const reach = Math.max(union.width, union.height) + 2 * gap
+    const boxes = boxesNear(query, inflateRect(union, reach + gap), draggedIds, gap)
+    const shift = shortestClearShift(
+      changes
+        .filter((change) => !hasParentWithin(query, change.id, draggedIds))
+        .flatMap((change) => overlapRangesOf(query, change, startById.get(change.id), boxes)),
+      reach,
+    )
+    return shift
+      ? shiftChanges(changes, shift.x, shift.y)
+      : context.start.length > 0
+        ? context.start.map((change) => ({ ...change }))
+        : changes
+  }
+}
+
+/** Grows the dragged or resized nodes' ancestors around them (plus `padding`), reporting the ancestors and their other children. (export k) */
+export function expandParent(options: { padding?: Padding } = {}): DragModifier & ResizeModifier {
+  const padding = paddingToInsets(options.padding)
+  function modifier(changes: NodeChange[], context: DragContext): NodeChange[]
+  function modifier(box: Rect, context: ResizeContext): ResizeResult
+  function modifier(input: NodeChange[] | Rect, context: DragContext | ResizeContext) {
+    if (Array.isArray(input)) {
+      const { query } = context
+      const positions = new Map<NodeId, Point>()
+      const sizes = new Map<NodeId, Size>()
+      const draggedIds = new Set(input.map((change) => change.id))
+      for (const change of input) positions.set(change.id, { x: change.x, y: change.y })
+      const parents = input
+        .filter((change) => !hasParentWithin(query, change.id, draggedIds))
+        .map((change) => query.parent(change.id))
+      return growAncestors(query, parents, positions, sizes, padding)
+        ? changesOf(positions, sizes)
+        : input
+    }
+    return expandParentOnResize(input, context as ResizeContext, padding)
+  }
+  return modifier
+}
+
+/** Keeps nested nodes' centres on their parent's outline. (export n) */
+export function restrictToParentOutline(): DragModifier {
+  return (changes, context) => {
+    const { query } = context
+    const draggedIds = new Set(changes.map((change) => change.id))
+    return changes.map((change) => {
+      const parent = query.parent(change.id)
+      if (parent === undefined || hasParentWithin(query, change.id, draggedIds)) return change
+      const parentBounds = query.bounds(parent)
+      const box = absoluteBoxOf(query, change)
+      if (!parentBounds || !box) return change
+      const parentCenter = {
+        x: parentBounds.x + parentBounds.width / 2,
+        y: parentBounds.y + parentBounds.height / 2,
+      }
+      const center = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+      const onOutline = shapeGeometryOf(query.shape(parent)).intersect(
+        parentBounds,
+        parentCenter,
+        center,
+      )
+      return onOutline
+        ? {
+            id: change.id,
+            x: change.x + onOutline.x - center.x,
+            y: change.y + onOutline.y - center.y,
           }
-          return (p({ ...e, x: e.x + g, y: e.y + h }, f, c.guide), j(b, g, h));
-        },
-        (b, c) => {
-          let d = o(c.query, c.visible, c.ids),
-            e = b;
-          if ("pointer" === c.reason) {
-            let g = (a.threshold ?? 4) / c.zoom,
-              h = d.map((a) => k(a.x, a.width)),
-              i = d.map((a) => k(a.y, a.height)),
-              { proposed: j } = c;
-            e = f(
-              b,
-              c,
-              (a, b, c, d) => {
-                let e = "x" === a ? h : i,
-                  f = "x" === a ? j.width : j.height,
-                  k = j[a] + (d > 0 ? f : 0),
-                  m = l([k], e, g);
-                return null !== m ? k + m : b + (l([b], e, g) ?? 0);
-              },
-              (a, b, c) => {
-                let d = [a, b].filter((a) => Math.abs(a - c) > 1e-6);
-                return d.reduce((a, b) => (Math.abs(b - c) < Math.abs(a - c) ? b : a), d[0] ?? c);
-              },
-            );
-          }
-          return (p(e, d, c.guide), e);
-        },
-      );
-    },
-    "a",
-    0,
-    function (a = {}) {
-      return (b, c) => {
-        let { query: d } = c,
-          e = Math.max(0, a.gap ?? 0),
-          f = new Set(b.map((a) => a.id)),
-          g = new Map(c.start.map((a) => [a.id, a])),
-          k = i(d, b);
-        if (!k) return b;
-        let l = Math.max(k.width, k.height) + 2 * e,
-          n = (function (a, b, c, d) {
-            let e = [];
-            for (let f of a.nodesIn(b)) {
-              if (m(a, f, c)) continue;
-              let b = a.bounds(f);
-              b && e.push({ id: f, box: r(b, d) });
-            }
-            return e;
-          })(d, r(k, l + e), f, e),
-          o = (function (a, b) {
-            if (A(a, 0, 0)) return { x: 0, y: 0 };
-            let c = [0, ...a.flatMap((a) => [a.x0, a.x1])].filter((a) => Math.abs(a) <= b),
-              d = [0, ...a.flatMap((a) => [a.y0, a.y1])].filter((a) => Math.abs(a) <= b),
-              e = null,
-              f = 1 / 0;
-            for (let b of c)
-              for (let c of d) {
-                let d = Math.hypot(b, c);
-                d < f && A(a, b, c) && ((e = { x: b, y: c }), (f = d));
-              }
-            return e;
-          })(
-            b
-              .filter((a) => !t(d, a.id, f))
-              .flatMap((a) =>
-                (function (a, b, c, d) {
-                  let e = h(a, b);
-                  if (!e) return [];
-                  let f = c ? h(a, c) : void 0,
-                    g = [];
-                  for (let { id: c, box: h } of d)
-                    !m(a, b.id, new Set([c])) &&
-                      ((f && q(f, h)) ||
-                        g.push({
-                          x0: h.x - e.x - e.width,
-                          x1: h.x + h.width - e.x,
-                          y0: h.y - e.y - e.height,
-                          y1: h.y + h.height - e.y,
-                        }));
-                  return g;
-                })(d, a, g.get(a.id), n),
-              ),
-            l,
-          );
-        return o ? j(b, o.x, o.y) : c.start.length > 0 ? c.start.map((a) => ({ ...a })) : b;
-      };
-    },
-    "k",
-    0,
-    function (a = {}) {
-      let b = u(a.padding);
-      return function (a, c) {
-        if (Array.isArray(a)) {
-          let { query: d } = c,
-            e = new Map(),
-            f = new Map(),
-            g = new Set(a.map((a) => a.id));
-          for (let b of a) e.set(b.id, { x: b.x, y: b.y });
-          let h = a.filter((a) => !t(d, a.id, g)).map((a) => d.parent(a.id));
-          return y(d, h, e, f, b) ? z(e, f) : a;
-        }
-        return (function (a, b, c) {
-          let { query: d, ids: e, start: f } = b,
-            h = new Map(),
-            i = new Map(),
-            j = f.width > 0 ? a.width / f.width : 1,
-            k = f.height > 0 ? a.height / f.height : 1;
-          for (let b of e) {
-            let c = d.bounds(b),
-              l = d.parent(b),
-              m = void 0 === l ? void 0 : g(d, l);
-            if (!c || !m) continue;
-            let n =
-              1 === e.length
-                ? a
-                : {
-                    x: a.x + (c.x - f.x) * j,
-                    y: a.y + (c.y - f.y) * k,
-                    width: c.width * j,
-                    height: c.height * k,
-                  };
-            (h.set(b, { x: n.x - m.x, y: n.y - m.y }),
-              i.set(b, { width: n.width, height: n.height }));
-          }
-          let l = e.map((a) => d.parent(a));
-          return y(d, l, h, i, c) ? { box: a, changes: z(h, i, e) } : a;
-        })(a, c, b);
-      };
-    },
-    "n",
-    0,
-    function () {
-      return (a, c) => {
-        let { query: d } = c,
-          e = new Set(a.map((a) => a.id));
-        return a.map((a) => {
-          let c = d.parent(a.id);
-          if (void 0 === c || t(d, a.id, e)) return a;
-          let f = d.bounds(c),
-            g = h(d, a);
-          if (!f || !g) return a;
-          let i = { x: f.x + f.width / 2, y: f.y + f.height / 2 },
-            j = { x: g.x + g.width / 2, y: g.y + g.height / 2 },
-            k = (0, b.j)(d.shape(c)).intersect(f, i, j);
-          return k ? { id: a.id, x: a.x + k.x - j.x, y: a.y + k.y - j.y } : a;
-        });
-      };
-    },
-  ]);
-};
+        : change
+    })
+  }
+}

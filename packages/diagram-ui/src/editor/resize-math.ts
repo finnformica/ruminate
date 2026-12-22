@@ -1,367 +1,565 @@
 // Ported from diagram-ui's docs-site bundle (module 1668). See README.md.
-import { liveContentOriginOf } from "../geometry/live-geometry"
+import type { HeldChangeOf } from "./held-bounds"
+import type { Engine } from "../engine/types"
+import { liveContentOriginOf, type LiveOverridesStore } from "../geometry/live-geometry"
 import { groupMembersOf } from "../geometry/node-tree-geometry"
+import type {
+  NodeChange,
+  NodeId,
+  NodeResizeChange,
+  Point,
+  Rect,
+  ResizeContext,
+  ResizeHandlePosition,
+  ResizeModifier,
+} from "../types"
+
+type Store = Engine["store"]
+
+// A width and height
+export interface Size {
+  width: number
+  height: number
+}
+
+// Which axes a resize moves
+export interface ResizeAxes {
+  x: boolean
+  y: boolean
+}
+
+// Which of a node's dimensions its props leave out (auto-sized), from the editor's autoSize registry
+export interface AutoSizeFlags {
+  width?: boolean
+  height?: boolean
+}
+
+// Which dimensions a resize leaves as they are
+export interface KeptSizes {
+  width: boolean
+  height: boolean
+}
 
 // ResizeHandlePosition to its unit direction { x, y }
-export let RESIZE_HANDLE_VECTORS = {
+export const RESIZE_HANDLE_VECTORS: Record<ResizeHandlePosition, Point> = {
   top: {
     x: 0,
-    y: -1
+    y: -1,
   },
   right: {
     x: 1,
-    y: 0
+    y: 0,
   },
   bottom: {
     x: 0,
-    y: 1
+    y: 1,
   },
   left: {
     x: -1,
-    y: 0
+    y: 0,
   },
   "top-left": {
     x: -1,
-    y: -1
+    y: -1,
   },
   "top-right": {
     x: 1,
-    y: -1
+    y: -1,
   },
   "bottom-right": {
     x: 1,
-    y: 1
+    y: 1,
   },
   "bottom-left": {
     x: -1,
-    y: 1
-  }
-};
+    y: 1,
+  },
+}
+
 // Which axes a resize handle moves: { x, y } booleans
-export function resizeAxesOf(a) {
-  let b = RESIZE_HANDLE_VECTORS[a];
+export function resizeAxesOf(handle: ResizeHandlePosition): ResizeAxes {
+  const vector = RESIZE_HANDLE_VECTORS[handle]
   return {
-    x: 0 !== b.x,
-    y: 0 !== b.y
-  };
+    x: vector.x !== 0,
+    y: vector.y !== 0,
+  }
 }
+
 // Which auto-sized dimensions a resize leaves alone
-export function autoSizeKept(a, b) {
+export function autoSizeKept(auto: AutoSizeFlags | undefined, axes: ResizeAxes): KeptSizes {
   return {
-    width: !!a?.width && !b.x,
-    height: !!a?.height && !b.y
-  };
+    width: !!auto?.width && !axes.x,
+    height: !!auto?.height && !axes.y,
+  }
 }
+
 // Takes x/width or y/height from the new box only on the resized axes
-export function boxKeepingAxes(a, b, c) {
+export function boxKeepingAxes(box: Rect, fallback: Rect, resized: KeptSizes): Rect {
   return {
-    x: c.width ? b.x : a.x,
-    y: c.height ? b.y : a.y,
-    width: c.width ? b.width : a.width,
-    height: c.height ? b.height : a.height
-  };
+    x: resized.width ? box.x : fallback.x,
+    y: resized.height ? box.y : fallback.y,
+    width: resized.width ? box.width : fallback.width,
+    height: resized.height ? box.height : fallback.height,
+  }
 }
+
 // Handle direction sign to the fixed-side pivot fraction (-1: 1, 0: 0.5, 1: 0)
-let PIVOT_FRACTION_BY_SIGN = {
+const PIVOT_FRACTION_BY_SIGN: Record<number, number> = {
   [-1]: 1,
   0: 0.5,
-  1: 0
-};
+  1: 0,
+}
+
 // Pivot fraction of a resize: opposite the handle, or the centre when resizing from the centre
-function resizePivotOf(a, b = false) {
-  if (b) return {
-    x: 0.5,
-    y: 0.5
-  };
-  let c = RESIZE_HANDLE_VECTORS[a];
-  return {
-    x: PIVOT_FRACTION_BY_SIGN[c.x],
-    y: PIVOT_FRACTION_BY_SIGN[c.y]
-  };
-}
-// Box of a new size keeping the pivot point fixed
-function boxWithSizeAtPivot(a, b, c, d = false) {
-  let e = resizePivotOf(b, d);
-  return {
-    x: a.x + e.x * (a.width - c.width),
-    y: a.y + e.y * (a.height - c.height),
-    width: c.width,
-    height: c.height
-  };
-}
-// A finite size clamped to a minimum, else the fallback
-function sizeOrFallback(a, b, c) {
-  return Number.isFinite(a) ? Math.max(c, a) : b;
-}
-// Box resized to a size (clamped to min) about the handle's pivot
-function resizedBoxClamped(a, b, c, d, e = false) {
-  return boxWithSizeAtPivot(a, b, {
-    width: sizeOrFallback(c.width, a.width, d),
-    height: sizeOrFallback(c.height, a.height, d)
-  }, e);
-}
-// Box grown by a handle's drag delta (doubled from the centre), clamped and pivoted
-export function boxFromHandleDelta(a, b, c, d, e = false) {
-  return resizedBoxClamped(a, b, function (a, b, c, d = false) {
-    let e = RESIZE_HANDLE_VECTORS[b],
-      f = d ? 2 : 1;
+function resizePivotOf(handle: ResizeHandlePosition, fromCenter = false): Point {
+  if (fromCenter) {
     return {
-      width: a.width + f * e.x * c.x,
-      height: a.height + f * e.y * c.y
-    };
-  }(a, b, c, e), d, e);
-}
-// Runs the resize modifiers in order, each result re-clamped, collecting extra changes
-export function applyResizeModifiers(a, b, c, d, e, f, g = () => {}, h = false) {
-  let i = c;
-  for (let c of e) {
-    let e = c(i, f);
-    "changes" in e && g(e.changes), i = resizedBoxClamped(a, b, "changes" in e ? e.box : e, d, h);
-  }
-  return i;
-}
-// A node's box with held changes applied, undefined without a size
-export function heldNodeBox(a, b, c) {
-  let d = a.getNode(c);
-  if (!d) return;
-  let e = b.get(c),
-    f = e?.width ?? d.width,
-    g = e?.height ?? d.height;
-  if (undefined !== f && undefined !== g) return {
-    x: e?.x ?? d.x,
-    y: e?.y ?? d.y,
-    width: f,
-    height: g
-  };
-}
-// Child positions compensating a group's origin move so they stay put
-export function childrenShiftedByOrigin(a, b, c, d, e = () => undefined) {
-  let f = d.x - c.x,
-    g = d.y - c.y;
-  if (0 === f && 0 === g) return [];
-  let h = [];
-  for (let c of groupMembersOf(a, b)) {
-    let b = e(c) ?? a.getNode(c);
-    b && h.push({
-      id: c,
-      x: b.x - f,
-      y: b.y - g
-    });
-  }
-  return h;
-}
-// The start box of a group member if resizable with a size
-function resizableStartBox(a) {
-  let {
-    width: b,
-    height: c
-  } = a.start;
-  if (a.resizable && undefined !== b && undefined !== c) return {
-    x: a.start.x,
-    y: a.start.y,
-    width: b,
-    height: c
-  };
-}
-// Sizes of group members scaled by factors, clamped, respecting kept auto sizes
-function scaledMemberSizes(a, b, c, d, e) {
-  let f = new Map();
-  for (let g of a) {
-    let a = resizableStartBox(g);
-    if (!a) continue;
-    let h = autoSizeKept(g.auto, e);
-    f.set(g.id, {
-      width: h.width ? a.width : sizeOrFallback(a.width * b, a.width, d),
-      height: h.height ? a.height : sizeOrFallback(a.height * c, a.height, d)
-    });
-  }
-  return f;
-}
-// The candidate scale farthest from the base (the member that clamped most)
-function scaleFarthestFrom(a, b) {
-  let c = a,
-    d = 1e-9;
-  for (let e of b) {
-    let b = Math.abs(e - a);
-    b > d && (d = b, c = e);
-  }
-  return c;
-}
-// Scales a group's box and every member about the pivot, returning { box, changes }
-export function groupResizeChanges(a, b, c, d, e, f = resizeAxesOf(b), g = false) {
-  let h = (a, b) => b > 0 && Number.isFinite(a) ? Math.max(1e-6, a / b) : 1,
-    i = RESIZE_HANDLE_VECTORS[b],
-    j = {
-      x: h(c.width, a.width),
-      y: h(c.height, a.height)
-    },
-    {
-      x: k,
-      y: l
-    } = function (a, b, c, d, e) {
-      let f = [],
-        g = [],
-        h = (a, b, c) => a || Math.abs(b - c) > 1;
-      for (let i of a) {
-        let a = b.get(i.id),
-          j = resizableStartBox(i);
-        if (!a || !j) continue;
-        let k = autoSizeKept(i.auto, e);
-        !k.width && j.width > 0 && h(0 !== c.x, a.width, j.width * d.x) && f.push(a.width / j.width), !k.height && j.height > 0 && h(0 !== c.y, a.height, j.height * d.y) && g.push(a.height / j.height);
-      }
-      return {
-        x: scaleFarthestFrom(d.x, f),
-        y: scaleFarthestFrom(d.y, g)
-      };
-    }(d, scaledMemberSizes(d, j.x, j.y, e, f), i, j, f),
-    m = scaledMemberSizes(d, k, l, e, f),
-    n = boxWithSizeAtPivot(a, b, {
-      width: a.width * k,
-      height: a.height * l
-    }, g),
-    {
-      x: o,
-      y: p
-    } = resizePivotOf(b, g),
-    q = [],
-    r = new Map();
-  for (let b of d) {
-    let {
-        start: c,
-        origin: d
-      } = b,
-      e = m.get(b.id);
-    r.set(b.id, {
-      x: e && c.width ? e.width / c.width : 1,
-      y: e && c.height ? e.height / c.height : 1
-    });
-    let g = undefined === b.parent ? undefined : r.get(b.parent),
-      h = d ? {
-        x: k,
-        y: l
-      } : g ?? {
-        x: k,
-        y: l
-      },
-      i = d ? {
-        x: n.x - d.x,
-        y: n.y - d.y
-      } : {
-        x: 0,
-        y: 0
-      },
-      j = d ? {
-        x: d.x + c.x - a.x,
-        y: d.y + c.y - a.y
-      } : {
-        x: c.x,
-        y: c.y
-      },
-      s = {
-        id: b.id,
-        x: scaledCoordinate(i.x, j.x, h.x, c.width, e?.width, o),
-        y: scaledCoordinate(i.y, j.y, h.y, c.height, e?.height, p)
-      };
-    if (e) {
-      let a = autoSizeKept(b.auto, f);
-      a.width || (s.width = e.width), a.height || (s.height = e.height);
+      x: 0.5,
+      y: 0.5,
     }
-    q.push(s);
+  }
+  const vector = RESIZE_HANDLE_VECTORS[handle]
+  return {
+    x: PIVOT_FRACTION_BY_SIGN[vector.x],
+    y: PIVOT_FRACTION_BY_SIGN[vector.y],
+  }
+}
+
+// Box of a new size keeping the pivot point fixed
+function boxWithSizeAtPivot(
+  box: Rect,
+  handle: ResizeHandlePosition,
+  size: Size,
+  fromCenter = false,
+): Rect {
+  const pivot = resizePivotOf(handle, fromCenter)
+  return {
+    x: box.x + pivot.x * (box.width - size.width),
+    y: box.y + pivot.y * (box.height - size.height),
+    width: size.width,
+    height: size.height,
+  }
+}
+
+// A finite size clamped to a minimum, else the fallback
+function sizeOrFallback(value: number, fallback: number, min: number): number {
+  return Number.isFinite(value) ? Math.max(min, value) : fallback
+}
+
+// Box resized to a size (clamped to min) about the handle's pivot
+function resizedBoxClamped(
+  box: Rect,
+  handle: ResizeHandlePosition,
+  size: Size,
+  min: number,
+  fromCenter = false,
+): Rect {
+  return boxWithSizeAtPivot(
+    box,
+    handle,
+    {
+      width: sizeOrFallback(size.width, box.width, min),
+      height: sizeOrFallback(size.height, box.height, min),
+    },
+    fromCenter,
+  )
+}
+
+// The size a handle's drag delta asks for (doubled from the centre, where both sides move)
+function sizeFromHandleDelta(
+  box: Rect,
+  handle: ResizeHandlePosition,
+  delta: Point,
+  fromCenter = false,
+): Size {
+  const vector = RESIZE_HANDLE_VECTORS[handle]
+  const factor = fromCenter ? 2 : 1
+  return {
+    width: box.width + factor * vector.x * delta.x,
+    height: box.height + factor * vector.y * delta.y,
+  }
+}
+
+// Box grown by a handle's drag delta (doubled from the centre), clamped and pivoted
+export function boxFromHandleDelta(
+  box: Rect,
+  handle: ResizeHandlePosition,
+  delta: Point,
+  min: number,
+  fromCenter = false,
+): Rect {
+  return resizedBoxClamped(
+    box,
+    handle,
+    sizeFromHandleDelta(box, handle, delta, fromCenter),
+    min,
+    fromCenter,
+  )
+}
+
+// Runs the resize modifiers in order, each result re-clamped, collecting extra changes
+export function applyResizeModifiers(
+  start: Rect,
+  handle: ResizeHandlePosition,
+  box: Rect,
+  min: number,
+  modifiers: readonly ResizeModifier[],
+  context: ResizeContext,
+  onChanges: (changes: NodeResizeChange[]) => void = () => {},
+  fromCenter = false,
+): Rect {
+  let current = box
+  for (const modifier of modifiers) {
+    const result = modifier(current, context)
+    if ("changes" in result) onChanges(result.changes)
+    current = resizedBoxClamped(
+      start,
+      handle,
+      "changes" in result ? result.box : result,
+      min,
+      fromCenter,
+    )
+  }
+  return current
+}
+
+// A node's box with held changes applied, undefined without a size
+export function heldNodeBox(store: Store, held: LiveOverridesStore, id: NodeId): Rect | undefined {
+  const node = store.getNode(id)
+  if (!node) return
+  const change = held.get(id)
+  const width = change?.width ?? node.width
+  const height = change?.height ?? node.height
+  if (width !== undefined && height !== undefined) {
+    return {
+      x: change?.x ?? node.x,
+      y: change?.y ?? node.y,
+      width,
+      height,
+    }
+  }
+}
+
+// Child positions compensating a group's origin move so they stay put
+export function childrenShiftedByOrigin(
+  store: Store,
+  groupId: NodeId,
+  from: Point,
+  to: Point,
+  held: HeldChangeOf = () => undefined,
+): NodeChange[] {
+  const dx = to.x - from.x
+  const dy = to.y - from.y
+  if (dx === 0 && dy === 0) return []
+  const changes: NodeChange[] = []
+  for (const memberId of groupMembersOf(store, groupId)) {
+    const position = held(memberId) ?? store.getNode(memberId)
+    if (position) {
+      changes.push({
+        id: memberId,
+        x: position.x - dx,
+        y: position.y - dy,
+      })
+    }
+  }
+  return changes
+}
+
+// A node a group resize scales: where it started, its parent's content origin (top-level members only), whether it may resize, the member it is nested in and its auto-sized dimensions
+export interface GroupResizeMember {
+  id: NodeId
+  start: { x: number; y: number; width?: number; height?: number }
+  /** Where the member's coordinates start, absolute: set on the top-level members only. */
+  origin?: Point
+  resizable: boolean
+  /** The nearest non-group member a nested member is inside. */
+  parent?: NodeId
+  auto?: AutoSizeFlags
+}
+
+// The start box of a group member if resizable with a size
+function resizableStartBox(member: GroupResizeMember): Rect | undefined {
+  const { width, height } = member.start
+  if (member.resizable && width !== undefined && height !== undefined) {
+    return {
+      x: member.start.x,
+      y: member.start.y,
+      width,
+      height,
+    }
+  }
+}
+
+// Sizes of group members scaled by factors, clamped, respecting kept auto sizes
+function scaledMemberSizes(
+  members: readonly GroupResizeMember[],
+  scaleX: number,
+  scaleY: number,
+  min: number,
+  axes: ResizeAxes,
+): Map<NodeId, Size> {
+  const sizes = new Map<NodeId, Size>()
+  for (const member of members) {
+    const start = resizableStartBox(member)
+    if (!start) continue
+    const kept = autoSizeKept(member.auto, axes)
+    sizes.set(member.id, {
+      width: kept.width ? start.width : sizeOrFallback(start.width * scaleX, start.width, min),
+      height: kept.height ? start.height : sizeOrFallback(start.height * scaleY, start.height, min),
+    })
+  }
+  return sizes
+}
+
+// The candidate scale farthest from the base (the member that clamped most)
+function scaleFarthestFrom(base: number, candidates: readonly number[]): number {
+  let farthest = base
+  let farthestDistance = 1e-9
+  for (const candidate of candidates) {
+    const distance = Math.abs(candidate - base)
+    if (distance > farthestDistance) {
+      farthestDistance = distance
+      farthest = candidate
+    }
+  }
+  return farthest
+}
+
+// The scales the members' clamped sizes settle on: on a moved axis any member's, otherwise only one that clamped by more than a unit
+function clampedScales(
+  members: readonly GroupResizeMember[],
+  sizes: ReadonlyMap<NodeId, Size>,
+  handleVector: Point,
+  scales: Point,
+  axes: ResizeAxes,
+): Point {
+  const xCandidates: number[] = []
+  const yCandidates: number[] = []
+  const counts = (moved: boolean, actual: number, wanted: number) =>
+    moved || Math.abs(actual - wanted) > 1
+  for (const member of members) {
+    const size = sizes.get(member.id)
+    const start = resizableStartBox(member)
+    if (!size || !start) continue
+    const kept = autoSizeKept(member.auto, axes)
+    if (
+      !kept.width &&
+      start.width > 0 &&
+      counts(handleVector.x !== 0, size.width, start.width * scales.x)
+    ) {
+      xCandidates.push(size.width / start.width)
+    }
+    if (
+      !kept.height &&
+      start.height > 0 &&
+      counts(handleVector.y !== 0, size.height, start.height * scales.y)
+    ) {
+      yCandidates.push(size.height / start.height)
+    }
   }
   return {
-    box: n,
-    changes: q
-  };
-}
-// One coordinate of a scaled member, correcting for a clamped size
-function scaledCoordinate(a, b, c, d, e, f) {
-  let g = (d ?? 0) * c;
-  return a + b * c + f * (g - (e ?? g));
-}
-// Node ids from a set that have no ancestor in the set
-export function withoutDescendants(a, b) {
-  let c = [...b].filter(b => a.getNode(b)),
-    d = new Set(c);
-  return c.filter(b => {
-    let c = a.getNode(b)?.parentId;
-    for (let b = 0; undefined !== c && b <= 64; b++) {
-      if (d.has(c)) return false;
-      c = a.getNode(c)?.parentId;
-    }
-    return true;
-  });
-}
-// Start state for resizing groups: the union box and every member (recursively) with start, origin, parent and auto flags
-export function collectGroupResize(a, b, c, d, e, f = () => undefined) {
-  let g = [],
-    h = 1 / 0,
-    i = 1 / 0,
-    j = -1 / 0,
-    k = -1 / 0;
-  for (let d of c) {
-    let c = a.getNode(d);
-    if (!c) continue;
-    let l = b.get(d),
-      m = e(d),
-      n = l?.width ?? c.width ?? m?.width,
-      o = l?.height ?? c.height ?? m?.height;
-    if (undefined === n || undefined === o) return null;
-    let p = {
-        x: l?.x ?? c.x,
-        y: l?.y ?? c.y,
-        width: n,
-        height: o
-      },
-      q = liveContentOriginOf(a, b, c.parentId);
-    if (!q) return null;
-    let r = f(d);
-    g.push({
-      id: d,
-      start: p,
-      origin: q,
-      resizable: true,
-      ...(r ? {
-        auto: r
-      } : {})
-    }), h = Math.min(h, q.x + p.x), i = Math.min(i, q.y + p.y), j = Math.max(j, q.x + p.x + n), k = Math.max(k, q.y + p.y + o);
+    x: scaleFarthestFrom(scales.x, xCandidates),
+    y: scaleFarthestFrom(scales.y, yCandidates),
   }
-  if (0 === g.length) return null;
-  let l = (c, e, h = c) => {
-    if (!(e > 64)) for (let i of a.childrenOf(c)) {
-      let c = a.getNode(i);
-      if (!c) continue;
-      if (c.group) {
-        l(i, e + 1, h);
-        continue;
-      }
-      let j = b.get(i),
-        k = j?.width ?? c.width,
-        m = j?.height ?? c.height,
-        n = f(i);
-      g.push({
-        id: i,
-        start: {
-          x: j?.x ?? c.x,
-          y: j?.y ?? c.y,
-          width: k,
-          height: m
-        },
-        resizable: d(i),
-        parent: h,
-        ...(n ? {
-          auto: n
-        } : {})
-      }), l(i, e + 1);
+}
+
+// Scales a group's box and every member about the pivot, returning { box, changes }
+export function groupResizeChanges(
+  start: Rect,
+  handle: ResizeHandlePosition,
+  box: Rect,
+  members: readonly GroupResizeMember[],
+  min: number,
+  axes: ResizeAxes = resizeAxesOf(handle),
+  fromCenter = false,
+): { box: Rect; changes: NodeResizeChange[] } {
+  const ratio = (size: number, from: number) =>
+    from > 0 && Number.isFinite(size) ? Math.max(1e-6, size / from) : 1
+  const handleVector = RESIZE_HANDLE_VECTORS[handle]
+  const wanted = {
+    x: ratio(box.width, start.width),
+    y: ratio(box.height, start.height),
+  }
+  const { x: scaleX, y: scaleY } = clampedScales(
+    members,
+    scaledMemberSizes(members, wanted.x, wanted.y, min, axes),
+    handleVector,
+    wanted,
+    axes,
+  )
+  const sizes = scaledMemberSizes(members, scaleX, scaleY, min, axes)
+  const scaledBox = boxWithSizeAtPivot(
+    start,
+    handle,
+    {
+      width: start.width * scaleX,
+      height: start.height * scaleY,
+    },
+    fromCenter,
+  )
+  const { x: pivotX, y: pivotY } = resizePivotOf(handle, fromCenter)
+  const changes: NodeResizeChange[] = []
+  const memberScales = new Map<NodeId, Point>()
+  for (const member of members) {
+    const { start: memberStart, origin } = member
+    const size = sizes.get(member.id)
+    memberScales.set(member.id, {
+      x: size && memberStart.width ? size.width / memberStart.width : 1,
+      y: size && memberStart.height ? size.height / memberStart.height : 1,
+    })
+    const parentScale = member.parent === undefined ? undefined : memberScales.get(member.parent)
+    const scale = origin
+      ? {
+          x: scaleX,
+          y: scaleY,
+        }
+      : (parentScale ?? {
+          x: scaleX,
+          y: scaleY,
+        })
+    const shift = origin
+      ? {
+          x: scaledBox.x - origin.x,
+          y: scaledBox.y - origin.y,
+        }
+      : {
+          x: 0,
+          y: 0,
+        }
+    const relative = origin
+      ? {
+          x: origin.x + memberStart.x - start.x,
+          y: origin.y + memberStart.y - start.y,
+        }
+      : {
+          x: memberStart.x,
+          y: memberStart.y,
+        }
+    const change: NodeResizeChange = {
+      id: member.id,
+      x: scaledCoordinate(shift.x, relative.x, scale.x, memberStart.width, size?.width, pivotX),
+      y: scaledCoordinate(shift.y, relative.y, scale.y, memberStart.height, size?.height, pivotY),
     }
-  };
-  for (let a of c) l(a, 0);
+    if (size) {
+      const kept = autoSizeKept(member.auto, axes)
+      if (!kept.width) change.width = size.width
+      if (!kept.height) change.height = size.height
+    }
+    changes.push(change)
+  }
+  return {
+    box: scaledBox,
+    changes,
+  }
+}
+
+// One coordinate of a scaled member, correcting for a clamped size
+function scaledCoordinate(
+  shift: number,
+  start: number,
+  scale: number,
+  startSize: number | undefined,
+  scaledSize: number | undefined,
+  pivot: number,
+): number {
+  const wantedSize = (startSize ?? 0) * scale
+  return shift + start * scale + pivot * (wantedSize - (scaledSize ?? wantedSize))
+}
+
+// Node ids from a set that have no ancestor in the set
+export function withoutDescendants(store: Store, ids: Iterable<NodeId>): NodeId[] {
+  const known = [...ids].filter((id) => store.getNode(id))
+  const knownSet = new Set(known)
+  return known.filter((id) => {
+    let ancestorId = store.getNode(id)?.parentId
+    for (let depth = 0; ancestorId !== undefined && depth <= 64; depth++) {
+      if (knownSet.has(ancestorId)) return false
+      ancestorId = store.getNode(ancestorId)?.parentId
+    }
+    return true
+  })
+}
+
+// Start state for resizing groups: the union box and every member (recursively) with start, origin, parent and auto flags
+export function collectGroupResize(
+  store: Store,
+  held: LiveOverridesStore,
+  ids: readonly NodeId[],
+  isResizable: (id: NodeId) => boolean,
+  measuredSizeOf: (id: NodeId) => Size | undefined,
+  autoOf: (id: NodeId) => AutoSizeFlags | undefined = () => undefined,
+): { box: Rect; nodes: GroupResizeMember[] } | null {
+  const members: GroupResizeMember[] = []
+  let left = 1 / 0
+  let top = 1 / 0
+  let right = -1 / 0
+  let bottom = -1 / 0
+  for (const id of ids) {
+    const node = store.getNode(id)
+    if (!node) continue
+    const change = held.get(id)
+    const measured = measuredSizeOf(id)
+    const width = change?.width ?? node.width ?? measured?.width
+    const height = change?.height ?? node.height ?? measured?.height
+    if (width === undefined || height === undefined) return null
+    const start = {
+      x: change?.x ?? node.x,
+      y: change?.y ?? node.y,
+      width,
+      height,
+    }
+    const origin = liveContentOriginOf(store, held, node.parentId)
+    if (!origin) return null
+    const auto = autoOf(id)
+    members.push({
+      id,
+      start,
+      origin,
+      resizable: true,
+      ...(auto ? { auto } : {}),
+    })
+    left = Math.min(left, origin.x + start.x)
+    top = Math.min(top, origin.y + start.y)
+    right = Math.max(right, origin.x + start.x + width)
+    bottom = Math.max(bottom, origin.y + start.y + height)
+  }
+  if (members.length === 0) return null
+  const collectNested = (parentId: NodeId, depth: number, memberParentId: NodeId = parentId) => {
+    if (depth > 64) return
+    for (const childId of store.childrenOf(parentId)) {
+      const child = store.getNode(childId)
+      if (!child) continue
+      if (child.group) {
+        collectNested(childId, depth + 1, memberParentId)
+        continue
+      }
+      const change = held.get(childId)
+      const width = change?.width ?? child.width
+      const height = change?.height ?? child.height
+      const auto = autoOf(childId)
+      members.push({
+        id: childId,
+        start: {
+          x: change?.x ?? child.x,
+          y: change?.y ?? child.y,
+          width,
+          height,
+        },
+        resizable: isResizable(childId),
+        parent: memberParentId,
+        ...(auto ? { auto } : {}),
+      })
+      collectNested(childId, depth + 1)
+    }
+  }
+  for (const id of ids) collectNested(id, 0)
   return {
     box: {
-      x: h,
-      y: i,
-      width: j - h,
-      height: k - i
+      x: left,
+      y: top,
+      width: right - left,
+      height: bottom - top,
     },
-    nodes: g
-  };
+    nodes: members,
+  }
 }

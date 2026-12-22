@@ -2,83 +2,109 @@
 import { isValidElement } from "react"
 import { plainValueEqual } from "../motion/edge-compare"
 
+/** The first difference between two props objects: where it is, and whether only an identity changed. */
+export interface ChangedProp {
+  path: string
+  identity: boolean
+}
+
 // True when two differing prop values are both functions or deep-equal objects (a re-render caused only by identity)
-function isIdentityOnlyChange(a, b) {
-  return "function" == typeof a && "function" == typeof b || "object" == typeof a && null !== a && "object" == typeof b && null !== b && plainValueEqual(a, b);
+function isIdentityOnlyChange(a: unknown, b: unknown): boolean {
+  return (
+    (typeof a === "function" && typeof b === "function") ||
+    (typeof a === "object" &&
+      a !== null &&
+      typeof b === "object" &&
+      b !== null &&
+      plainValueEqual(a, b))
+  )
 }
-// Structural props comparison for memo: deep-compares listed keys, walks `children` elements (64 steps); returns {path, identity} of the first difference or null
-export function findChangedProp(a, b, d) {
-  let e = Object.keys(a);
-  if (e.length !== Object.keys(b).length) return {
-    path: "props",
-    identity: false
-  };
-  for (let f of e) {
-    if (!(f in b)) return {
-      path: "props",
-      identity: false
-    };
-    if ("children" === f) {
-      let d = function a(b, d, e, f) {
-        if (Object.is(b, d)) return null;
-        if (--e.n < 0) return {
-          path: f,
-          identity: false
-        };
-        if (Array.isArray(b) && Array.isArray(d)) {
-          if (b.length !== d.length) return {
-            path: f,
-            identity: false
-          };
-          for (let c = 0; c < b.length; c++) {
-            let g = a(b[c], d[c], e, `${f}[${c}]`);
-            if (g) return g;
-          }
-          return null;
-        }
-        if (isValidElement(b) && isValidElement(d)) {
-          if (b.type !== d.type || b.key !== d.key) return {
-            path: f,
-            identity: false
-          };
-          let c = b.props,
-            g = d.props,
-            h = Object.keys(c);
-          if (h.length !== Object.keys(g).length) return {
-            path: f,
-            identity: false
-          };
-          let i = "string" == typeof b.type ? b.type : b.type.displayName ?? b.type.name ?? "Component";
-          for (let b of h) if ("children" === b) {
-            let d = a(c[b], g[b], e, `${f} <${i}>`);
-            if (d) return d;
-          } else if (!Object.is(c[b], g[b])) return {
-            path: `prop \`${b}\` of <${i}>`,
-            identity: isIdentityOnlyChange(c[b], g[b])
-          };
-          return null;
-        }
-        return {
-          path: f,
-          identity: false
-        };
-      }(a[f], b[f], {
-        n: 64
-      }, "children");
-      if (d) return d;
-    } else if (d.includes(f)) {
-      if (!plainValueEqual(a[f], b[f])) return {
-        path: `prop \`${f}\``,
-        identity: false
-      };
-    } else if (!Object.is(a[f], b[f])) return {
-      path: `prop \`${f}\``,
-      identity: isIdentityOnlyChange(a[f], b[f])
-    };
+
+// Display name of an element's type for the difference path
+function elementTypeName(type: unknown): string {
+  if (typeof type === "string") return type
+  const component = type as { displayName?: string; name?: string }
+  return component.displayName ?? component.name ?? "Component"
+}
+
+// Walks two `children` values (arrays and elements, `budget.n` steps) and returns the first difference, or null
+function findChangedChild(
+  prev: unknown,
+  next: unknown,
+  budget: { n: number },
+  path: string,
+): ChangedProp | null {
+  if (Object.is(prev, next)) return null
+  if (--budget.n < 0) return { path, identity: false }
+  if (Array.isArray(prev) && Array.isArray(next)) {
+    if (prev.length !== next.length) return { path, identity: false }
+    for (let index = 0; index < prev.length; index++) {
+      const changed = findChangedChild(prev[index], next[index], budget, `${path}[${index}]`)
+      if (changed) return changed
+    }
+    return null
   }
-  return null;
+  if (isValidElement(prev) && isValidElement(next)) {
+    if (prev.type !== next.type || prev.key !== next.key) return { path, identity: false }
+    const prevProps = prev.props as Record<string, unknown>
+    const nextProps = next.props as Record<string, unknown>
+    const keys = Object.keys(prevProps)
+    if (keys.length !== Object.keys(nextProps).length) return { path, identity: false }
+    const typeName = elementTypeName(prev.type)
+    for (const key of keys) {
+      if (key === "children") {
+        const changed = findChangedChild(
+          prevProps[key],
+          nextProps[key],
+          budget,
+          `${path} <${typeName}>`,
+        )
+        if (changed) return changed
+      } else if (!Object.is(prevProps[key], nextProps[key])) {
+        return {
+          path: `prop \`${key}\` of <${typeName}>`,
+          identity: isIdentityOnlyChange(prevProps[key], nextProps[key]),
+        }
+      }
+    }
+    return null
+  }
+  return { path, identity: false }
 }
-// (displayName, deepKeys) => React.memo arePropsEqual built on findChangedProp
-export function memoComparator(a, b) {
-  return (a, c) => !findChangedProp(a, c, b);
+
+// Structural props comparison for memo: deep-compares listed keys, walks `children` elements (64 steps); returns {path, identity} of the first difference or null
+export function findChangedProp<P extends object>(
+  prevProps: P,
+  nextProps: P,
+  deepKeys: readonly string[],
+): ChangedProp | null {
+  const prev = prevProps as Record<string, unknown>
+  const next = nextProps as Record<string, unknown>
+  const keys = Object.keys(prev)
+  if (keys.length !== Object.keys(next).length) return { path: "props", identity: false }
+  for (const key of keys) {
+    if (!(key in next)) return { path: "props", identity: false }
+    if (key === "children") {
+      const changed = findChangedChild(prev[key], next[key], { n: 64 }, "children")
+      if (changed) return changed
+    } else if (deepKeys.includes(key)) {
+      if (!plainValueEqual(prev[key], next[key])) {
+        return { path: `prop \`${key}\``, identity: false }
+      }
+    } else if (!Object.is(prev[key], next[key])) {
+      return {
+        path: `prop \`${key}\``,
+        identity: isIdentityOnlyChange(prev[key], next[key]),
+      }
+    }
+  }
+  return null
+}
+
+// (displayName, deepKeys) => React.memo arePropsEqual built on findChangedProp; displayName fed a stripped development warning
+export function memoComparator<P extends object>(
+  displayName: string,
+  deepKeys: readonly string[],
+): (prev: Readonly<P>, next: Readonly<P>) => boolean {
+  return (prev, next) => !findChangedProp(prev, next, deepKeys)
 }

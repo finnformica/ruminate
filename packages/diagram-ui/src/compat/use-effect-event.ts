@@ -15,5 +15,6 @@ export function useEffectEvent<T extends (...args: any[]) => any>(fn: T): T {
   useLayoutEffect(() => {
     ref.current = fn
   })
-  return useCallback(((...args: Parameters<T>) => ref.current(...args)) as T, [])
+  const stable = useCallback((...args: Parameters<T>) => ref.current(...args), [])
+  return stable as T
 }

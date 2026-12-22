@@ -1,286 +1,410 @@
 // Ported from diagram-ui's docs-site bundle (module 80391). See README.md.
 import { nodeCenter } from "../motion/path-builder"
-import { arcCenterOf, arcTangentAt, pointAdd, pointDistance, pointNormalize, pointScale, pointSub } from "../motion/path-geometry"
-import { borderDistanceAlong, edgeEndOrigin, insideLinesOf, resolveEdgeEnd, selfLoopRoute, sideAlignedEnd, withInsideParts } from "./edge-ends"
+import {
+  arcCenterOf,
+  arcTangentAt,
+  pointAdd,
+  pointDistance,
+  pointNormalize,
+  pointScale,
+  pointSub,
+} from "../motion/path-geometry"
+import type { NodeGeometry, Point, ResolvedEnd, Segment } from "../types"
+import {
+  borderDistanceAlong,
+  edgeEndOrigin,
+  insideLinesOf,
+  resolveEdgeEnd,
+  selfLoopRoute,
+  sideAlignedEnd,
+  withInsideParts,
+  type InsideParts,
+  type ResolvedEdgeEnd,
+  type SelfLoop,
+} from "./edge-ends"
 import { ROUTE_EPSILON, axisDirection } from "./orthogonal-route"
-import { isFreeEndGeometry } from "./path-config"
+import {
+  isFreeEndGeometry,
+  type CrossFlags,
+  type EdgeEndOverrides,
+  type EdgePath,
+  type MarkerLengths,
+  type SpreadSlot,
+} from "./path-config"
 import { pointsToSegments, resolvedEndOf, runCustomRoute, segmentEndPoint } from "./path-data"
-import { controlPointsOf, cubicToSegments, cutSegmentsAtNodes, endOnBorderAt, polylineSegmentsWithGaps, reverseCubic, trimCubicStart } from "./path-segments"
+import {
+  controlPointsOf,
+  cubicToSegments,
+  cutSegmentsAtNodes,
+  endOnBorderAt,
+  polylineSegmentsWithGaps,
+  reverseCubic,
+  trimCubicStart,
+} from "./path-segments"
 import { routeSmoothStep } from "./smooth-step-route"
 
+/** The whole route of one edge: its ends, its segments and the parts inside the nodes. */
+export interface RoutedEdge {
+  from: ResolvedEnd
+  to: ResolvedEnd
+  segments: Segment[]
+  inside?: InsideParts
+}
+
+/** Both ends of an edge resolved, the points the route passes through and which ends cross their node. */
+export interface ResolvedEdgeEnds {
+  a: ResolvedEdgeEnd
+  b: ResolvedEdgeEnd
+  via: readonly Point[]
+  cross: CrossFlags
+}
+
+/** A smoothStep end aimed at its first (or last) given point: the resolved end and the corner the route turns at. */
+interface EndTowardPoint {
+  info: ResolvedEdgeEnd
+  corner: Point
+}
+
 // routeEdge(path, fromNode, toNode, markerLengths {start,end}, spread, endOverrides, withMarkerGaps=true) -> { from, to, segments, inside? }: the whole route of one edge
-export function routeEdge(a, b, c, d = {}, e, f = {}, g = true) {
-  let h = d.start ?? 0,
-    i = d.end ?? 0,
-    j = (a.fromGap ?? 0) + (g ? h : 0),
-    k = (a.toGap ?? 0) + (g ? i : 0),
-    {
-      a: l,
-      b: m,
-      via: n,
-      cross: o
-    } = resolveEdgeEnds(a, b, c, e, f, d),
-    p = selfLoopRoute(a, l, m, n);
-  if (p) return function (a, b, c, d) {
-    let {
-      from: e,
-      to: f,
-      points: g
-    } = b;
-    if ("bezier" === a.type) {
-      let a = [e.point, pointAdd(e.point, pointScale(e.normal, 32)), pointAdd(f.point, pointScale(f.normal, 32)), f.point];
-      return c && (a = trimCubicStart(a, c)), d && (a = reverseCubic(trimCubicStart(reverseCubic(a), d))), {
-        from: e,
-        to: f,
-        segments: cubicToSegments(a)
-      };
-    }
-    let h = 0;
-    return "smoothStep" === a.type ? h = a.radius ?? 8 : "polyline" === a.type && (h = a.radius ?? 0), {
-      from: e,
-      to: f,
-      segments: polylineSegmentsWithGaps(g, c, d, h)
-    };
-  }(a, p, j, k);
-  if ("bezier" === a.type) return function (a, b, c, d, e) {
-    let f = resolvedEndOf(a).point,
-      g = resolvedEndOf(b).point,
-      h = 2 * c * pointDistance(f, g),
+export function routeEdge(
+  path: EdgePath,
+  fromNode: NodeGeometry,
+  toNode: NodeGeometry,
+  markerLengths: MarkerLengths = {},
+  spread: SpreadSlot | undefined,
+  overrides: EdgeEndOverrides = {},
+  withMarkerGaps = true,
+): RoutedEdge {
+  const startMarker = markerLengths.start ?? 0
+  const endMarker = markerLengths.end ?? 0
+  const startGap = (path.fromGap ?? 0) + (withMarkerGaps ? startMarker : 0)
+  const endGap = (path.toGap ?? 0) + (withMarkerGaps ? endMarker : 0)
+  const {
+    a: from,
+    b: to,
+    via,
+    cross,
+  } = resolveEdgeEnds(path, fromNode, toNode, spread, overrides, markerLengths)
+  const loop = selfLoopRoute(path, from, to, via)
+  if (loop) return selfLoopSegments(path, loop, startGap, endGap)
+  if (path.type === "bezier") return routeBezier(from, to, path.curvature ?? 0.25, startGap, endGap)
+  if (path.type === "custom") {
+    const { segments, inside } = cutSegmentsAtNodes(runCustomRoute(path, from, to), from, to)
+    return withInsideParts(customRouteEnds(segments, fromNode, startGap, endGap), inside)
+  }
+  if (path.type === "smoothStep") {
+    const route = routeSmoothStep(
+      path,
+      from,
+      to,
+      via,
+      startGap,
+      endGap,
+      withMarkerGaps ? { start: 0, end: 0 } : { start: startMarker, end: endMarker },
+      cross,
+    )
+    return withInsideParts(
       {
-        segments: i,
-        inside: j
-      } = cutSegmentsAtNodes(cubicToSegments([f, pointAdd(f, pointScale(a.end.normal, h)), pointAdd(g, pointScale(b.end.normal, h)), g]), a, b),
-      [k, l] = i,
-      m = [segmentEndPoint(k), ...controlPointsOf(l), segmentEndPoint(l)],
-      n = a.cut ? endOnBorderAt(a, m[0]) : a.end,
-      o = b.cut ? endOnBorderAt(b, m[3]) : b.end;
-    return d && (m = trimCubicStart(m, d)), e && (m = reverseCubic(trimCubicStart(reverseCubic(m), e))), withInsideParts({
-      from: n,
-      to: o,
-      segments: cubicToSegments(m)
-    }, j);
-  }(l, m, a.curvature ?? 0.25, j, k);
-  if ("custom" === a.type) {
-    let {
-      segments: c,
-      inside: d
-    } = cutSegmentsAtNodes(runCustomRoute(a, l, m), l, m);
-    return withInsideParts(function (a, b, c, d) {
-      let e = a.map(a => ({
-          ...a
-        })),
-        f = e[0],
-        g = e[1],
-        h = e[e.length - 1];
-      if (!f || !g || !h) {
-        let a = f ? segmentEndPoint(f) : nodeCenter(b);
-        return {
-          from: {
-            point: a,
-            normal: {
-              x: 1,
-              y: 0
-            }
-          },
-          to: {
-            point: a,
-            normal: {
-              x: -1,
-              y: 0
-            }
-          },
-          segments: e
-        };
-      }
-      let i = segmentEndPoint(f),
-        j = e[e.length - 2],
-        k = segmentEndPoint(h),
-        l = pointNormalize(pointSub(function (a, b) {
-          switch (a.type) {
-            case "Q":
-            case "C":
-              return {
-                x: a.x1,
-                y: a.y1
-              };
-            case "A":
-              {
-                let c = arcCenterOf(b, a);
-                return c ? pointAdd(b, arcTangentAt(c, c.start)) : segmentEndPoint(a);
-              }
-            default:
-              return segmentEndPoint(a);
-          }
-        }(g, i), i)) ?? pointNormalize(pointSub(segmentEndPoint(g), i)) ?? {
-          x: 1,
-          y: 0
-        },
-        m = pointNormalize(pointSub(k, function (a, b) {
-          switch (a.type) {
-            case "Q":
-              return {
-                x: a.x1,
-                y: a.y1
-              };
-            case "C":
-              return {
-                x: a.x2,
-                y: a.y2
-              };
-            case "A":
-              {
-                let c = arcCenterOf(b, a);
-                return c ? pointSub(segmentEndPoint(a), arcTangentAt(c, c.start + c.sweep)) : b;
-              }
-            default:
-              return b;
-          }
-        }(h, segmentEndPoint(j)))) ?? pointNormalize(pointSub(k, segmentEndPoint(j))) ?? {
-          x: 1,
-          y: 0
-        },
-        n = {
-          from: {
-            point: i,
-            normal: l
-          },
-          to: {
-            point: k,
-            normal: pointScale(m, -1)
-          },
-          segments: e
-        };
-      if (c) {
-        let a = pointAdd(i, pointScale(l, c));
-        e[0] = {
-          ...f,
-          x: a.x,
-          y: a.y
-        };
-      }
-      if (d) {
-        let a = pointSub(k, pointScale(m, d));
-        e[e.length - 1] = {
-          ...h,
-          x: a.x,
-          y: a.y
-        };
-      }
-      return n;
-    }(c, b, j, k), d);
+        from: route.a.end,
+        to: route.b.end,
+        segments: pointsToSegments(route.points, path.radius ?? 8),
+      },
+      insideLinesOf(route.a, route.b),
+    )
   }
-  if ("smoothStep" === a.type) {
-    let b = routeSmoothStep(a, l, m, n, j, k, g ? {
-      start: 0,
-      end: 0
-    } : {
-      start: h,
-      end: i
-    }, o);
-    return withInsideParts({
-      from: b.a.end,
-      to: b.b.end,
-      segments: pointsToSegments(b.points, a.radius ?? 8)
-    }, insideLinesOf(b.a, b.b));
-  }
-  let q = polylineSegmentsWithGaps([l.end.point, ...n, m.end.point], j, k, "polyline" === a.type ? a.radius ?? 0 : 0);
-  return withInsideParts({
-    from: l.end,
-    to: m.end,
-    segments: q
-  }, insideLinesOf(l, m));
+  const segments = polylineSegmentsWithGaps(
+    [from.end.point, ...via, to.end.point],
+    startGap,
+    endGap,
+    path.type === "polyline" ? (path.radius ?? 0) : 0,
+  )
+  return withInsideParts({ from: from.end, to: to.end, segments }, insideLinesOf(from, to))
 }
+
+// A self-loop's segments: a cubic out of and back into the node for a bezier, else its points with the path's corner radius, both trimmed by the gaps
+function selfLoopSegments(
+  path: EdgePath,
+  loop: SelfLoop,
+  startGap: number,
+  endGap: number,
+): RoutedEdge {
+  const { from, to, points } = loop
+  if (path.type === "bezier") {
+    let cubic: Point[] = [
+      from.point,
+      pointAdd(from.point, pointScale(from.normal, 32)),
+      pointAdd(to.point, pointScale(to.normal, 32)),
+      to.point,
+    ]
+    if (startGap) cubic = trimCubicStart(cubic, startGap)
+    if (endGap) cubic = reverseCubic(trimCubicStart(reverseCubic(cubic), endGap))
+    return { from, to, segments: cubicToSegments(cubic) }
+  }
+  let radius = 0
+  if (path.type === "smoothStep") radius = path.radius ?? 8
+  else if (path.type === "polyline") radius = path.radius ?? 0
+  return { from, to, segments: polylineSegmentsWithGaps(points, startGap, endGap, radius) }
+}
+
+// A bezier between the ends: controls along the normals by curvature × distance, cut at the nodes' borders, then trimmed by the gaps
+function routeBezier(
+  from: ResolvedEdgeEnd,
+  to: ResolvedEdgeEnd,
+  curvature: number,
+  startGap: number,
+  endGap: number,
+): RoutedEdge {
+  const start = resolvedEndOf(from).point
+  const end = resolvedEndOf(to).point
+  const pull = 2 * curvature * pointDistance(start, end)
+  const { segments, inside } = cutSegmentsAtNodes(
+    cubicToSegments([
+      start,
+      pointAdd(start, pointScale(from.end.normal, pull)),
+      pointAdd(end, pointScale(to.end.normal, pull)),
+      end,
+    ]),
+    from,
+    to,
+  )
+  const [moveTo, curve] = segments
+  let cubic: Point[] = [segmentEndPoint(moveTo), ...controlPointsOf(curve), segmentEndPoint(curve)]
+  const fromEnd = from.cut ? endOnBorderAt(from, cubic[0]) : from.end
+  const toEnd = to.cut ? endOnBorderAt(to, cubic[3]) : to.end
+  if (startGap) cubic = trimCubicStart(cubic, startGap)
+  if (endGap) cubic = reverseCubic(trimCubicStart(reverseCubic(cubic), endGap))
+  return withInsideParts({ from: fromEnd, to: toEnd, segments: cubicToSegments(cubic) }, inside)
+}
+
+// The ends of a custom route from its segments: their points and tangents, with the first and last segment moved in by the gaps
+function customRouteEnds(
+  routeSegments: readonly Segment[],
+  fromNode: NodeGeometry,
+  startGap: number,
+  endGap: number,
+): RoutedEdge {
+  const segments: Segment[] = routeSegments.map((segment) => ({ ...segment }))
+  const first = segments[0]
+  const second = segments[1]
+  const last = segments[segments.length - 1]
+  if (!first || !second || !last) {
+    const point = first ? segmentEndPoint(first) : nodeCenter(fromNode)
+    return {
+      from: { point, normal: { x: 1, y: 0 } },
+      to: { point, normal: { x: -1, y: 0 } },
+      segments,
+    }
+  }
+  const start = segmentEndPoint(first)
+  const beforeLast = segments[segments.length - 2]
+  const end = segmentEndPoint(last)
+  const startTangent = pointNormalize(pointSub(startTangentPoint(second, start), start)) ??
+    pointNormalize(pointSub(segmentEndPoint(second), start)) ?? { x: 1, y: 0 }
+  const endTangent = pointNormalize(
+    pointSub(end, endTangentPoint(last, segmentEndPoint(beforeLast))),
+  ) ??
+    pointNormalize(pointSub(end, segmentEndPoint(beforeLast))) ?? { x: 1, y: 0 }
+  const route: RoutedEdge = {
+    from: { point: start, normal: startTangent },
+    to: { point: end, normal: pointScale(endTangent, -1) },
+    segments,
+  }
+  if (startGap) {
+    const moved = pointAdd(start, pointScale(startTangent, startGap))
+    segments[0] = { ...first, x: moved.x, y: moved.y }
+  }
+  if (endGap) {
+    const moved = pointSub(end, pointScale(endTangent, endGap))
+    segments[segments.length - 1] = { ...last, x: moved.x, y: moved.y }
+  }
+  return route
+}
+
+// The point a segment heads towards as it leaves its start: the first control, or along an arc's tangent
+function startTangentPoint(segment: Segment, start: Point): Point {
+  switch (segment.type) {
+    case "Q":
+    case "C":
+      return { x: segment.x1, y: segment.y1 }
+    case "A": {
+      const arc = arcCenterOf(start, segment)
+      return arc ? pointAdd(start, arcTangentAt(arc, arc.start)) : segmentEndPoint(segment)
+    }
+    default:
+      return segmentEndPoint(segment)
+  }
+}
+
+// The point a segment comes from as it reaches its end: the last control, or back along an arc's tangent
+function endTangentPoint(segment: Segment, previousEnd: Point): Point {
+  switch (segment.type) {
+    case "Q":
+      return { x: segment.x1, y: segment.y1 }
+    case "C":
+      return { x: segment.x2, y: segment.y2 }
+    case "A": {
+      const arc = arcCenterOf(previousEnd, segment)
+      return arc
+        ? pointSub(segmentEndPoint(segment), arcTangentAt(arc, arc.start + arc.sweep))
+        : previousEnd
+    }
+    default:
+      return previousEnd
+  }
+}
+
 // Both ends of an edge (centre/anchor/spread, cut at the border), the via points (smoothStep first/last point replaced by its stub corner) and which ends cross
-export function resolveEdgeEnds(a, b, c, d, e, f = {}) {
-  var g, h, i;
-  let j,
-    k,
-    l,
-    m = "polyline" === a.type || "smoothStep" === a.type ? a.points ?? [] : [],
-    n = d && "polyline" !== a.type && "custom" !== a.type && 0 === m.length ? function (a, b, c, d, e) {
-      if (!(undefined !== d && d > 0) || 0 === e.index || c.fromAnchor || c.toAnchor) return null;
-      let f = nodeCenter(a),
-        g = pointNormalize(pointSub(nodeCenter(b), f));
-      if (!g) return null;
-      let h = {
-          x: -g.y,
-          y: g.x
-        },
-        i = 0.8 * Math.min(borderDistanceAlong(a, h), borderDistanceAlong(b, h)),
-        j = e.half > 0 ? Math.min(d, i / e.half) : d;
-      return pointScale(h, e.index * j);
-    }(b, c, a, a.spread, d) : null,
-    o = e.fromEnd?.point ?? edgeEndOrigin(b, a.fromAnchor, n),
-    p = e.toEnd?.point ?? edgeEndOrigin(c, a.toAnchor, n),
-    q = "smoothStep" === a.type,
-    r = m.length,
-    s = "smoothStep" === a.type ? Math.max(0, a.offset ?? 16) : 0,
-    t = (a.fromGap ?? 0) + (f.start ?? 0),
-    u = (a.toGap ?? 0) + (f.end ?? 0),
-    [v, w] = q ? (g = m, h = a => smoothStepEndTowardPoint(b, o, m[0], a, t, s, !e.from, e.fromEnd), i = a => smoothStepEndTowardPoint(c, p, m[r - 1], a, u, s, !e.to, e.toEnd), j = g.length, k = h(g[1]), l = i(2 === j && k ? k.corner : g[j - 2]), 2 === j && l && (k = h(l.corner)), [k, l]) : [null, null],
-    x = m;
-  if (v || w) {
-    let a = [...m];
-    v && (a[0] = v.corner), w && (a[r - 1] = w.corner), x = a;
+export function resolveEdgeEnds(
+  path: EdgePath,
+  fromNode: NodeGeometry,
+  toNode: NodeGeometry,
+  spread: SpreadSlot | undefined,
+  overrides: EdgeEndOverrides,
+  markerLengths: MarkerLengths = {},
+): ResolvedEdgeEnds {
+  const points: readonly Point[] =
+    path.type === "polyline" || path.type === "smoothStep" ? (path.points ?? []) : []
+  const spreadOffset =
+    spread && path.type !== "polyline" && path.type !== "custom" && points.length === 0
+      ? spreadOffsetOf(fromNode, toNode, path, path.spread, spread)
+      : null
+  const fromOrigin =
+    overrides.fromEnd?.point ?? edgeEndOrigin(fromNode, path.fromAnchor, spreadOffset)
+  const toOrigin = overrides.toEnd?.point ?? edgeEndOrigin(toNode, path.toAnchor, spreadOffset)
+  const isSmoothStep = path.type === "smoothStep"
+  const count = points.length
+  const offset = path.type === "smoothStep" ? Math.max(0, path.offset ?? 16) : 0
+  const startGap = (path.fromGap ?? 0) + (markerLengths.start ?? 0)
+  const endGap = (path.toGap ?? 0) + (markerLengths.end ?? 0)
+  let startToward: EndTowardPoint | null = null
+  let endToward: EndTowardPoint | null = null
+  if (isSmoothStep) {
+    const towardStart = (target: Point | undefined) =>
+      smoothStepEndTowardPoint(
+        fromNode,
+        fromOrigin,
+        points[0],
+        target,
+        startGap,
+        offset,
+        !overrides.from,
+        overrides.fromEnd,
+      )
+    const towardEnd = (target: Point | undefined) =>
+      smoothStepEndTowardPoint(
+        toNode,
+        toOrigin,
+        points[count - 1],
+        target,
+        endGap,
+        offset,
+        !overrides.to,
+        overrides.toEnd,
+      )
+    startToward = towardStart(points[1])
+    endToward = towardEnd(count === 2 && startToward ? startToward.corner : points[count - 2])
+    if (count === 2 && endToward) startToward = towardStart(endToward.corner)
+  }
+  let via = points
+  if (startToward || endToward) {
+    const replaced = [...points]
+    if (startToward) replaced[0] = startToward.corner
+    if (endToward) replaced[count - 1] = endToward.corner
+    via = replaced
   }
   return {
-    a: v ? v.info : resolveEdgeEnd(b, o, m[0] ?? p, !e.from, e.fromEnd, q),
-    b: w ? w.info : resolveEdgeEnd(c, p, m[r - 1] ?? o, !e.to, e.toEnd, q),
-    via: x,
-    cross: {
-      start: !!v,
-      end: !!w
-    }
-  };
+    a: startToward
+      ? startToward.info
+      : resolveEdgeEnd(
+          fromNode,
+          fromOrigin,
+          points[0] ?? toOrigin,
+          !overrides.from,
+          overrides.fromEnd,
+          isSmoothStep,
+        ),
+    b: endToward
+      ? endToward.info
+      : resolveEdgeEnd(
+          toNode,
+          toOrigin,
+          points[count - 1] ?? fromOrigin,
+          !overrides.to,
+          overrides.toEnd,
+          isSmoothStep,
+        ),
+    via,
+    cross: { start: !!startToward, end: !!endToward },
+  }
 }
+
+// The offset of a spread edge from the line between the centres: its slot × the gap, squeezed to 80% of the smaller node's half extent across the line; null when the edge takes no part
+function spreadOffsetOf(
+  fromNode: NodeGeometry,
+  toNode: NodeGeometry,
+  path: EdgePath,
+  spread: number | undefined,
+  slot: SpreadSlot,
+): Point | null {
+  if (
+    !(spread !== undefined && spread > 0) ||
+    slot.index === 0 ||
+    path.fromAnchor ||
+    path.toAnchor
+  ) {
+    return null
+  }
+  const fromCentre = nodeCenter(fromNode)
+  const along = pointNormalize(pointSub(nodeCenter(toNode), fromCentre))
+  if (!along) return null
+  const across = { x: -along.y, y: along.x }
+  const room =
+    0.8 * Math.min(borderDistanceAlong(fromNode, across), borderDistanceAlong(toNode, across))
+  const gap = slot.half > 0 ? Math.min(spread, room / slot.half) : spread
+  return pointScale(across, slot.index * gap)
+}
+
 // A smoothStep end aimed along the axis of its first (or last) given point: the resolved end and the corner the route turns at, or null when the point isn't in line
-function smoothStepEndTowardPoint(a, b, c, d, e, f, g, h) {
-  if (!c || !d) return null;
-  let i = Math.abs(c.x - d.x) < ROUTE_EPSILON;
-  if (i === Math.abs(c.y - d.y) < ROUTE_EPSILON) return null;
-  let j = resolveEdgeEnd(a, b, i ? {
-      x: c.x,
-      y: b.y
-    } : {
-      x: b.x,
-      y: c.y
-    }, g, h, true),
-    {
-      x: k,
-      y: l,
-      width: m,
-      height: n
-    } = a.bounds,
-    o = (i ? m : n) / 2,
-    p = Math.abs((i ? c.x - k : c.y - l) - o) < o + e + ROUTE_EPSILON,
-    q = (j.cut || isFreeEndGeometry(a)) && p;
-  q && (j = resolveEdgeEnd(a, b, d, g, h, true));
-  let {
-      point: r,
-      normal: s
-    } = sideAlignedEnd(j).end,
-    t = axisDirection(s);
-  if ((i ? 0 !== t.x : 0 !== t.y) === q) return null;
-  let u = (d.x - r.x) * t.x + (d.y - r.y) * t.y;
-  if (q && u > e + ROUTE_EPSILON && u < e + f) return {
-    info: j,
-    corner: i ? {
-      x: r.x,
-      y: d.y
-    } : {
-      x: d.x,
-      y: r.y
+function smoothStepEndTowardPoint(
+  node: NodeGeometry,
+  origin: Point,
+  point: Point | undefined,
+  target: Point | undefined,
+  gap: number,
+  offset: number,
+  allowCut: boolean,
+  endOverride: ResolvedEnd | undefined,
+): EndTowardPoint | null {
+  if (!point || !target) return null
+  const vertical = Math.abs(point.x - target.x) < ROUTE_EPSILON
+  if (vertical === Math.abs(point.y - target.y) < ROUTE_EPSILON) return null
+  let info = resolveEdgeEnd(
+    node,
+    origin,
+    vertical ? { x: point.x, y: origin.y } : { x: origin.x, y: point.y },
+    allowCut,
+    endOverride,
+    true,
+  )
+  const { x, y, width, height } = node.bounds
+  const halfExtent = (vertical ? width : height) / 2
+  const overNode =
+    Math.abs((vertical ? point.x - x : point.y - y) - halfExtent) < halfExtent + gap + ROUTE_EPSILON
+  const crosses = (info.cut || isFreeEndGeometry(node)) && overNode
+  if (crosses) info = resolveEdgeEnd(node, origin, target, allowCut, endOverride, true)
+  const { point: endPoint, normal } = sideAlignedEnd(info).end
+  const direction = axisDirection(normal)
+  if ((vertical ? direction.x !== 0 : direction.y !== 0) === crosses) return null
+  const ahead = (target.x - endPoint.x) * direction.x + (target.y - endPoint.y) * direction.y
+  if (crosses && ahead > gap + ROUTE_EPSILON && ahead < gap + offset) {
+    return {
+      info,
+      corner: vertical ? { x: endPoint.x, y: target.y } : { x: target.x, y: endPoint.y },
     }
-  };
-  let v = q ? pointAdd(r, pointScale(t, e + f)) : r;
+  }
+  const stubEnd = crosses ? pointAdd(endPoint, pointScale(direction, gap + offset)) : endPoint
   return {
-    info: j,
-    corner: i ? {
-      x: c.x,
-      y: v.y
-    } : {
-      x: v.x,
-      y: c.y
-    }
-  };
+    info,
+    corner: vertical ? { x: point.x, y: stubEnd.y } : { x: stubEnd.x, y: point.y },
+  }
 }

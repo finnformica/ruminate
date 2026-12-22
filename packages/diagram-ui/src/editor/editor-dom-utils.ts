@@ -1,101 +1,168 @@
 // Ported from diagram-ui's docs-site bundle (module 1668). See README.md.
+import type { Engine } from "../engine/types"
 import { screenToDiagramPoint } from "../motion/geometry"
+import type { ItemId, Point } from "../types"
+
+type Store = Engine["store"]
 
 // requestAnimationFrame with a 16 ms setTimeout fallback
-export let nextFrame = a => {
-  "function" == typeof requestAnimationFrame ? requestAnimationFrame(a) : setTimeout(a, 16);
-};
+export const nextFrame = (callback: () => void): void => {
+  if (typeof requestAnimationFrame === "function") requestAnimationFrame(callback)
+  else setTimeout(callback, 16)
+}
+
+// Re-arms a pending announcement with the callback's result: a Promise holds it until it settles
+type SettledRearm = (result: unknown) => void
+
+export interface SettledAnnouncer {
+  /** Announces `check()`'s message once the store shows the change; `result` is the app callback's return. */
+  when(check: () => string | null, result?: unknown): SettledRearm
+  /** Cancels every pending announcement. */
+  dispose(): void
+}
+
 // when(check, result): announces once the store shows the change (or after 1 s / Promise settle, 10 s cap); dispose() cancels all
-export function settledAnnouncer(a, b) {
-  let c = new Set();
+export function settledAnnouncer(
+  store: Store,
+  announce: (message: string) => void,
+): SettledAnnouncer {
+  const cancels = new Set<() => void>()
   return {
-    when(d, e) {
-      let f,
-        g = false,
-        h = setTimeout(() => k(), 1e4),
-        i = () => {
-          if (g) return;
-          let a = d();
-          null !== a && (b(a), k());
-        },
-        j = a.subscribe(i),
-        k = () => {
-          clearTimeout(f), clearTimeout(h), j(), c.delete(k);
-        },
-        l = () => {
-          c.has(k) && (f = setTimeout(k, 1e3));
-        },
-        m = a => {
-          clearTimeout(f), "function" != typeof a?.then ? l() : (g = true, a.then(() => {
-            g = false, c.has(k) && (i(), l());
-          }, () => k()));
-        };
-      return c.add(k), m(e), m;
+    when(check, result) {
+      let graceTimer: ReturnType<typeof setTimeout> | undefined
+      let awaitingPromise = false
+      const capTimer = setTimeout(() => cancel(), 1e4)
+      const tryAnnounce = () => {
+        if (awaitingPromise) return
+        const message = check()
+        if (message !== null) {
+          announce(message)
+          cancel()
+        }
+      }
+      const unsubscribe = store.subscribe(tryAnnounce)
+      const cancel = () => {
+        clearTimeout(graceTimer)
+        clearTimeout(capTimer)
+        unsubscribe()
+        cancels.delete(cancel)
+      }
+      const armGrace = () => {
+        if (cancels.has(cancel)) graceTimer = setTimeout(cancel, 1e3)
+      }
+      const rearm: SettledRearm = (value) => {
+        clearTimeout(graceTimer)
+        const thenable = value as PromiseLike<unknown> | null | undefined
+        if (typeof thenable?.then !== "function") {
+          armGrace()
+        } else {
+          awaitingPromise = true
+          thenable.then(
+            () => {
+              awaitingPromise = false
+              if (cancels.has(cancel)) {
+                tryAnnounce()
+                armGrace()
+              }
+            },
+            () => cancel(),
+          )
+        }
+      }
+      cancels.add(cancel)
+      rearm(result)
+      return rearm
     },
     dispose() {
-      for (let a of [...c]) a();
-    }
-  };
-}
-// WeakMap of element to its current data-pending token
-let pendingMarks = new WeakMap();
-// Sets data-pending on an item's element (by id from the items map); returns the clear function
-export function markItemPending(a, b) {
-  return markElementPending(a.get(b));
-}
-// Sets data-pending on an element; returns a clear that only removes its own mark
-export function markElementPending(a) {
-  let b = {};
-  return a?.setAttribute("data-pending", ""), a && pendingMarks.set(a, b), () => {
-    a && pendingMarks.get(a) === b && (pendingMarks.delete(a), a.removeAttribute("data-pending"));
-  };
-}
-// Captures dragstart and selectstart on window while a predicate holds; returns the remover
-export function suppressNativeDrag(a) {
-  let b = b => {
-    ("dragstart" === b.type || a()) && b.preventDefault();
-  };
-  return window.addEventListener("dragstart", b, true), window.addEventListener("selectstart", b, true), () => {
-    window.removeEventListener("dragstart", b, true), window.removeEventListener("selectstart", b, true);
-  };
-}
-// Capturing window keydown listener for Escape; returns the remover
-export function onEscapeCapture(a) {
-  let b = b => {
-    "Escape" === b.key && (b.preventDefault(), b.stopPropagation(), a(b));
-  };
-  return window.addEventListener("keydown", b, true), () => window.removeEventListener("keydown", b, true);
-}
-// From a pointer event: function giving { pointer, delta } in diagram units for later events, with `.at` the start point
-export function diagramPointerTracker(a, b) {
-  let c = a.viewportElement.current?.getBoundingClientRect(),
-    {
-      x: d,
-      y: e
-    } = c ? {
-      x: c.left,
-      y: c.top
-    } : {
-      x: 0,
-      y: 0
+      for (const cancel of [...cancels]) cancel()
     },
-    f = screenToDiagramPoint(a.viewport.get(), {
-      x: b.clientX - d,
-      y: b.clientY - e
-    });
-  return Object.assign(b => {
-    let c;
-    return {
-      pointer: c = screenToDiagramPoint(a.viewport.get(), {
-        x: b.clientX - d,
-        y: b.clientY - e
-      }),
-      delta: {
-        x: c.x - f.x,
-        y: c.y - f.y
+  }
+}
+
+// WeakMap of element to its current data-pending token
+const pendingMarks = new WeakMap<Element, object>()
+
+// Sets data-pending on an item's element (by id from the items map); returns the clear function
+export function markItemPending(
+  items: { get(id: ItemId): Element | undefined },
+  id: ItemId,
+): () => void {
+  return markElementPending(items.get(id))
+}
+
+// Sets data-pending on an element; returns a clear that only removes its own mark
+export function markElementPending(element: Element | null | undefined): () => void {
+  const token = {}
+  element?.setAttribute("data-pending", "")
+  if (element) pendingMarks.set(element, token)
+  return () => {
+    if (element && pendingMarks.get(element) === token) {
+      pendingMarks.delete(element)
+      element.removeAttribute("data-pending")
+    }
+  }
+}
+
+// Captures dragstart and selectstart on window while a predicate holds; returns the remover
+export function suppressNativeDrag(shouldSuppress: () => boolean): () => void {
+  const listener = (event: Event) => {
+    if (event.type === "dragstart" || shouldSuppress()) event.preventDefault()
+  }
+  window.addEventListener("dragstart", listener, true)
+  window.addEventListener("selectstart", listener, true)
+  return () => {
+    window.removeEventListener("dragstart", listener, true)
+    window.removeEventListener("selectstart", listener, true)
+  }
+}
+
+// Capturing window keydown listener for Escape; returns the remover
+export function onEscapeCapture(onEscape: (event: KeyboardEvent) => void): () => void {
+  const listener = (event: KeyboardEvent) => {
+    if (event.key === "Escape") {
+      event.preventDefault()
+      event.stopPropagation()
+      onEscape(event)
+    }
+  }
+  window.addEventListener("keydown", listener, true)
+  return () => window.removeEventListener("keydown", listener, true)
+}
+
+// What a pointer event is in diagram units: where the pointer is and how far it moved from the start
+export interface DiagramPointerTracker {
+  (event: { clientX: number; clientY: number }): { pointer: Point; delta: Point }
+  /** Where the tracked gesture started, in diagram units. */
+  at: Point
+}
+
+// From a pointer event: function giving { pointer, delta } in diagram units for later events, with `.at` the start point
+export function diagramPointerTracker(
+  engine: Pick<Engine, "viewport" | "viewportElement">,
+  event: { clientX: number; clientY: number },
+): DiagramPointerTracker {
+  const viewportRect = engine.viewportElement.current?.getBoundingClientRect()
+  const { x: left, y: top } = viewportRect
+    ? { x: viewportRect.left, y: viewportRect.top }
+    : { x: 0, y: 0 }
+  const start = screenToDiagramPoint(engine.viewport.get(), {
+    x: event.clientX - left,
+    y: event.clientY - top,
+  })
+  return Object.assign(
+    (later: { clientX: number; clientY: number }) => {
+      const pointer = screenToDiagramPoint(engine.viewport.get(), {
+        x: later.clientX - left,
+        y: later.clientY - top,
+      })
+      return {
+        pointer,
+        delta: {
+          x: pointer.x - start.x,
+          y: pointer.y - start.y,
+        },
       }
-    };
-  }, {
-    at: f
-  });
+    },
+    { at: start },
+  )
 }

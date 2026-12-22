@@ -1,84 +1,140 @@
-const factory = (a) => {
-  var b = a.i(64e3),
-    c = a.i(40663),
-    d = a.i(25715);
-  let e = (a) => Math.min(1, Math.max(0, a));
-  function f(a, b) {
-    let c = a.query.bounds(b);
-    return c && c.width > 0 && c.height > 0 ? c : void 0;
+// Ported from diagram-ui's docs-site bundle (module 41078, diagram-ui/modifiers). See README.md.
+import { resolveAnchor } from "../geometry/anchor"
+import { shapeGeometryOf } from "../shapes/shape-geometry"
+import type {
+  Anchor,
+  ConnectContext,
+  ConnectEnd,
+  ConnectModifier,
+  NodeId,
+  Point,
+  Rect,
+  ResolvedAnchor,
+} from "../types"
+import { isNumberKind } from "../util/number-guards"
+
+/** A node end: the one kind the connect modifiers move. */
+type NodeEnd = Extract<ConnectEnd, { kind: "node" }>
+
+// A fraction kept within the node's box.
+const clamp01 = (value: number): number => Math.min(1, Math.max(0, value))
+
+// The target node's bounds, when it has a size.
+function targetBoundsOf(context: ConnectContext, id: NodeId): Rect | undefined {
+  const bounds = context.query.bounds(id)
+  return bounds && bounds.width > 0 && bounds.height > 0 ? bounds : undefined
+}
+
+// Where the end is on the node, as fractions of its box: its anchor, else the pointer; undefined by keyboard.
+function endAnchorOf(end: NodeEnd, context: ConnectContext, bounds: Rect): Point | undefined {
+  if (end.anchor) return end.anchor
+  const pointer = context.pointer
+  if (pointer)
+    return {
+      x: clamp01((pointer.x - bounds.x) / bounds.width),
+      y: clamp01((pointer.y - bounds.y) / bounds.height),
+    }
+}
+
+/**
+ * Moves a node end to the nearest of `points`, anchors on the node's box. With `threshold`, a
+ * distance in screen pixels, only when the nearest point is that close (always by keyboard).
+ * (export F)
+ */
+export function snapToPoints(points: Anchor[], options?: { threshold?: number }): ConnectModifier {
+  const resolved: ResolvedAnchor[] = points.map(resolveAnchor)
+  const rawThreshold = options?.threshold
+  const threshold =
+    rawThreshold === undefined || rawThreshold === Infinity
+      ? Infinity
+      : isNumberKind(rawThreshold, "nonNegative")
+        ? rawThreshold
+        : Infinity
+  return (end, context) => {
+    let nearest: Point | undefined
+    if (end.kind !== "node" || resolved.length === 0) return end
+    const bounds = targetBoundsOf(context, end.target)
+    const anchor = bounds && endAnchorOf(end, context, bounds)
+    if (!bounds || !anchor) return end
+    let nearestDistance = Infinity
+    for (const point of resolved) {
+      const x = point.x + (point.offsetX ?? 0) / bounds.width
+      const y = point.y + (point.offsetY ?? 0) / bounds.height
+      const distance = Math.hypot((x - anchor.x) * bounds.width, (y - anchor.y) * bounds.height)
+      if (distance < nearestDistance) {
+        nearestDistance = distance
+        nearest = { x, y }
+      }
+    }
+    if (!nearest) return end
+    const pointer = context.pointer
+    if (
+      pointer &&
+      threshold !== Infinity &&
+      (end.anchor
+        ? nearestDistance
+        : Math.hypot(
+            bounds.x + nearest.x * bounds.width - pointer.x,
+            bounds.y + nearest.y * bounds.height - pointer.y,
+          )) >
+        threshold / context.zoom
+    )
+      return end
+    return { ...end, anchor: nearest }
   }
-  function g(a, b, c) {
-    if (a.anchor) return a.anchor;
-    let d = b.pointer;
-    if (d) return { x: e((d.x - c.x) / c.width), y: e((d.y - c.y) / c.height) };
-  }
-  a.s([
-    "F",
-    0,
-    function (a, c) {
-      var e;
-      let h = a.map(b.v),
-        i =
-          void 0 === (e = c?.threshold) || 1 / 0 === e
-            ? 1 / 0
-            : (0, d.W)(e, "nonNegative")
-              ? e
-              : 1 / 0;
-      return (a, b) => {
-        let c;
-        if ("node" !== a.kind || 0 === h.length) return a;
-        let d = f(b, a.target),
-          e = d && g(a, b, d);
-        if (!d || !e) return a;
-        let j = 1 / 0;
-        for (let a of h) {
-          let b = a.x + (a.offsetX ?? 0) / d.width,
-            f = a.y + (a.offsetY ?? 0) / d.height,
-            g = Math.hypot((b - e.x) * d.width, (f - e.y) * d.height);
-          g < j && ((j = g), (c = { x: b, y: f }));
+}
+
+/**
+ * Moves a node end to its node's outline: the nearest side of a `rect` or `roundedRect` (onto the
+ * curve near a rounded corner), and on any other shape where the line from the centre through the
+ * end crosses it. An end already on the outline stays. (export l)
+ */
+export function toOutline(): ConnectModifier {
+  return (end, context) => {
+    if (end.kind !== "node") return end
+    const bounds = targetBoundsOf(context, end.target)
+    const anchor = bounds && endAnchorOf(end, context, bounds)
+    if (!bounds || !anchor) return end
+    // The anchor pushed onto the nearest side: top, right, bottom or left.
+    const sideDistances = [
+      anchor.y * bounds.height,
+      (1 - anchor.x) * bounds.width,
+      (1 - anchor.y) * bounds.height,
+      anchor.x * bounds.width,
+    ]
+    const nearestSide = sideDistances.indexOf(Math.min(...sideDistances))
+    const onSide: Point = { x: clamp01(anchor.x), y: clamp01(anchor.y) }
+    if (nearestSide === 0) onSide.y = 0
+    else if (nearestSide === 1) onSide.x = 1
+    else if (nearestSide === 2) onSide.y = 1
+    else onSide.x = 0
+    const shape = context.query.shape(end.target)
+    if (shape.kind === "rect") return { ...end, anchor: onSide }
+    const geometry = shapeGeometryOf(shape)
+    const center = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 }
+    const toDiagram = (fraction: Point): Point => ({
+      x: bounds.x + fraction.x * bounds.width,
+      y: bounds.y + fraction.y * bounds.height,
+    })
+    const anchorPoint = toDiagram(anchor)
+    const throughAnchor = geometry.intersect(bounds, center, anchorPoint)
+    if (
+      throughAnchor &&
+      Math.hypot(throughAnchor.x - anchorPoint.x, throughAnchor.y - anchorPoint.y) <= 0.5
+    )
+      return end.anchor ? end : { ...end, anchor }
+    const onOutline =
+      shape.kind !== "roundedRect" && throughAnchor
+        ? throughAnchor
+        : geometry.intersect(bounds, center, toDiagram(onSide))
+    return onOutline
+      ? {
+          ...end,
+          anchor: {
+            x: (onOutline.x - bounds.x) / bounds.width,
+            y: (onOutline.y - bounds.y) / bounds.height,
+          },
         }
-        if (!c) return a;
-        let k = b.pointer;
-        return k &&
-          1 / 0 !== i &&
-          (a.anchor ? j : Math.hypot(d.x + c.x * d.width - k.x, d.y + c.y * d.height - k.y)) >
-            i / b.zoom
-          ? a
-          : { ...a, anchor: c };
-      };
-    },
-    "l",
-    0,
-    function () {
-      return (a, b) => {
-        let d, h, i;
-        if ("node" !== a.kind) return a;
-        let j = f(b, a.target),
-          k = j && g(a, b, j);
-        if (!j || !k) return a;
-        let l =
-            ((h = (d = [
-              k.y * j.height,
-              (1 - k.x) * j.width,
-              (1 - k.y) * j.height,
-              k.x * j.width,
-            ]).indexOf(Math.min(...d))),
-            (i = { x: e(k.x), y: e(k.y) }),
-            0 === h ? (i.y = 0) : 1 === h ? (i.x = 1) : 2 === h ? (i.y = 1) : (i.x = 0),
-            i),
-          m = b.query.shape(a.target);
-        if ("rect" === m.kind) return { ...a, anchor: l };
-        let n = (0, c.j)(m),
-          o = { x: j.x + j.width / 2, y: j.y + j.height / 2 },
-          p = (a) => ({ x: j.x + a.x * j.width, y: j.y + a.y * j.height }),
-          q = p(k),
-          r = n.intersect(j, o, q);
-        if (r && 0.5 >= Math.hypot(r.x - q.x, r.y - q.y)) return a.anchor ? a : { ...a, anchor: k };
-        let s = "roundedRect" !== m.kind && r ? r : n.intersect(j, o, p(l));
-        return s
-          ? { ...a, anchor: { x: (s.x - j.x) / j.width, y: (s.y - j.y) / j.height } }
-          : { ...a, anchor: l };
-      };
-    },
-  ]);
-};
+      : { ...end, anchor: onSide }
+  }
+}

@@ -1,73 +1,122 @@
 // Ported from diagram-ui's docs-site bundle (module 43809). See README.md.
 import { rectsIntersect } from "../motion/geometry"
+import type { ItemId, Rect } from "../types"
+
+/** The grid cells a rect covers, inclusive on both ends. */
+interface CellRange {
+  x0: number
+  y0: number
+  x1: number
+  y1: number
+}
+
+export interface SpatialIndexOptions {
+  /** The side of a grid cell, in diagram units (default 256). */
+  cellSize?: number
+  /** An item covering more cells than this is kept in the oversized set instead (default 256). */
+  maxCellsPerItem?: number
+}
 
 // class SpatialIndex({ cellSize = 256, maxCellsPerItem = 256 }): uniform grid of rects by id with insert/update/remove/query(rect); items spanning too many cells go into an 'oversized' set scanned on every query
 export class SpatialIndex {
-  #a;
-  #b;
-  #c = new Map();
-  #d = new Map();
-  #e = new Set();
-  constructor(a = {}) {
-    this.#a = a.cellSize ?? 256, this.#b = a.maxCellsPerItem ?? 256;
+  #cellSize: number
+  #maxCellsPerItem: number
+  #cells = new Map<string, Set<ItemId>>()
+  #items = new Map<ItemId, Rect>()
+  #oversized = new Set<ItemId>()
+
+  constructor(options: SpatialIndexOptions = {}) {
+    this.#cellSize = options.cellSize ?? 256
+    this.#maxCellsPerItem = options.maxCellsPerItem ?? 256
   }
-  get size() {
-    return this.#d.size;
+
+  get size(): number {
+    return this.#items.size
   }
-  has(a) {
-    return this.#d.has(a);
+
+  has(id: ItemId): boolean {
+    return this.#items.has(id)
   }
-  get(a) {
-    return this.#d.get(a);
+
+  get(id: ItemId): Rect | undefined {
+    return this.#items.get(id)
   }
-  insert(a, b) {
-    this.#d.has(a) && this.remove(a), this.#d.set(a, b);
-    let c = this.#f(b);
-    cellRangeCount(c) > this.#b ? this.#e.add(a) : forEachCellKey(c, b => {
-      let c = this.#c.get(b);
-      c || (c = new Set(), this.#c.set(b, c)), c.add(a);
-    });
+
+  insert(id: ItemId, rect: Rect): void {
+    if (this.#items.has(id)) this.remove(id)
+    this.#items.set(id, rect)
+    const range = this.#cellRangeOf(rect)
+    if (cellRangeCount(range) > this.#maxCellsPerItem) {
+      this.#oversized.add(id)
+    } else {
+      forEachCellKey(range, (key) => {
+        let cell = this.#cells.get(key)
+        if (!cell) {
+          cell = new Set()
+          this.#cells.set(key, cell)
+        }
+        cell.add(id)
+      })
+    }
   }
-  update(a, b) {
-    this.insert(a, b);
+
+  update(id: ItemId, rect: Rect): void {
+    this.insert(id, rect)
   }
-  remove(a) {
-    let b = this.#d.get(a);
-    !b || (this.#d.delete(a), this.#e.delete(a) || forEachCellKey(this.#f(b), b => {
-      let c = this.#c.get(b);
-      c && (c.delete(a), 0 === c.size && this.#c.delete(b));
-    }));
+
+  remove(id: ItemId): void {
+    const rect = this.#items.get(id)
+    if (!rect) return
+    this.#items.delete(id)
+    if (this.#oversized.delete(id)) return
+    forEachCellKey(this.#cellRangeOf(rect), (key) => {
+      const cell = this.#cells.get(key)
+      if (cell) {
+        cell.delete(id)
+        if (cell.size === 0) this.#cells.delete(key)
+      }
+    })
   }
-  query(a) {
-    let b = new Set(),
-      c = this.#f(a),
-      d = c => {
-        if (b.has(c)) return;
-        let d = this.#d.get(c);
-        d && rectsIntersect(d, a) && b.add(c);
-      };
-    if (cellRangeCount(c) > this.#c.size) for (let a of this.#c.values()) for (let b of a) d(b);else forEachCellKey(c, a => {
-      let b = this.#c.get(a);
-      if (b) for (let a of b) d(a);
-    });
-    for (let a of this.#e) d(a);
-    return [...b];
+
+  query(rect: Rect): ItemId[] {
+    const found = new Set<ItemId>()
+    const range = this.#cellRangeOf(rect)
+    const consider = (id: ItemId) => {
+      if (found.has(id)) return
+      const candidate = this.#items.get(id)
+      if (candidate && rectsIntersect(candidate, rect)) found.add(id)
+    }
+    if (cellRangeCount(range) > this.#cells.size) {
+      for (const cell of this.#cells.values()) for (const id of cell) consider(id)
+    } else {
+      forEachCellKey(range, (key) => {
+        const cell = this.#cells.get(key)
+        if (cell) for (const id of cell) consider(id)
+      })
+    }
+    for (const id of this.#oversized) consider(id)
+    return [...found]
   }
-  #f(a) {
-    let b = this.#a;
+
+  #cellRangeOf(rect: Rect): CellRange {
+    const cellSize = this.#cellSize
     return {
-      x0: Math.floor(a.x / b),
-      y0: Math.floor(a.y / b),
-      x1: Math.floor((a.x + a.width) / b),
-      y1: Math.floor((a.y + a.height) / b)
-    };
+      x0: Math.floor(rect.x / cellSize),
+      y0: Math.floor(rect.y / cellSize),
+      x1: Math.floor((rect.x + rect.width) / cellSize),
+      y1: Math.floor((rect.y + rect.height) / cellSize),
+    }
   }
 }
+
 // number of cells in a { x0, y0, x1, y1 } cell range
-function cellRangeCount(a) {
-  return (a.x1 - a.x0 + 1) * (a.y1 - a.y0 + 1);
+function cellRangeCount(range: CellRange): number {
+  return (range.x1 - range.x0 + 1) * (range.y1 - range.y0 + 1)
 }
+
 // forEachCellKey(range, fn): calls fn with the 'x,y' key of every cell in the range
-function forEachCellKey(a, b) {
-  for (let c = a.x0; c <= a.x1; c++) for (let d = a.y0; d <= a.y1; d++) b(`${c},${d}`);
+function forEachCellKey(range: CellRange, visit: (key: string) => void): void {
+  for (let x = range.x0; x <= range.x1; x++) {
+    for (let y = range.y0; y <= range.y1; y++) visit(`${x},${y}`)
+  }
 }

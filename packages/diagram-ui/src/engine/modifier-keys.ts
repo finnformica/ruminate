@@ -1,17 +1,31 @@
 // Ported from diagram-ui's docs-site bundle (module 48670). See README.md.
+import type { FocusState } from "./focus-store"
+
 // Equality of a focus-store state {tabStop, focused}
-export let sameFocusState = (a, b) => a.tabStop === b.tabStop && a.focused === b.focused,
-  MODIFIER_KEYS = ["Alt", "Shift", "Meta", "Control"];
+export const sameFocusState = (a: FocusState, b: FocusState): boolean =>
+  a.tabStop === b.tabStop && a.focused === b.focused
+
+// Alt, Shift, Meta, Control: the keys whose press/release re-runs drag modifiers
+const MODIFIER_KEYS: readonly string[] = ["Alt", "Shift", "Meta", "Control"]
+
 // Resolves a boolean | (event) => boolean option (e.g. resizeFromCenter) against an event; undefined means altKey
-export function modifierHeld(a, b) {
-  return undefined === a ? b.altKey : "function" == typeof a ? a(b) : a;
+export function modifierHeld<E extends { altKey: boolean }>(
+  option: boolean | ((event: E) => boolean) | undefined,
+  event: E,
+): boolean {
+  if (option === undefined) return event.altKey
+  return typeof option === "function" ? option(event) : option
 }
+
 // Capturing window keydown/keyup listener for non-repeated modifier keys; returns the unsubscribe
-export function listenModifierKeys(a) {
-  let b = b => {
-    !b.repeat && MODIFIER_KEYS.includes(b.key) && a(b);
-  };
-  return window.addEventListener("keydown", b, true), window.addEventListener("keyup", b, true), () => {
-    window.removeEventListener("keydown", b, true), window.removeEventListener("keyup", b, true);
-  };
+export function listenModifierKeys(listener: (event: KeyboardEvent) => void): () => void {
+  const onKey = (event: KeyboardEvent) => {
+    if (!event.repeat && MODIFIER_KEYS.includes(event.key)) listener(event)
+  }
+  window.addEventListener("keydown", onKey, true)
+  window.addEventListener("keyup", onKey, true)
+  return () => {
+    window.removeEventListener("keydown", onKey, true)
+    window.removeEventListener("keyup", onKey, true)
+  }
 }

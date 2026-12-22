@@ -5,7 +5,13 @@
 // from props and only hands it to `forwardRef` render functions, so each
 // component is wrapped once with `withRef`, which puts the forwarded ref back
 // into the props the original body reads.
-import { forwardRef, type ForwardRefExoticComponent, type PropsWithoutRef, type Ref, type RefAttributes } from "react"
+import {
+  forwardRef,
+  type ForwardRefExoticComponent,
+  type PropsWithoutRef,
+  type Ref,
+  type RefAttributes,
+} from "react"
 
 export function withRef<E, P extends object>(
   displayName: string,
