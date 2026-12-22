@@ -1,30 +1,16 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "ignoreDependencies": [
-    "hast",
-    "mdast",
-    "unist"
-  ],
+  "ignoreDependencies": ["hast", "mdast", "unist"],
   "workspaces": {
     ".": {
-      "project": [
-        "src/**/*.{ts,tsx}",
-        "worker/**/*.ts"
-      ],
+      "project": ["src/**/*.{ts,tsx}", "worker/**/*.ts"],
       "storybook": {
-        "config": [
-          ".storybook/{main,preview}.{js,cjs,mjs,ts}"
-        ]
+        "config": [".storybook/{main,preview}.{js,cjs,mjs,ts}"]
       }
     },
     "packages/diagram-ui": {
-      "entry": [
-        "src/index.ts",
-        "src/*/index.ts"
-      ],
-      "project": [
-        "src/**/*.{ts,tsx}"
-      ]
+      "entry": ["src/index.ts", "src/*/index.ts"],
+      "project": ["src/**/*.{ts,tsx}"]
     }
   }
 }
