@@ -497,7 +497,7 @@ function NotePage({
   const calendarId =
     noteId !== undefined && (isValidDateString(noteId) || isValidWeekString(noteId))
 
-  // Show "Saving" the instant a change is dispatched, rather than waiting for
+  // Show "Syncing" the instant a change is dispatched, rather than waiting for
   // the debounced sync to actually start. Cleared when the sync finishes (or a
   // short fallback, in case no sync was needed).
   const [pendingSave, setPendingSave] = useState(false)
@@ -691,14 +691,14 @@ function NotePage({
 
   // The dispatch moment is over once the pending pushes change: the write
   // landed on this device and queued its push (rising), or the push landed
-  // (falling). Online the trace carries on as "Saving" until the push has
+  // (falling). Online the trace carries on as "Syncing" until the push has
   // landed; offline it becomes "Saved offline" (`saveTrace`).
   useEffect(() => {
     setPendingSave(false)
   }, [pushesPending])
 
   // Held through a burst of typing, so the header does not flicker between
-  // "Saving" and what follows it on every keystroke (`useSteadySaveTrace`).
+  // "Syncing" and what follows it on every keystroke (`useSteadySaveTrace`).
   const trace = useSteadySaveTrace(saveTrace(syncStatus, { pendingSave, pushesPending }))
 
   // The Width item sets this pane's own width in a split, where there is
@@ -886,7 +886,7 @@ function NotePage({
             {trace === "saving" ? (
               <span className="flex items-center gap-1.5 text-sm text-text-secondary print:hidden">
                 <LoadingIcon16 className="animate-spin" />
-                Saving
+                Syncing
               </span>
             ) : trace === "saved-offline" ? (
               <span className="flex items-center gap-1.5 text-sm text-text-secondary print:hidden">
