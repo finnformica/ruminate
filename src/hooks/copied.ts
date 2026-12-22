@@ -12,7 +12,7 @@ const COPIED_MS = 1500
  */
 export function useCopied(): [copyText: (text: string) => void, copied: boolean] {
   const [copied, setCopied] = useState(false)
-  const timer = useRef<ReturnType<typeof setTimeout>>()
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   useEffect(() => () => clearTimeout(timer.current), [])
   const copyText = useCallback((text: string) => {
     copy(text)

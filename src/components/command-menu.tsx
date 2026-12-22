@@ -90,7 +90,7 @@ export function CommandMenu() {
   )
 
   // Refs
-  const prevActiveElement = useRef<HTMLElement>()
+  const prevActiveElement = useRef<HTMLElement | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   // The popover's host: the dialog's body, outside the card that clips its
   // corners, so the qualifier popover can hang over the list.
@@ -220,6 +220,27 @@ export function CommandMenu() {
   const handleQueryChange = useCallback((value: string) => {
     setHighlightedValue("")
     setQuery(value)
+  }, [])
+
+  // Escape the palette answers itself — with a query, it clears it; from the
+  // result rows, it returns to the query (both in `onKeyDown` below) — must
+  // not also close the dialog. The dialog (Radix, under cmdk) hears Escape
+  // on the document in the capture phase and closes unless the event is
+  // already default-prevented, so the palette's own handlers below come too
+  // late to stop it. The window hears every key before the document does:
+  // the default is cancelled here, and the handlers below do their work.
+  const queryRef = useRef(query)
+  useEffect(() => {
+    queryRef.current = query
+  }, [query])
+  useEffect(() => {
+    const keepOpen = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || !(event.target instanceof Element)) return
+      if (!event.target.closest("[cmdk-dialog]")) return
+      if (queryRef.current || event.target.closest("[data-block-editor]")) event.preventDefault()
+    }
+    window.addEventListener("keydown", keepOpen, { capture: true })
+    return () => window.removeEventListener("keydown", keepOpen, { capture: true })
   }, [])
 
   // The text, read as a date: the palette's one item of its own.

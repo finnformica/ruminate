@@ -3585,25 +3585,22 @@ describe("BlockEditor images", () => {
       rootBlockIds: ["f"],
       blocks: { f: { id: "f", type: "ul", text: "Focus", children: [] } },
     }
-    let latest = doc
-    const { container } = render(
-      <BlockEditor
-        doc={doc}
-        focusRootId="f"
-        onImageUpload={onImageUpload}
-        onChange={(next) => {
-          latest = next
-        }}
-      />,
+    // The harness feeds each change back as the doc, as the app does: the
+    // upload lands on the doc that holds the row it made.
+    const { container, getByTestId } = render(
+      <Harness initialDoc={doc} focusRootId="f" onImageUpload={onImageUpload} />,
     )
     const root = editorRoot(container)
     await act(async () => {
       fireEvent.paste(root, imagePaste([pngFile()]))
     })
-    expect(latest.rootBlockIds).toEqual(["f"])
-    const [image] = latest.blocks.f.children
-    expect(latest.blocks[image].type).toBe("image")
-    expect(latest.blocks[image].props).toMatchObject({ image: "img_abcdefghijklmnop" })
+    expect(serializedLines(getByTestId)).toEqual([
+      "- Focus",
+      "  ![](/api/images/img_abcdefghijklmnop)",
+    ])
+    expect(JSON.parse(getByTestId("image-props").textContent ?? "[]")).toMatchObject([
+      { image: "img_abcdefghijklmnop" },
+    ])
   })
 
   it("a picture pasted onto an empty line takes that line", async () => {

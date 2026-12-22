@@ -73,8 +73,8 @@ export function QueryBox({
   onSubmit?: () => boolean
   /** A positioned ancestor to hang the popover in, when the box's own
    * wrapper would clip it (the palette's card). */
-  popoverHost?: React.RefObject<HTMLElement>
-  inputRef?: React.RefObject<HTMLInputElement>
+  popoverHost?: React.RefObject<HTMLElement | null>
+  inputRef?: React.RefObject<HTMLInputElement | null>
 }) {
   const ownRef = React.useRef<HTMLInputElement>(null)
   const inputRef = inputRefProp ?? ownRef
