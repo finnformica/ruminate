@@ -1,0 +1,53 @@
+{
+  "name": "diagram-ui",
+  "version": "0.0.0-port.1",
+  "private": true,
+  "description": "A port of Claudio Scotto's unreleased diagram-ui, transcribed from its docs-site bundle. To be replaced by the npm package when it ships. See README.md.",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./paths": {
+      "types": "./src/paths/index.ts",
+      "default": "./src/paths/index.ts"
+    },
+    "./shapes": {
+      "types": "./src/shapes/index.ts",
+      "default": "./src/shapes/index.ts"
+    },
+    "./markers": {
+      "types": "./src/markers/index.ts",
+      "default": "./src/markers/index.ts"
+    },
+    "./background": {
+      "types": "./src/background/index.ts",
+      "default": "./src/background/index.ts"
+    },
+    "./transitions": {
+      "types": "./src/transitions/index.ts",
+      "default": "./src/transitions/index.ts"
+    },
+    "./modifiers": {
+      "types": "./src/modifiers/index.ts",
+      "default": "./src/modifiers/index.ts"
+    },
+    "./collisions": {
+      "types": "./src/collisions/index.ts",
+      "default": "./src/collisions/index.ts"
+    }
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "scripts": {
+    "check": "tsc -p tsconfig.json"
+  },
+  "peerDependencies": {
+    "react": "^18.3.0 || ^19.0.0",
+    "react-dom": "^18.3.0 || ^19.0.0"
+  }
+}

@@ -1,6 +1,9 @@
 {
   "name": "ruminate",
   "private": true,
+  "workspaces": [
+    "packages/*"
+  ],
   "version": "0.1.0",
   "type": "module",
   "scripts": {
@@ -17,7 +20,7 @@
     "check:queries": "vite-node scripts/check-queries.ts",
     "knip": "knip --no-config-hints",
     "format": "prettier --write .",
-    "lint": "eslint --ext .js,.ts,.tsx src worker scripts",
+    "lint": "eslint --ext .js,.ts,.tsx src worker scripts packages/diagram-ui/src",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:storybook": "test-storybook",
@@ -33,7 +36,8 @@
     "check:changelog": "vite-node scripts/check-changelog.ts",
     "shots:serve": "node scripts/shots-serve.mjs",
     "shots:demo": "vite-node scripts/shots-demo.ts",
-    "shots:profile": "node scripts/shots-profile.mjs"
+    "shots:profile": "node scripts/shots-profile.mjs",
+    "check:diagram-ui": "tsc -p packages/diagram-ui/tsconfig.json"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.131.0",
@@ -51,6 +55,7 @@
     "cmdk": "^1.1.1",
     "copy-to-clipboard": "^4.0.2",
     "date-fns": "^4.4.0",
+    "diagram-ui": "*",
     "fast-fuzzy": "^1.12.0",
     "fractional-indexing": "^4.0.0",
     "jotai": "^2.20.3",
