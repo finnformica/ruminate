@@ -692,9 +692,11 @@ export const TypeSwitch: Story = {
     expect(await canvas.findByRole("checkbox")).toBeInTheDocument()
 
     // Edit it and type `- ` at the very start → bullet (no checkbox left).
+    // Typed with `keyboard`, not `type`: `type` clicks first, and a click
+    // puts the caret at the end of the text.
     await userEvent.click(canvas.getByText("A task"))
     await userEvent.keyboard("{Enter}{Home}")
-    await userEvent.type(canvas.getByRole("textbox"), "- ")
+    await userEvent.keyboard("- ")
     await waitFor(() => {
       const md = serialized(canvasElement)
       expect(md).toContain("- A task")
@@ -704,7 +706,7 @@ export const TypeSwitch: Story = {
 
     // `1. ` at the start → ordered item (bullet marker replaced).
     await userEvent.keyboard("{Home}")
-    await userEvent.type(canvas.getByRole("textbox"), "1. ")
+    await userEvent.keyboard("1. ")
     await waitFor(() => {
       const md = serialized(canvasElement)
       expect(md).toContain("1. A task")
@@ -713,7 +715,7 @@ export const TypeSwitch: Story = {
 
     // `# ` at the start → heading (ordered marker replaced).
     await userEvent.keyboard("{Home}")
-    await userEvent.type(canvas.getByRole("textbox"), "# ")
+    await userEvent.keyboard("# ")
     await waitFor(() => {
       const md = serialized(canvasElement)
       expect(md).toContain("# A task")
@@ -729,7 +731,8 @@ export const TodoShortcut: Story = {
     const canvas = within(canvasElement)
     await userEvent.keyboard("{Enter}")
     const textarea = await canvas.findByRole("textbox")
-    await userEvent.type(textarea, "[] Buy milk")
+    // user-event reads `[` as the start of a key name: `[[` types one.
+    await userEvent.type(textarea, "[[] Buy milk")
     await userEvent.keyboard("{Escape}")
 
     const checkbox = await canvas.findByRole("checkbox")
