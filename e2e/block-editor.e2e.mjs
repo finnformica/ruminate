@@ -401,7 +401,9 @@ await story("blockeditor--mixed")
   await block("A bullet point").click()
   check("child visible before collapse", await child.isVisible())
   await page.keyboard.press("Space")
-  await page.waitForTimeout(120)
+  // The fold is animated (fold-motion.ts, FOLD_MS): the child leaves the DOM
+  // when the motion ends, not on the keypress.
+  await child.waitFor({ state: "detached", timeout: 3000 }).catch(() => {})
   check("Space collapses the block", (await child.count()) === 0)
   await page.keyboard.press("Space")
   await page.waitForTimeout(120)
@@ -427,7 +429,9 @@ await story("blockeditor--mixed")
 
   // d on a collapsed block auto-expands it and selects the first child.
   await page.keyboard.press("Space") // collapse "A bullet point"
-  await page.waitForTimeout(120)
+  await block("A nested bullet")
+    .waitFor({ state: "detached", timeout: 3000 })
+    .catch(() => {})
   check("collapsed before d", (await block("A nested bullet").count()) === 0)
   await page.keyboard.press("d")
   await page.waitForTimeout(120)
@@ -543,9 +547,11 @@ await story("blockeditor--focused")
     "focus: blocks outside the subtree are hidden",
     (await block("Project ideas").count()) === 0,
   )
+  // Only a heading is drawn as the title; a focused bullet leads the view
+  // as its first row.
   check(
-    "focus: the focused block renders as the title",
-    await page.locator("h1").filter({ hasText: "A bullet point" }).isVisible(),
+    "focus: the focused block leads as the first row",
+    ((await page.getByTestId("block-body").first().textContent()) ?? "").includes("A bullet point"),
   )
   check("focus: its child renders below", await block("A nested bullet").isVisible())
 }
