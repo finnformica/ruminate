@@ -2,7 +2,8 @@
 // in src/components/diagram-ui-examples.stories.tsx), redesigned for the
 // whiteboard. A left-to-right flow in one row of phases, each phase a frame
 // in its own colour, with the diagnosis below the test and the two feedback
-// loops dashed around the outside, so no connector crosses another.
+// loops dashed around the outside, so no connector crosses another. The top
+// left stays clear for the board's own menu button.
 import type { Board, Connector, Item } from "./types"
 
 const step = (
@@ -82,7 +83,7 @@ export const EFT_BOARD: Board = {
     {
       id: "title",
       kind: "text",
-      x: 0,
+      x: 80,
       y: 16,
       width: 480,
       height: 48,
@@ -94,7 +95,7 @@ export const EFT_BOARD: Board = {
     {
       id: "subtitle",
       kind: "text",
-      x: 0,
+      x: 80,
       y: 56,
       width: 560,
       height: 32,
@@ -104,11 +105,11 @@ export const EFT_BOARD: Board = {
       fit: "height",
     },
     // Phase frames, one row, left to right
-    frame("propose", "Propose", 0, 112, 352, 288, "violet"),
-    frame("build", "Build", 416, 112, 352, 288, "blue"),
-    frame("test", "Test", 832, 112, 352, 448, "green"),
-    frame("report", "Report", 1248, 112, 352, 512, "pink"),
-    frame("diagnose", "Diagnose", 832, 624, 656, 304, "orange"),
+    frame("propose", "Propose", 0, 160, 352, 288, "violet"),
+    frame("build", "Build", 416, 160, 352, 288, "blue"),
+    frame("test", "Test", 832, 160, 352, 448, "green"),
+    frame("report", "Report", 1248, 160, 352, 512, "pink"),
+    frame("diagnose", "Diagnose", 832, 672, 656, 304, "orange"),
     // Propose
     {
       id: "start",
@@ -174,10 +175,7 @@ export const EFT_BOARD: Board = {
   connectors: [
     flow("c-start", "start", "propose-step"),
     flow("c-propose", "propose-step", "implement", { label: "Jira", route: "straight" }),
-    flow("c-implement", "implement", "run", {
-      label: "Jira (Flow Test has info)",
-      route: "straight",
-    }),
+    flow("c-implement", "implement", "run", { label: "Jira", route: "straight" }),
     flow("c-run", "run", "passfail", { label: "Result and observations" }),
     flow("c-pass", "passfail", "alert", {
       label: "Pass",
@@ -207,8 +205,8 @@ export const EFT_BOARD: Board = {
     loop("c-rethink", "root", "propose-step", {
       label: "Requirement was wrong: Jira",
       fromAnchor: { x: 0.5, y: 1 },
-      toAnchor: { x: 0.5, y: 1 },
-      labelSide: "right",
+      toAnchor: { x: 0, y: 0.5 },
+      labelAt: 0.3,
     }),
   ],
 }
