@@ -168,7 +168,7 @@ export function QueryResults({ text, selfId }: { text: string; selfId: string })
  * the small icon button on the hover surface at the row's top right, shown
  * while the pointer is over the row. A coarse pointer has no hover, so
  * there it shows at all times (`coarse:`, as the copy toolbar's rule); so
- * does the phone layout, below `sm` (`max-sm:`, as `new-menu.tsx`), where a
+ * does the phone layout, below `sm` (`max-sm:`), where a
  * finger is the rule even when the browser reports no coarse pointer. A
  * button, so the row's surface treats it as
  * a control (`block-item.tsx`): its click never selects or edits the query.

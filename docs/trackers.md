@@ -3,9 +3,10 @@
 A **tracker** is a note that keeps a habit or a number day by day, with a
 page of its own: a month grid, one card per **series**, each day a cell
 filled in the series's colour by how much was logged, and a **Today** strip
-above it to log the day in a tap. **New tracker**, under the header's
-**New** menu, makes one and opens it at `/trackers/<note id>`; its header is
-the note's own ⋯ menu, which adds **Series** (the editor) and **Open note**
+above it to log the day in a tap. `/tracker` in any row, the notes page's
+included, makes one there, untitled, its row open for the name
+(docs/boards.md, "A board in a note", the same path); it opens at
+`/trackers/<note id>`, and its header is the note's own ⋯ menu, which adds **Series** (the editor) and **Open note**
 (the outline beneath).
 
 Requested by Finn, 2026-10-27. The defaults are his: a month view (a week

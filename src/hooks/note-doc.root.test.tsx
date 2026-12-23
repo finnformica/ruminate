@@ -8,7 +8,13 @@ import { serialize } from "../blocks/serialize"
 import { rootRows } from "../data/root-test-support"
 import type { BlockDoc } from "../blocks/types"
 import { BlockNoteEditor } from "../components/block-editor/block-note-editor"
-import { CORPUS_ROOT_ID, buildGraphSnapshot, childIdsOf, docToGraph } from "../data/graph"
+import {
+  CORPUS_ROOT_ID,
+  buildGraphSnapshot,
+  childIdsOf,
+  docToGraph,
+  isRootHeld,
+} from "../data/graph"
 import { ROOT_DEPTH } from "../data/root-frame"
 import { useFoldRule } from "../data/view-state"
 import { githubUserAtom, isSignedOutAtom, sampleGraphAtom } from "../global-state"
@@ -19,7 +25,9 @@ import { useNoteDoc } from "./note-doc"
  * the walk of the corpus root through `useNoteDoc`, drawn by
  * `BlockNoteEditor` as the note page draws it. A note row and a board row
  * are block rows with their type's icon in the key slot; they open and
- * close as any row, and a move of one writes the root's link.
+ * close as any row, and a move of one writes the root's link. The root is a
+ * block like any other: a row made at its top level is a page, linked to
+ * the root where the row is, with no path of its own (docs/tenant-root.md).
  */
 
 // The editor's context menu (Base UI) measures with a ResizeObserver and
@@ -62,9 +70,7 @@ function RootPage() {
         toggle: (key) => setFold(key, collapsed.has(key)),
         setOpen: (key) => setFold(key, true),
       }}
-      starter={false}
-      fixedRoots
-      movableRoots
+      listed
     />
   )
 }
@@ -151,5 +157,109 @@ describe("the Root frame, drawn by the note page's editor", () => {
     expect(result.current.doc.rootBlockIds).toEqual(["research"])
     expect(result.current.doc.blocks.research.children).toEqual(["blk_milk"])
     expect(result.current.context).toEqual(new Set(["research"]))
+  })
+
+  /** Edit the selected row, with the caret at the end of its text. */
+  const editAtEnd = () => {
+    press("Enter")
+    const textarea = document.querySelector("textarea") as HTMLTextAreaElement
+    textarea.setSelectionRange(textarea.value.length, textarea.value.length)
+    return textarea
+  }
+  const typeIn = (value: string) => {
+    const textarea = document.querySelector("textarea") as HTMLTextAreaElement
+    fireEvent.change(textarea, { target: { value } })
+    textarea.setSelectionRange(value.length, value.length)
+    return textarea
+  }
+
+  it("a new row typed at the top level is a block the root holds, where the row is", async () => {
+    const store = await renderRoot()
+    // Journal is selected on mount, Kitchen is next; Enter at the end of its
+    // title makes a row after it, as on any page.
+    press("ArrowDown")
+    fireEvent.keyDown(editAtEnd(), { key: "Enter" })
+    const [, , made] = rowIds()
+    expect(rowIds()).toEqual(["journal", "kitchen", made, "research"])
+    typeIn("Groceries")
+    await vi.waitFor(() => {
+      const graph = store.get(sampleGraphAtom)
+      expect(graph.nodes.get(made!)?.text).toBe("Groceries")
+      expect(childIdsOf(graph, CORPUS_ROOT_ID)).toEqual(["journal", "kitchen", made, "research"])
+    })
+    // No refusal: the row stays on the page.
+    expect(rowIds()).toEqual(["journal", "kitchen", made, "research"])
+  })
+
+  it("Backspace on that row, left empty, takes it out and deletes it", async () => {
+    const store = await renderRoot()
+    press("ArrowDown")
+    fireEvent.keyDown(editAtEnd(), { key: "Enter" })
+    const [, , made] = rowIds()
+    await vi.waitFor(() => {
+      expect(isRootHeld(store.get(sampleGraphAtom), made!)).toBe(true)
+    })
+    // A new row is a list item when that is the reader's new-block type:
+    // the first Backspace leaves the list, the next takes the row out.
+    for (let i = 0; i < 2 && rowIds().includes(made); i++) {
+      const textarea = document.querySelector(
+        `[data-block-row="${made}"] textarea`,
+      ) as HTMLTextAreaElement
+      textarea.setSelectionRange(0, 0)
+      fireEvent.keyDown(textarea, { key: "Backspace" })
+    }
+    await vi.waitFor(() => {
+      const graph = store.get(sampleGraphAtom)
+      expect(graph.nodes.has(made!)).toBe(false)
+      expect(childIdsOf(graph, CORPUS_ROOT_ID)).toEqual(["journal", "kitchen", "research"])
+    })
+    expect(rowIds()).toEqual(["journal", "kitchen", "research"])
+  })
+
+  it("/board in a new top-level row makes a board the root holds where the row was", async () => {
+    const store = await renderRoot()
+    press("ArrowDown")
+    fireEvent.keyDown(editAtEnd(), { key: "Enter" })
+    const [, , blank] = rowIds()
+    typeIn("/board")
+    fireEvent.keyDown(document.querySelector("textarea")!, { key: "Enter" })
+    // The blank row is the board's place.
+    const [, , made] = rowIds()
+    expect(made).not.toBe(blank)
+    expect(iconIn(made!, "favicon-board")).not.toBeNull()
+    await vi.waitFor(() => {
+      const graph = store.get(sampleGraphAtom)
+      expect(graph.nodes.get(made!)?.type).toBe("board")
+      expect(childIdsOf(graph, CORPUS_ROOT_ID)).toEqual(["journal", "kitchen", made, "research"])
+      // Its default features, as a board made any other way has.
+      expect(childIdsOf(graph, made!)).toHaveLength(4)
+      expect(graph.nodes.has(blank!)).toBe(false)
+    })
+    // Open for its name.
+    expect(document.querySelector(`[data-block-row="${made}"] textarea`)).not.toBeNull()
+  })
+
+  it("an empty notes page has a row to type into, which becomes a page", async () => {
+    const store = createStore()
+    store.sub(githubUserAtom, () => {})
+    await vi.waitFor(() => {
+      expect(store.get(isSignedOutAtom)).toBe(true)
+    })
+    const root = rootRows([])
+    store.set(sampleGraphAtom, buildGraphSnapshot(root.nodes, root.links))
+    render(
+      <Provider store={store}>
+        <RootPage />
+      </Provider>,
+    )
+    const [starter] = rowIds()
+    expect(starter).toBeDefined()
+    press("Enter")
+    typeIn("First page")
+    await vi.waitFor(() => {
+      const graph = store.get(sampleGraphAtom)
+      expect(childIdsOf(graph, CORPUS_ROOT_ID)).toEqual([starter])
+      expect(graph.nodes.get(starter!)?.text).toBe("First page")
+    })
   })
 })

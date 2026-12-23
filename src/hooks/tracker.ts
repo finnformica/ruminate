@@ -1,14 +1,10 @@
 import { useAtomValue, useStore } from "jotai"
 import React from "react"
 import { blockId } from "../blocks/id"
-import { TRACKER_TYPE } from "../data/graph"
-import { notePropsOps } from "../data/note-meta"
-import type { Op } from "../data/ops"
 import { useApplyOps } from "../data/store"
 import {
   addSeriesOps,
   isTracker,
-  newTrackerOps,
   removeSeriesOps,
   setEntryOps,
   trackerSeries,
@@ -19,33 +15,6 @@ import {
 } from "../data/tracker"
 import { graphSnapshotAtom } from "../global-state"
 import type { NoteId } from "../schema"
-
-/**
- * Making a tracker (docs/trackers.md): the note's root given the `tracker`
- * type. **New tracker** makes the node first (`create`, with its title);
- * **Make this a tracker** retypes the note that is there. Nothing beneath
- * the root changes, and no series is written: the page's **Series** editor
- * adds them.
- */
-export function useMakeTracker(): (noteId: NoteId, create?: { title: string }) => void {
-  const store = useStore()
-  const apply = useApplyOps()
-  return React.useCallback(
-    (noteId, create) => {
-      const snapshot = store.get(graphSnapshotAtom)
-      const ops: Op[] = []
-      if (snapshot.nodes.has(noteId)) {
-        ops.push({ op: "setType", id: noteId, type: TRACKER_TYPE })
-        // The note is edited: its `updated_at` moves with it.
-        ops.push(...notePropsOps(noteId, {}, snapshot))
-      } else if (create) {
-        ops.push(...newTrackerOps(snapshot, noteId, create.title))
-      } else return
-      apply(ops)
-    },
-    [store, apply],
-  )
-}
 
 /** A tracker as the page draws it: whether the note is one, and its series
  * with their entries, derived from the live graph so a change on another

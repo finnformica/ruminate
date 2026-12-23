@@ -36,7 +36,7 @@ export interface RowContext {
    * hides an empty line (an image's caption) must keep it while it is being
    * typed into. */
   editing: boolean
-  /** The row is LISTED — a results view's (`BlockEditorApi.fixedRoots`),
+  /** The row is LISTED — a results view's (`BlockEditorApi.listed`),
    * one among many — rather than a row of an outline. */
   listed: boolean
 }
@@ -78,7 +78,7 @@ export interface BlockKind {
    * and the textarea, so switching never shifts a character. Given the block
    * too, for a type whose text follows its props (an image's caption sits
    * to the side its picture keeps to), and whether the row is LISTED — a
-   * results view's (`BlockEditorApi.fixedRoots`), where a row is one among
+   * results view's (`BlockEditorApi.listed`), where a row is one among
    * many and a heading keeps the body's scale. */
   readonly typography: (depth: number, block: Block, listed: boolean) => string
   /** Extra space above the row, in px (headings breathe — not when listed). */

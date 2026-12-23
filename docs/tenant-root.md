@@ -249,7 +249,8 @@ of a page. What it took:
   `src/data/tenant-root.ts`), which every maker writes with its `create`: a
   title typed on an empty page (`docToOps`), New note, New board, a tracker,
   a restore and the MCP server's `create_note`. `withRootLinks` at the write
-  seam is gone: a type no longer says a create is a page.
+  seam is gone: a type no longer says a create is a page. (New note and New
+  board went with the New menu on 2026-12-23: section 5.4.)
 - **One Unassigned basket**, beneath the notes page: every live block the
   root does not reach through any chain of links (`unassignedIds`,
   `basketRootIds`, `src/data/basket.ts`). The per-note baskets are gone. A
@@ -262,7 +263,8 @@ of a page. What it took:
   block Ruminate's clipboard carries keeps its id, so a cut and a paste
   moves a block to the top level; a copy and a paste puts it in two
   places. No other edit adds or removes a top-level row there. Promote and
-  Demote stay.
+  Demote stay. (Superseded on 2026-12-23: every edit adds and removes
+  top-level rows there, section 5.4.)
 - **MCP**: `promote_block` and `demote_block` reshape the tree as the two
   gestures do, and only they and `create_note` make or unmake a page: a
   block tool refuses `corpus_root` as a parent or as the block.
@@ -392,6 +394,53 @@ blocks that 0037 made `text`, and 0 events on a second pass.
   the headings inside them. A page is not inside itself: `type:heading
 in:X` lists the headings of X, not X.
 
+### 5.4 The notes page edits as any page: no New menu
+
+Finn's ruling (2026-12-23): "the root render the SAME component as the rest
+of the app and clicking on a new row just mints a new block which i can
+interact with and automatically links it to the block, no special-casing."
+So:
+
+- **The New menu is gone**: the **+** in the sidebar's header, in the page
+  header with the sidebar closed, and in a phone's page header, the phone
+  nav bar's compose button, and the New board and New tracker dialogs. A
+  page is a row typed at the top level of the notes page. A board and a
+  tracker are made with `/board` and `/tracker` in any row
+  (docs/boards.md, "A board in a note").
+- **The Root frame's editor has no guard of its own.** It took
+  `fixedRoots`, `movableRoots` and `pasteRoots`, which refused every edit to
+  the top-level rows except a move, a paste and a drop. Now it takes only
+  `listed`, which draws a heading at the body's scale. It keeps a starter
+  row when the root holds nothing, and the page's foot adds a row at the
+  end, as on any page. A select-mode paste onto a page row goes into it,
+  as on any page.
+- **A new top-level row is a page where it lands.** Enter, the page's foot,
+  a paste, a drop and an outdent add a row to the doc; the save
+  (`rootToOps`, `src/hooks/results-doc.ts`) creates the block and writes
+  the root's `link` to it at the row's place (`rootLinksAt`). No other path
+  makes the link.
+- **A row taken out of the top level lets go of the root.** Backspace, a
+  cut, a delete and an indent remove a row from the top level; the save
+  writes the root's `unlink` (`demoteOps`), as a note lets go of a row. A
+  row the doc still holds (an indent) stays where it went. A row the doc no
+  longer holds stays in the Unassigned basket, unless it is blank or an
+  undo takes it back, which is deleted. Before this, the editor refused the
+  edit and drew the row again.
+- **A top-level row's type is the edit's to change.** `partsToOps` keeps a
+  page's own type, and `rootToOps` reads each top-level row as a page, so a
+  bullet stripped or a row turned into a to-do on the notes page was lost.
+  `rootToOps` now writes the type of each top-level row the edit changed.
+- **<kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>O</kbd>** opens the notes page with a new
+  row at its end (`useNewRootRow`, `src/hooks/new-root-row.ts`), as a click
+  on the page's foot. <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>B</kbd> (New board) is
+  gone.
+- **Make this a board** and **Make this a tracker** are gone from the
+  note's menu: unused, and the slash commands do the job. **Make this a
+  note** stays.
+
+The link model is the same: a page is a block the root holds with a
+`child` link. No migration, no new op, no new link kind.
+
 ## 6. Open questions, with the default taken
 
 | #   | Question                                                       | Default                                                                                                                                                 |
@@ -409,7 +458,7 @@ in:X` lists the headings of X, not X.
 | 11  | The `note` type after step 3.                                  | Gone (Finn, 2026-12-15). A plain page is an `h1` block the root holds (per 0038); 0037 retypes the live `note` blocks. A stored `note` reads as `text`. |
 | 12  | Whether a device needs a new local ladder step.                | No. The events arrive by the ordinary pull and fold into the cache; a data migration on D1 has no local step (migrations/0016, 0020 set the pattern).   |
 | 13  | Key events validation for the root block.                      | None beyond the general rules: the root is a block with a type and empty text. `validateProps` is per block type and the root has no props.             |
-| 14  | How a block becomes a page without a menu.                     | By position: a paste or a drop at the top level of the notes page (section 5). Promote stays.                                                           |
+| 14  | How a block becomes a page without a menu.                     | By position: any row added at the top level of the notes page (section 5.4). Promote stays.                                                             |
 | 15  | Where a board's untagged picture lives.                        | Under the board itself; a value takes it, and clearing the last value puts it back (section 5.2).                                                       |
 | 16  | What a page is in a shared slice.                              | The slice's root, whatever its type; its kind is its type (section 5).                                                                                  |
 | 17  | The MCP search `type:` qualifier.                              | The block's stored type, as the client's; `root:yes` / `root:no` asks whether the root holds it.                                                        |

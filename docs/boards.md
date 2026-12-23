@@ -5,10 +5,10 @@ inspiration — for a future home, say — where each picture can be captioned
 and given the board's **features** — a location, an object, a material and
 a link to begin with, and whatever else the board is given under
 **Features** —
-all from a form, and the wall narrowed by any of them. **New board**, under
-the header's **New** menu (or <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>B</kbd>), makes one and
-opens it at `/boards/<note id>`; its header is the note's own — Sort, Filter
-and the ⋯ menu, where **Open note** opens the note beneath it.
+all from a form, and the wall narrowed by any of them. `/board` in any row,
+the notes page's included, makes one there (below, "A board in a note");
+it opens at `/boards/<note id>`, and its header is the note's own — Sort,
+Filter and the ⋯ menu, where **Open note** opens the note beneath it.
 
 ## One type, and nothing else new in the data
 
@@ -29,11 +29,12 @@ anything (`isBoard`) — a note of any other type is refused and opened as a
 note. Its metadata — font, width, `updated_at` — is its `props`, as a
 note's.
 
-The type is a note's **default surface**, nothing more, and the note's menu
-changes it: **Make this a board** on any plain note sets the root's type to
-`board` (`useMakeBoard`, `src/hooks/board.ts`, one `setType`) and opens the
-board; **Make this a note** on a board sets it back (`useMakeNote`). Nothing
-else about the note changes either way — the same rows, the same outline,
+The type is a note's **default surface**, nothing more. A board is made as
+one, with `/board`; a plain note is not retyped into one (the menu's **Make
+this a board** went on 2026-12-23: unused, and `/board` does the job).
+**Make this a note** on a board sets it back (`useMakeNote`,
+`src/hooks/board.ts`, one `setType`). Nothing else about the note changes
+— the same rows, the same outline,
 the same id and URL; nothing beneath the root is touched — and no structure
 is required first: a note with no pictures makes an empty board, and the
 outline of a board is one click away (**Open note** in the board's ⋯ menu,
@@ -139,8 +140,8 @@ the model is told them):
   it. Only a link block under a link feature is a value: a line typed there
   by hand is content. The model is never asked about a link feature.
 
-**Defaults, no templates.** Making a board — **New board**, or **Make this a
-board** on a note — writes four feature blocks onto the page, with their
+**Defaults, no templates.** Making a board — `/board`, or **Create new
+board** in the board picker — writes four feature blocks onto the page, with their
 props, before whatever the note holds (`defaultFeatureOps`, from
 `DEFAULT_FEATURES` in `src/data/boards.ts`, the one place they live):
 **Location** (`place`, one value: "where the picture was taken, named as a
@@ -424,28 +425,38 @@ rest of the app; uploads need a store, so **Add images** waits for sign-in.
 ## A board in a note
 
 A board can live inside a note (`/board`, `/link board`): the board's own
-node linked under a block, drawn as a card where the row is. Nothing is
+node linked under a block, drawn as a row with the board's icon where the
+row is. Nothing is
 new in the data — the graph has always allowed a note root under a block,
 and the walker has always drawn one as a `note` or `board` row
 (docs/graph-schema-v2.md) — so this section is the way to do it and what
 the row looks like.
 
-**One slash entry**, **Board**, under **Insert** in the slash menu
-(`src/blocks/slash-menu.ts`; it answers to `/board`, `/new board`, `/link
-board` and `/existing board` alike), offered only in a note of your own —
-a note someone shared with you has no such entry. Picking it opens the
-**board picker** at the row (`src/components/board-picker.tsx`): a
-popover hung off the row's line (`Popover`, `src/components/ui/popover.tsx`;
-on a phone a sheet from the foot of the screen, as the Features editor is)
-with a search box at the top and, beneath it, your boards — the most
-recently updated first
-(`byUpdatedAt`), the first eight until something is typed, and then every
-board whose name holds what was typed — and, last and always, **Create new
-board**. <kbd>Enter</kbd> picks the highlighted row, the arrows move it,
-<kbd>Esc</kbd> or a press outside closes the picker with nothing done. The
-picker never offers the note being edited (a board linked into its own
-outline would be a loop for nothing) nor a board already under that
-parent, and `linkBoardOps` refuses both again.
+**Two slash entries** under **Insert** in the slash menu
+(`src/blocks/slash-menu.ts`):
+
+- **Board** (`/board`, `/new board`) makes a new, untitled board at the row
+  (`onMakeBlock`, `block-note-editor.tsx`): its node with its default
+  features and its root link, as one batch, then its row in the doc as the
+  editor's own structural step, so the save that follows links it where the
+  row is, as any new row. The row opens for the board's name. On the notes
+  page's top level the root link is that save's (`rootToOps`), so the new
+  board sits where its row is. **Tracker** (`/tracker`) does the same for a
+  tracker (docs/trackers.md). Offered in your own rows, the notes page's
+  included; not in a shared note, nor in the Unassigned basket.
+- **Link board** (`/link board`, `/existing board`), offered only in a note
+  of your own, not on the notes page, opens the **board picker** at the row (`src/components/board-picker.tsx`): a
+  popover hung off the row's line (`Popover`, `src/components/ui/popover.tsx`;
+  on a phone a sheet from the foot of the screen, as the Features editor is)
+  with a search box at the top and, beneath it, your boards — the most
+  recently updated first
+  (`byUpdatedAt`), the first eight until something is typed, and then every
+  board whose name holds what was typed — and, last and always, **Create new
+  board**. <kbd>Enter</kbd> picks the highlighted row, the arrows move it,
+  <kbd>Esc</kbd> or a press outside closes the picker with nothing done. The
+  picker never offers the note being edited (a board linked into its own
+  outline would be a loop for nothing) nor a board already under that
+  parent, and `linkBoardOps` refuses both again.
 
 - **A board that exists** is written as the one `link` that puts it where
   the row is (`linkBoardOps`, `src/data/boards.ts`): in place of the row
@@ -454,9 +465,8 @@ parent, and `linkBoardOps` refuses both again.
 - **Create new board** writes, in the same one batch, the board's node with
   its default features (`newBoardOps`) and that link. With a name typed the
   row reads Create “name” and the board is named so; with nothing typed it
-  makes an untitled board, as **New board** allows a blank name. Nothing
-  navigates: the card appears in place, selected. (**New board** in the
-  header is still the way to a board of its own, opened on its page.)
+  makes an untitled board. Nothing navigates: the row appears in place,
+  selected.
 
 Either way the editor records a structural step of its own once the graph
 holds the board (`BoardRequest.place`, `block-editor.tsx`): the row goes

@@ -16,8 +16,8 @@ import { rootToOps } from "./results-doc"
  * **The Root frame's edit** (`rootToOps`, docs/graph-walk.md, decision 5):
  * the rows beneath a note row edit as they do in the note, a note row's
  * text is the note's title, a move of one note row is the root's link to
- * it, and a row a paste or a drop adds at the top level becomes a page
- * where it landed (docs/tenant-root.md, step 3).
+ * it, a row added at the top level becomes a page where it landed, and a
+ * row taken out lets go of the root (docs/tenant-root.md, section 5.4).
  */
 
 const node = (id: string, text: string, type = "text"): NodeRow => ({
@@ -171,5 +171,52 @@ describe("rootToOps", () => {
     })
     const ops = rootToOps(next, shown, withHidden)
     expect(rootChildIds(applyOps(withHidden, ops, 2))).toEqual(["c", "blk_new", "h", "a", "b"])
+  })
+
+  it("retypes a top-level row, as any row's type is the edit's to change", () => {
+    const next = withBlocks(shown, {
+      blocks: { ...shown.blocks, c: { ...shown.blocks.c, type: "todo" } },
+    })
+    expect(rootToOps(next, shown, graph, { movable: true })).toEqual([
+      { op: "setType", id: "c", type: "todo" },
+    ])
+  })
+
+  it("a row taken out of the top level lets go of the root, and stays", () => {
+    const next = withBlocks(shown, { rootBlockIds: ["c", "b"] })
+    const ops = rootToOps(next, shown, graph, { movable: true })
+    expect(ops).toEqual([{ op: "unlink", source: CORPUS_ROOT_ID, destination: "a" }])
+    const after = applyOps(graph, ops, 1)
+    expect(rootChildIds(after)).toEqual(["c", "b"])
+    // Not deleted: it holds a block, and lands in the Unassigned basket.
+    expect(after.nodes.has("a")).toBe(true)
+  })
+
+  it("a blank row taken out of the top level is deleted", () => {
+    const withBlank = applyOps(
+      graph,
+      [
+        { op: "create", id: "blank", type: "ul", text: "", props: null },
+        { op: "link", source: CORPUS_ROOT_ID, destination: "blank", sortKey: "a3" },
+      ],
+      1,
+    )
+    const shownBlank = rootView(withBlank).doc
+    const next = withBlocks(shownBlank, { rootBlockIds: ["c", "a", "b"] })
+    const ops = rootToOps(next, shownBlank, withBlank, { movable: true })
+    const after = applyOps(withBlank, ops, 2)
+    expect(rootChildIds(after)).toEqual(["c", "a", "b"])
+    expect(after.nodes.has("blank")).toBe(false)
+  })
+
+  it("a row indented under another moves there and lets go of the root", () => {
+    const next = withBlocks(shown, {
+      rootBlockIds: ["a", "b"],
+      blocks: { ...shown.blocks, a: { ...shown.blocks.a, children: ["blk_seed", "c"] } },
+    })
+    const after = applyOps(graph, rootToOps(next, shown, graph, { movable: true }), 1)
+    expect(rootChildIds(after)).toEqual(["a", "b"])
+    expect(after.childLinks.get("a")?.map((l) => l.destination_id)).toEqual(["blk_seed", "c"])
+    expect(after.nodes.get("c")?.text).toBe("Cherry")
   })
 })

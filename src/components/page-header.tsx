@@ -1,14 +1,12 @@
 import { useRouter } from "@tanstack/react-router"
-import { useAtom, useSetAtom } from "jotai"
+import { useAtom } from "jotai"
 import { useHotkeys } from "react-hotkeys-hook"
 import { sidebarAtom } from "../global-state"
-import { useCreateNewNote } from "../hooks/create-new-note"
+import { useNewRootRow } from "../hooks/new-root-row"
 import { APP_SHORTCUTS, GLOBAL_HOTKEY_OPTIONS, formatCombo } from "../shortcuts/registry"
 import { cx } from "../utils/cx"
 import { IconButton } from "./ui/icon-button"
 import { ArrowLeftIcon16, ArrowRightIcon16, SidebarCollapsedIcon16 } from "./icons"
-import { newBoardDialogAtom } from "./new-board-dialog"
-import { NewMenu } from "./new-menu"
 
 export type PageHeaderProps = {
   title: React.ReactNode
@@ -30,8 +28,7 @@ export function PageHeader({
 }: PageHeaderProps) {
   const router = useRouter()
   const [sidebar, setSidebar] = useAtom(sidebarAtom)
-  const createNewNote = useCreateNewNote()
-  const openNewBoard = useSetAtom(newBoardDialogAtom)
+  const newRootRow = useNewRootRow()
 
   const hotkeyOptions = { ...GLOBAL_HOTKEY_OPTIONS, enabled: !secondary }
 
@@ -44,8 +41,7 @@ export function PageHeader({
     hotkeyOptions,
   )
 
-  useHotkeys(APP_SHORTCUTS.newNote, createNewNote, hotkeyOptions)
-  useHotkeys(APP_SHORTCUTS.newBoard, () => openNewBoard(true), hotkeyOptions)
+  useHotkeys(APP_SHORTCUTS.newRootRow, newRootRow, hotkeyOptions)
 
   return (
     <div className={cx("@container/header", className)}>
@@ -81,7 +77,6 @@ export function PageHeader({
             >
               <ArrowRightIcon16 className="transition-transform group-active:translate-x-0.5" />
             </IconButton>
-            <NewMenu on="wide" />
           </div>
         ) : null}
         {/* The rule between the nav buttons and the title, whether or not
