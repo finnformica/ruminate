@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router"
 import { useAtomValue } from "jotai"
 import { selectAtom } from "jotai/utils"
 import React from "react"
-import { diagramOf } from "../blocks/diagram"
+import { readDiagram } from "../blocks/diagram"
 import { asBlockType } from "../blocks/types"
 import { Notice } from "../components/notice"
 import { PageLayout } from "../components/page-layout"
@@ -22,7 +22,8 @@ import { Whiteboard } from "../whiteboard/whiteboard"
  * note.
  *
  * The board is read once, when the page opens: the whiteboard keeps its own
- * history from there. A block that is not a diagram is refused.
+ * history from there. A block that is not a diagram is refused, and so is
+ * a diagram a newer build wrote, which this one must not save over.
  */
 export const Route = createFileRoute("/_appRoot/diagrams/$")({
   component: RouteComponent,
@@ -44,8 +45,9 @@ function DiagramPage({ blockId }: { blockId: string }) {
   // Read once, when the block is first in hand (it may arrive after the
   // page, on a fresh load): the whiteboard holds the board from here on,
   // and a save coming back through the graph must not reset it.
-  const [board, setBoard] = React.useState<Board>()
-  if (board === undefined && isDiagram) setBoard(diagramOf({ props: parseProps(node.props) }))
+  const [board, setBoard] = React.useState<Board | null>()
+  if (board === undefined && isDiagram)
+    setBoard(readDiagram({ props: parseProps(node.props) }).board)
   const title = node?.text.trim() || "Diagram"
 
   return (
@@ -56,7 +58,11 @@ function DiagramPage({ blockId }: { blockId: string }) {
         </div>
       ) : (
         <div className="mx-auto w-full max-w-3xl p-4">
-          <Notice>This block is not a diagram.</Notice>
+          <Notice>
+            {board === null
+              ? "This diagram was made in a newer version of Ruminate. Update to edit it."
+              : "This block is not a diagram."}
+          </Notice>
         </div>
       )}
     </PageLayout>

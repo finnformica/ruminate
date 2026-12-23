@@ -23,10 +23,18 @@ A block of type `diagram` (`src/blocks/registry.ts`) holds a board. **/diagram**
 **/whiteboard** in the slash menu makes the row a diagram; it is not offered by Turn into, since a
 line of text has no board to become.
 
-- **Storage.** The whole board is ONE props key, `diagram`, as the JSON below
-  (`src/blocks/diagram.ts`). A save writes the key again: one value change in the event log, as
-  any block edit is. Nothing in the data layer knows the type; the props validation takes any
-  JSON value for a key no schema names. A value that is not a board's shape draws as blank.
+- **Storage.** The whole board is ONE props key, `diagram`, whose value is
+  `{ "version": 1, "board": <Board> }` (`src/blocks/diagram.ts`). A save writes the key again:
+  one value change in the event log, as any block edit is. Nothing in the data layer knows the
+  type; the props validation takes any JSON value for a key no schema names.
+  - `board` is the whiteboard's own model (`src/whiteboard/model/types.ts`: `Board`, `Item`,
+    `Connector`, `Group`, below), never anything of diagram-ui's own. Its one type from the
+    library is `Point`, which is `{ x, y }`. So the swap of `packages/diagram-ui` for the
+    published package changes no stored data and needs no migration.
+  - `version` is the shape's schema version (`DIAGRAM_VERSION`). A later change to the shape
+    takes the next number and reads older values by theirs. A value with a version this build
+    does not know draws as a notice, has no Open, and is never saved over. A value that is not
+    a diagram's shape (no version, or a broken board) draws as blank.
 - **In the note.** A diagram is a figure (`src/blocks/figure.ts`): the frame, the `align` and
   `size` handles and the caption (the block's text) are the ones a picture has. The board is
   drawn live and read-only by `DiagramView` (`components/block-editor/diagram-view.tsx`): the
@@ -50,8 +58,8 @@ that follows another device's save while it is open.
 
 ## The board
 
-The board is plain JSON: three arrays. This is the shape a diagram block stores as its `diagram`
-key.
+The board is plain JSON: three arrays. This is the shape a diagram block stores as the `board`
+of its `diagram` key.
 
 ```ts
 interface Board {

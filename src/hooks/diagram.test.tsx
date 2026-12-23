@@ -49,7 +49,7 @@ describe("useSaveDiagram", () => {
     const { save, node } = setup("diagram", { align: "left" })
     save(BOARD)
     const props = parseProps(node().props)
-    expect(props).toEqual({ align: "left", diagram: BOARD })
+    expect(props).toEqual({ align: "left", diagram: { version: 1, board: BOARD } })
     // What the note's inline render reads back is the board saved.
     expect(diagramOf({ props })).toEqual(BOARD)
     expect(node().type).toBe("diagram")
@@ -62,6 +62,13 @@ describe("useSaveDiagram", () => {
     const moved: Board = { ...BOARD, items: [{ ...BOARD.items[0], x: 200 }] }
     save(moved)
     expect(diagramOf({ props: parseProps(node().props) })).toEqual(moved)
+  })
+
+  it("never saves over a diagram a newer build wrote", () => {
+    const newer = { diagram: { version: 2, shapes: [] } }
+    const { save, node } = setup("diagram", newer)
+    save(BOARD)
+    expect(parseProps(node().props)).toEqual(newer)
   })
 
   it("leaves a block that is no longer a diagram alone", () => {

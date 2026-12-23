@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react"
-import { diagramOf, isBlankDiagram } from "../../blocks/diagram"
+import { isBlankDiagram, readDiagram } from "../../blocks/diagram"
 import type { Block } from "../../blocks/types"
 import type { Occurrence } from "../../blocks/view"
 import { Button } from "../ui/button"
@@ -20,7 +20,9 @@ const WIDTH_STEP = 16
  *
  * **Open** in its corner, always shown (a touch screen has no hover to
  * reveal it), opens the board on its own page to edit (`api.openDiagram`);
- * absent in a view that cannot edit. The view is fitted to the board once,
+ * absent in a view that cannot edit, and for a diagram a newer build wrote
+ * (`readDiagram`), which is a notice here and is not opened to be saved
+ * over. The view is fitted to the board once,
  * so it is drawn again (`key`) when the board changes or the panel's width
  * does.
  */
@@ -35,11 +37,10 @@ export function DiagramFigure({
   api: BlockEditorApi
   caption: ReactNode
 }) {
-  const board = diagramOf(block)
-  const blank = isBlankDiagram(board)
+  const { board, newer } = readDiagram(block)
   const boardKey = useMemo(() => JSON.stringify(board), [board])
   const [width, setWidth] = useState(0)
-  const open = api.openDiagram
+  const open = newer ? undefined : api.openDiagram
 
   return (
     <FigureFrame
@@ -64,7 +65,11 @@ export function DiagramFigure({
           }}
           className="relative w-full overflow-hidden rounded-lg border border-border-secondary"
         >
-          {blank ? (
+          {board === null ? (
+            <div className="flex h-24 items-center justify-center px-4 text-center text-sm text-text-tertiary">
+              Made in a newer version of Ruminate. Update to see it.
+            </div>
+          ) : isBlankDiagram(board) ? (
             <div className="flex h-24 items-center justify-center text-sm text-text-tertiary">
               Empty diagram
             </div>

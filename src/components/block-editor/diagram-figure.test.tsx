@@ -128,7 +128,11 @@ describe("the diagram block", () => {
   it("draws its board read-only in the row: the items, their text, the connector", () => {
     render(
       <Harness
-        initial={docOf({ type: "diagram", text: "Flow", props: { diagram: BOARD } })}
+        initial={docOf({
+          type: "diagram",
+          text: "Flow",
+          props: { diagram: { version: 1, board: BOARD } },
+        })}
         onOpenDiagram={() => {}}
       />,
     )
@@ -151,7 +155,7 @@ describe("the diagram block", () => {
     expect(screen.getByText("Empty diagram")).toBeTruthy()
     rerender(
       <BlockEditor
-        doc={docOf({ type: "diagram", props: { diagram: BOARD } })}
+        doc={docOf({ type: "diagram", props: { diagram: { version: 1, board: BOARD } } })}
         onChange={() => {}}
       />,
     )
@@ -161,7 +165,7 @@ describe("the diagram block", () => {
   it("offers no Open where the view cannot edit", () => {
     render(
       <Harness
-        initial={docOf({ type: "diagram", props: { diagram: BOARD } })}
+        initial={docOf({ type: "diagram", props: { diagram: { version: 1, board: BOARD } } })}
         readOnly
         onOpenDiagram={() => {}}
       />,
@@ -179,7 +183,7 @@ describe("the diagram block", () => {
           id: "blk_dsrc",
           type: "diagram",
           text: "Flow",
-          props: { diagram: BOARD },
+          props: { diagram: { version: 1, board: BOARD } },
           children: [],
         },
       },
@@ -201,7 +205,19 @@ describe("the diagram block", () => {
     expect(blocks.blk_dsrc).toMatchObject({
       type: "diagram",
       text: "Flow",
-      props: { diagram: BOARD },
+      props: { diagram: { version: 1, board: BOARD } },
     })
+  })
+
+  it("made in a newer shape: a notice, and no Open to save over it", () => {
+    render(
+      <Harness
+        initial={docOf({ type: "diagram", props: { diagram: { version: 2, shapes: [] } } })}
+        onOpenDiagram={() => {}}
+      />,
+    )
+    expect(screen.getByText("Made in a newer version of Ruminate. Update to see it.")).toBeTruthy()
+    expect(screen.queryByTestId("diagram-view")).toBeNull()
+    expect(screen.queryByTestId("diagram-open")).toBeNull()
   })
 })
