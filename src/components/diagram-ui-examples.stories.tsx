@@ -290,7 +290,7 @@ const services: Service[] = [
   { id: "redis", text: "Redis", x: 980, y: 180, group: "data" },
   { id: "blobs", text: "Blob store", x: 980, y: 300, group: "data" },
   { id: "queue", text: "Queue", x: 980, y: 420, group: "data" },
-  { id: "monitor", text: "Monitoring", x: 640, y: 560, group: "" },
+  { id: "monitor", text: "Monitoring", x: 340, y: 520, group: "" },
 ]
 
 const links: [string, string][] = [
