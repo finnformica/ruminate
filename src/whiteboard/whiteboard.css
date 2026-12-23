@@ -3,11 +3,19 @@
  * the "Sticky notes" demo. The class strings in src/whiteboard are the chunk's
  * own; this file gives Tailwind the theme names they use and carries the
  * site's hand-written rules. Imported once from src/styles/index.css; the font
- * (Geist, `@fontsource-variable/geist`) is imported by whiteboard.tsx. */
+ * (Geist, `@fontsource-variable/geist`) is imported by whiteboard.tsx.
+ *
+ * Ruminate's tailwind.config.cjs replaces Tailwind's colour, spacing, font-size,
+ * radius and line-height scales with its own. The demo's classes come from the
+ * default scales, so the pieces they need are added back here: additive theme
+ * entries where a name is missing (they change nothing the app already uses),
+ * and, under `.landing`, Ruminate's own variables set to Tailwind's defaults
+ * where a shared name (`rounded-xl`, `text-base`) resolves to a Ruminate value. */
 
-@theme {
-  /* The landing palette: each utility points at the `--landing-*` variable the
-   * `.landing` scope sets below, so one element switches the whole board. */
+/* Tokens that point at a variable the `.landing` scope sets: inlined into each
+ * utility (`background-color: var(--landing-surface)`), as the site's CSS has
+ * them, so they resolve on the element, not on :root. */
+@theme inline {
   --color-landing-canvas: var(--landing-canvas);
   --color-landing-surface: var(--landing-surface);
   --color-landing-line: var(--landing-line);
@@ -23,6 +31,17 @@
   --color-tint: color-mix(in oklab, var(--tone) 14%, var(--landing-surface));
   --color-tint-text: color-mix(in oklab, var(--tone) 78%, var(--landing-text));
 
+  /* The shortcut help's (shadcn) tokens, resolved from the landing palette. */
+  --color-popover: var(--landing-surface);
+  --color-popover-foreground: var(--landing-text);
+  --color-muted: color-mix(in oklab, var(--landing-text) 6%, var(--landing-surface));
+  --color-muted-foreground: var(--landing-muted);
+  --color-input: var(--landing-line-strong);
+  --color-ring: var(--landing-text);
+  --color-background: var(--landing-canvas);
+}
+
+@theme {
   /* The board's own colours. */
   --color-board-blue: #3b8df5;
   --color-board-blue-light: #93c5fd;
@@ -34,23 +53,31 @@
   --color-inverse-foreground: #f4f4f5;
   --color-inverse-muted: #a1a1aa;
 
-  /* The shortcut help's (shadcn) tokens, resolved from the landing palette. */
-  --color-popover: var(--landing-surface);
-  --color-popover-foreground: var(--landing-text);
-  --color-muted: color-mix(in oklab, var(--landing-text) 6%, var(--landing-surface));
-  --color-muted-foreground: var(--landing-muted);
-  --color-input: var(--landing-line-strong);
-  --color-ring: var(--landing-text);
-  --color-background: var(--landing-canvas);
+  /* Default-palette colours the chunk names, which Ruminate's palette leaves out. */
+  --color-white: #fff;
+  --color-black: #000;
+  --color-zinc-300: oklch(87.1% 0.006 286.286);
+  --color-blue-300: oklch(80.9% 0.105 251.813);
 
   --text-ui: 0.8125rem;
   --text-small: 0.75rem;
   --text-label: 0.6875rem;
+  /* Tailwind's `text-xs`, which Ruminate's font-size scale leaves out. */
+  --text-xs: 0.75rem;
+  --text-xs--line-height: calc(1 / 0.75);
 
   --radius-card: 0.625rem;
+  /* Tailwind's `rounded-xs` and `rounded-md`, which Ruminate's radius scale leaves out. */
+  --radius-xs: 0.125rem;
+  --radius-md: 0.375rem;
+
   --shadow-float: 0 8px 24px #0000001f;
 
   --font-landing: "Geist Variable", Geist, ui-sans-serif, system-ui, sans-serif;
+
+  /* Tailwind's spacing base, so multiples outside Ruminate's fixed scale
+   * (`bottom-7.75`, `left-15.5`, `w-62`) exist; the fixed scale wins for its own names. */
+  --spacing: 0.25rem;
 
   --animate-appear: landing-appear 0.2s var(--landing-ease-out) both;
 
@@ -99,6 +126,19 @@
   background-color: var(--landing-canvas);
   color: var(--landing-text);
   font-family: var(--font-landing);
+
+  /* Ruminate's variables behind the shared class names, set to Tailwind's
+   * defaults inside the board: `rounded-sm/lg/xl`, `text-base`, `font-normal`. */
+  --border-radius-sm: 0.25rem;
+  --border-radius-lg: 0.5rem;
+  --border-radius-xl: 0.75rem;
+  --font-size-base: 1rem;
+  --font-weight-normal: 400;
+}
+
+/* Ruminate's `leading-snug` is 1.4; Tailwind's, which the demo's text uses, is 1.375. */
+.landing .leading-snug {
+  line-height: 1.375;
 }
 
 /* The example's frame: the canvas colour the dots sit on. */

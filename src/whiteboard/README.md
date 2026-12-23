@@ -83,6 +83,20 @@ setting, and the Geist font. It is imported once from `src/styles/index.css` so 
 generates the utilities the chunk's class strings name. `light-dark()` follows the
 `color-scheme` Ruminate sets per theme, so the board switches with the app.
 
+Two things about Ruminate's Tailwind setup needed care, both handled in `whiteboard.css`:
+
+- Tokens that point at a variable (`--color-landing-surface: var(--landing-surface)`) are declared
+  `@theme inline`, so each utility carries the `var()` itself, as the site's compiled CSS does.
+  Declared plainly, Tailwind puts them on `:root`, where `--landing-*` is not set, and every
+  landing colour and the accent resolve to nothing.
+- `tailwind.config.cjs` replaces Tailwind's colour, spacing, font-size, radius and line-height
+  scales with Ruminate's. The demo's classes come from the defaults, so the names it needs and
+  Ruminate lacks are added to the theme (`white`, `black`, `zinc-300`, `blue-300`, `text-xs`,
+  `rounded-xs`, `rounded-md`, and the spacing base for `bottom-7.75`, `left-15.5`, `w-62`), which
+  changes nothing the app already uses; and where a shared name resolves to a Ruminate value
+  (`rounded-xl`, `text-base`, `font-normal`, `leading-snug`), Ruminate's variable is set to
+  Tailwind's default under `.landing` only.
+
 ## Behaviour not carried over
 
 - **The landing page's install note.** With `standalone={false}` the chunk adds a "Zero
