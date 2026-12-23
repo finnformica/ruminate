@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react"
+import { EFT_BOARD } from "./model/eft-board"
 import { EMPTY_BOARD, SEED_BOARD } from "./model/seed"
 import type { Board } from "./model/types"
 import { Whiteboard } from "./whiteboard"
@@ -7,7 +8,7 @@ import { Whiteboard } from "./whiteboard"
  * The sticky-notes whiteboard ported from diagram-ui's docs site, in the
  * demo's own look. The first story is the demo's seed board; the second
  * starts empty; the third has two of the seed's notes in a group, beneath
- * the frame.
+ * the frame; the fourth is Finn's EFT test flow, redesigned as a board.
  */
 const meta = {
   title: "Whiteboard",
@@ -44,4 +45,8 @@ const GROUPED_BOARD: Board = {
 
 export const WithGroup: Story = {
   args: { board: GROUPED_BOARD, standalone: true },
+}
+
+export const EftTestFlow: Story = {
+  args: { board: EFT_BOARD, standalone: true },
 }

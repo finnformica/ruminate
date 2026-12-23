@@ -154,6 +154,30 @@ whiteboard cannot consume it: its markup carries the chunk's Tailwind class stri
 names, not as story classes. So `whiteboard.css` is the theme bridge, and both files cite the
 same source stylesheet.
 
+## The EFT test flow board
+
+`model/eft-board.ts` is Finn's EFT test flow (the `EftTestFlow` story in
+`src/components/diagram-ui-examples.stories.tsx`) redesigned as a board, to show the tool's breadth
+and how the board looks inside Ruminate. Stories: `Whiteboard › EftTestFlow` (the bare board) and
+`Whiteboard in Ruminate › EftTestFlow` (the board on a page with the app's sidebar and page header,
+the app's layout without its service-worker hook). The redesign is one row of phases, left to
+right, with the diagnosis below the test and the two feedback loops around the outside, so no
+connector crosses another. What it uses:
+
+- **Frames** per phase (Propose, Build, Test, Report, Diagnose), each in its own colour, with the
+  items inside positioned relative to the frame.
+- **Shapes by role**: a pill for the start and the end, rounded rectangles for the steps, a diamond
+  for the decision.
+- **Sticky notes** with an author line for the Jira hand-offs, and **text items** (one large title,
+  one medium line) outside the frames.
+- **A group** (the two inputs of the diagnosis) inside a frame.
+- **Colours** from the demo's palette: violet, blue, green, pink, orange, yellow.
+- **Shape strokes**: a medium weight on the pills, a dashed outline on the two input steps, left
+  text alignment on those steps.
+- **Connectors**: elbow, straight and curved routes; labels on the line and on one side; fixed
+  anchors on both ends; medium weight on the pass and fail branches; coloured by phase; dashed
+  orange feedback loops with open arrow heads.
+
 ## Size
 
 The chunk is 5,001 lines prettified (105 KB minified), plus about 1,200 lines of site helpers in
