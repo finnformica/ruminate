@@ -7,7 +7,6 @@ import { cx } from "../utils/cx"
 import { IconButton } from "./ui/icon-button"
 import { ArrowLeftIcon16, ArrowRightIcon16, SidebarIcon16 } from "./icons"
 import { NavItems } from "./nav-items"
-import { NewMenu } from "./new-menu"
 
 export function Sidebar() {
   const router = useRouter()
@@ -50,7 +49,6 @@ export function Sidebar() {
           >
             <ArrowRightIcon16 className="transition-transform group-active:translate-x-0.5" />
           </IconButton>
-          <NewMenu on="wide" />
         </div>
       </div>
       <div className="relative flex scroll-py-2 flex-col gap-2 overflow-auto p-2 pt-0">

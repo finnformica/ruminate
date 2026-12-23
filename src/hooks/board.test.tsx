@@ -14,9 +14,9 @@ import {
   ownSortedNotesAtom,
   sampleGraphAtom,
 } from "../global-state"
-import { useMakeBoard, useMakeNote } from "./board"
+import { useMakeNote } from "./board"
 
-async function signedOutStore(notes: Record<string, string>) {
+async function signedOutStore(notes: Record<string, string>, boards: string[] = []) {
   const store = createStore()
   const unsubscribe = store.sub(githubUserAtom, () => {})
   await vi.waitFor(() => {
@@ -26,7 +26,9 @@ async function signedOutStore(notes: Record<string, string>) {
   const links = []
   for (const [id, markdown] of Object.entries(notes)) {
     const g = docToGraph(id, serialize(parse(markdown)), 1, { title: id })
-    nodes.push(...g.nodes)
+    nodes.push(
+      ...g.nodes.map((node) => (boards.includes(node.id) ? { ...node, type: "board" } : node)),
+    )
     links.push(...g.links)
   }
   // The tenant root holds the notes (docs/tenant-root.md).
@@ -41,24 +43,14 @@ async function signedOutStore(notes: Record<string, string>) {
   return { store, wrapper, unsubscribe }
 }
 
-describe("useMakeBoard", () => {
-  it("a board made from nothing is a note on the notes page at once", async () => {
-    const { store, wrapper, unsubscribe } = await signedOutStore({})
-    const { result } = renderHook(() => useMakeBoard(), { wrapper })
-    act(() => result.current("blk_wall0000000", { title: "Wall" }))
-    expect(store.get(notesAtom).get("blk_wall0000000")?.type).toBe("board")
-    expect(store.get(ownSortedNotesAtom).map((note) => note.id)).toContain("blk_wall0000000")
-    unsubscribe()
-  })
-
-  it("a note made a board, and back, keeps its props", async () => {
-    const { store, wrapper, unsubscribe } = await signedOutStore({ plain: "- a\n" })
-    const makeBoard = renderHook(() => useMakeBoard(), { wrapper })
-    act(() => makeBoard.result.current("plain"))
+describe("useMakeNote", () => {
+  it("a board made a note keeps its rows", async () => {
+    const { store, wrapper, unsubscribe } = await signedOutStore({ plain: "- a\n" }, ["plain"])
     expect(store.get(notesAtom).get("plain")?.type).toBe("board")
     const makeNote = renderHook(() => useMakeNote(), { wrapper })
     act(() => makeNote.result.current("plain"))
     expect(store.get(notesAtom).get("plain")?.type).toBe("note")
+    expect(store.get(ownSortedNotesAtom).map((note) => note.id)).toContain("plain")
     unsubscribe()
   })
 })

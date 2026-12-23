@@ -141,10 +141,10 @@ function TrackerPage({ trackerId }: { trackerId: string }) {
                 >
                   Open it as a note
                 </Link>
-                , or make a new tracker from the header.
+                , or make a new tracker with /tracker in a note.
               </>
             ) : (
-              <>There is no tracker here. Make one with New tracker in the header.</>
+              <>There is no tracker here. Make one with /tracker in a note.</>
             )}
           </Notice>
         ) : (

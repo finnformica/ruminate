@@ -3,27 +3,39 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { toast } from "sonner"
 import { emptyBlock } from "../../blocks/ops"
 import type { LinkPivots } from "../../blocks/query"
-import type { BlockDoc, ChangeHint } from "../../blocks/types"
+import type { Block, BlockDoc, ChangeHint } from "../../blocks/types"
 import type { Direction } from "../../blocks/view"
 import { imagesEnabled, uploadImage } from "../../data/images"
 import { fetchLinkPreview } from "../../data/link-previews"
 import { PageSkeleton } from "../ui/skeleton"
-import { CORPUS_ROOT_ID, childIdsOf, isRootHeld } from "../../data/graph"
+import { defaultFeatureOps } from "../../data/boards"
 import {
+  BOARD_TYPE,
+  CORPUS_ROOT_ID,
+  TRACKER_TYPE,
+  childIdsOf,
+  isRootHeld,
+  propsJson,
+  type GraphSnapshot,
+} from "../../data/graph"
+import {
+  applyOps as applyToSnapshot,
   deleteBlockOps,
   deleteSubtreeOps,
   deleteTargets,
   linkBlockOps,
   parentCount,
+  type Op,
 } from "../../data/ops"
 import { sharedOriginAtom } from "../../data/shared-mode"
 import { useApplyOps } from "../../data/store"
-import { demoteOps, promoteOps } from "../../data/tenant-root"
+import { demoteOps, promoteOps, rootLinkOps } from "../../data/tenant-root"
 import { useFoldRule } from "../../data/view-state"
 import { collapsedKeysOf } from "../../blocks/default-collapsed"
 import { titlesFocus } from "../../blocks/markers"
 import { graphSnapshotAtom, isDatabaseModeAtom } from "../../global-state"
 import { upstreamIndexAtom, useDeveloperDebug } from "../../hooks/is-developer"
+import { generateNoteId } from "../../utils/note-id"
 import { resolveBlockSubtrees } from "../../utils/resolve-blocks"
 import { deleteNoteDialogAtom } from "../delete-note-dialog"
 import { boardPickerAtom } from "../board-picker"
@@ -54,6 +66,40 @@ function withStarterBlock(doc: BlockDoc): BlockDoc {
   if (doc.rootBlockIds.length > 0) return doc
   const block = emptyBlock()
   return { ...doc, rootBlockIds: [block.id], blocks: { [block.id]: block } }
+}
+
+/**
+ * A new board or tracker for a row (the slash menu's "Board" and
+ * "Tracker"): its node, untitled and stamped as edited now, and a board's
+ * default features (`defaultFeatureOps`), as one batch, and its row as the
+ * editor holds it. A page by its root link (docs/tenant-root.md), as New
+ * board made one, so it opens on its own page wherever its row is; at the
+ * root's own top level the row's save writes that link where the row is
+ * (`rootToOps`), so none is written here.
+ */
+function newKindBlock(
+  snapshot: GraphSnapshot,
+  type: "board" | "tracker",
+  parentId: string,
+): { ops: Op[]; block: Block } {
+  const id = generateNoteId()
+  const props = { updated_at: new Date().toISOString() }
+  const made: Op[] = [
+    {
+      op: "create",
+      id,
+      type: type === "board" ? BOARD_TYPE : TRACKER_TYPE,
+      text: "",
+      props: propsJson(props),
+    },
+    ...(parentId === CORPUS_ROOT_ID ? [] : rootLinkOps(snapshot, [id])),
+  ]
+  const ops =
+    type === "board"
+      ? [...made, ...defaultFeatureOps(applyToSnapshot(snapshot, made, Date.now()), id)]
+      : made
+  const after = applyToSnapshot(snapshot, ops, Date.now())
+  return { ops, block: { id, type, text: "", props, children: childIdsOf(after, id) } }
 }
 
 /**
@@ -120,9 +166,7 @@ export function BlockNoteEditor({
   onEditingChange,
   pivots,
   onPivot,
-  fixedRoots,
-  movableRoots,
-  pasteRoots,
+  listed,
   tapOpens,
 }: {
   doc: BlockDoc
@@ -204,13 +248,9 @@ export function BlockNoteEditor({
   /** The frame's link pivots and the way to set one (`BlockEditor`). */
   pivots?: LinkPivots
   onPivot?: (key: string, id: string, direction: Direction | null) => void
-  /** The roots are the view's, and may only move among themselves: the
-   * Root frame's note rows (`BlockEditor.fixedRoots`, `movableRoots`). */
-  fixedRoots?: boolean
-  movableRoots?: boolean
-  /** A paste or a drop may add roots (`BlockEditor.pasteRoots`): the notes
-   * page, where such a row becomes a page. */
-  pasteRoots?: boolean
+  /** The rows are listed, one among many (`BlockEditor.listed`): the notes
+   * page's pages. */
+  listed?: boolean
   /** A tap on a row opens it (`BlockEditor.tapOpens`): every row of the
    * Root frame, as Settings → Editor asks. */
   tapOpens?: boolean
@@ -343,6 +383,18 @@ export function BlockNoteEditor({
       if (noteId !== undefined) openBoardPicker({ noteId, ...request })
     },
     [noteId, openBoardPicker],
+  )
+  // A new board or tracker at a row: in the reader's own rows, the Root
+  // frame's included, where a new top-level row is a page. Not in the
+  // basket: a row made there is held by nothing.
+  const canMake = ownRows && rowRemoval === "unlink"
+  const onMakeBlock = useCallback(
+    (type: "board" | "tracker", parentId: string) => {
+      const { ops, block } = newKindBlock(jotaiStore.get(graphSnapshotAtom), type, parentId)
+      applyOps(ops)
+      return block
+    },
+    [jotaiStore, applyOps],
   )
 
   // A second place for a block, picked by name (docs/graph-storage.md,
@@ -482,6 +534,7 @@ export function BlockNoteEditor({
       onImageUpload={onImageUpload}
       onLinkPreview={onLinkPreview}
       onRequestBoard={ownNote ? onRequestBoard : undefined}
+      onMakeBlock={canMake ? onMakeBlock : undefined}
       onRequestLink={ownNote ? onRequestLink : undefined}
       // The starter is what keeps a block to type in; without it (the
       // basket) the last row may go, and the basket goes with it.
@@ -489,9 +542,7 @@ export function BlockNoteEditor({
       context={context}
       loading={loading}
       onEditingChange={onEditingChange}
-      fixedRoots={fixedRoots}
-      movableRoots={movableRoots}
-      pasteRoots={pasteRoots}
+      listed={listed}
       tapOpens={tapOpens}
     />
   )

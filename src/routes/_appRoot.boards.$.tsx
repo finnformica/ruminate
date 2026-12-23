@@ -6,7 +6,6 @@ import { BoardFeaturesDialog } from "../components/boards/board-features-dialog"
 import { BoardInspector } from "../components/boards/board-inspector"
 import { BoardWall, type BoardImage } from "../components/boards/board-wall"
 import { BoardIcon16 } from "../components/icons"
-import { NewMenu } from "../components/new-menu"
 import { NoteActionsMenu } from "../components/note-actions-menu"
 import { Notice } from "../components/notice"
 import { RootLink } from "../components/root-link"
@@ -172,8 +171,6 @@ function BoardPage({ boardId }: { boardId: string }) {
       }
       actions={
         <div className="flex items-center">
-          {/* A phone's way to the New menu, as in a note's header. */}
-          <NewMenu on="phone" />
           <SortMenu sort={sort} onSortChange={(next) => setNarrowing({ sort: next })} />
           <FilterMenu
             filter={filter}
@@ -219,10 +216,10 @@ function BoardPage({ boardId }: { boardId: string }) {
                 >
                   Open it as a note
                 </Link>
-                , or make a new board from the header.
+                , or make a new board with /board in a note.
               </>
             ) : (
-              <>There is no board here. Make one with New board in the header.</>
+              <>There is no board here. Make one with /board in a note.</>
             )}
           </Notice>
         ) : null}

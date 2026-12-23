@@ -10,8 +10,7 @@ import { copyAsMarkdown } from "../utils/copy-markdown"
 import { viewNarrowing } from "../utils/view-narrowing"
 import { developerDebugPreferenceAtom, useIsDeveloper } from "../hooks/is-developer"
 import { useNoteShare } from "../hooks/share"
-import { useMakeBoard, useMakeNote } from "../hooks/board"
-import { useMakeTracker } from "../hooks/tracker"
+import { useMakeNote } from "../hooks/board"
 import { useRenameNote } from "../hooks/note"
 import { useSetPinned } from "../hooks/pins"
 import { pinnedAtOf } from "../data/pins"
@@ -101,15 +100,13 @@ interface EditorActions {
  * owner's, so the verbs the owner granted decide what the menu offers.
  * Sharing is the owner's alone: an own note, signed in.
  *
- * A note's default surface is one property on its page (docs/boards.md):
- * **Make this a board** sets it — writing the default features onto the
- * page as **New board** does (`useMakeBoard`) — and opens the board,
- * **Make this a note** clears it, and a board's outline offers **Open
- * board** to get back. Own notes only (signed out, the sample graph in
- * memory, as **New board** does), and only where the caller can open the
- * board (`openBoard`);
- * so neither is offered one. The board page itself adds **Features**,
- * which opens its Features editor (`openFeatures`).
+ * A board's or a tracker's kind is its page's type (docs/boards.md,
+ * docs/trackers.md): one is made with `/board` or `/tracker` in the
+ * outline, never by retyping a page here. **Make this a note** clears the
+ * kind, and a board's outline offers **Open board** to get back. Own notes
+ * only, and only where the caller can open the board (`openBoard`). The
+ * board page itself adds **Features**, which opens its Features editor
+ * (`openFeatures`).
  *
  * **Pin** and **Unpin** are the note's place in the sidebar's Pinned list
  * (`src/data/pins.ts`): its root's `pinned_at` prop. Own notes only — a
@@ -123,8 +120,6 @@ export function useNoteMenuEntries() {
   // Delete asks first (`delete-note-dialog.tsx`); the menu only opens it.
   const requestDelete = useSetAtom(deleteNoteDialogAtom)
   const openShare = useSetAtom(shareDialogAtom)
-  const makeBoard = useMakeBoard()
-  const makeTracker = useMakeTracker()
   const makeNote = useMakeNote()
   const setPinned = useSetPinned()
   // Subscribed, not read as the menu opens: a sidebar row draws its menu
@@ -274,32 +269,7 @@ export function useNoteMenuEntries() {
                   },
                 },
               ]
-            : kind === "note" && options.openBoard
-              ? [
-                  {
-                    kind: "item",
-                    label: "Make this a board",
-                    icon: <BoardIcon16 />,
-                    onSelect: () => {
-                      makeBoard(noteId)
-                      options.openBoard?.()
-                    },
-                  },
-                  ...(options.openTracker
-                    ? [
-                        {
-                          kind: "item" as const,
-                          label: "Make this a tracker",
-                          icon: <TrackerIcon16 />,
-                          onSelect: () => {
-                            makeTracker(noteId)
-                            options.openTracker?.()
-                          },
-                        },
-                      ]
-                    : []),
-                ]
-              : []
+            : []
 
       // The note's pin: its root's `pinned_at`.
       const root = graph.nodes.get(noteId)
@@ -349,18 +319,7 @@ export function useNoteMenuEntries() {
         },
       ] satisfies MenuEntry[]
     },
-    [
-      jotaiStore,
-      isSignedOut,
-      renameNote,
-      requestDelete,
-      openShare,
-      makeBoard,
-      makeTracker,
-      makeNote,
-      setPinned,
-      graph,
-    ],
+    [jotaiStore, isSignedOut, renameNote, requestDelete, openShare, makeNote, setPinned, graph],
   )
 }
 

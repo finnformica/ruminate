@@ -4,9 +4,9 @@ import type { NodeRow } from "../../worker/handlers/replica-payload"
 import { asBlockType, type Block, type BlockDoc, type ChangeHint } from "../blocks/types"
 import { idOfKey, walkDoc } from "../blocks/view"
 import { childIdsOf, parseProps, propsJson, type GraphSnapshot } from "../data/graph"
-import { partsToOps, reachableFrom, type Op } from "../data/ops"
+import { applyOps, deleteBlockOps, partsToOps, reachableFrom, type Op } from "../data/ops"
 import { moveNoteOps } from "../data/note-order"
-import { rootLinksAt } from "../data/tenant-root"
+import { demoteOps, rootLinksAt } from "../data/tenant-root"
 import { useApplyOps } from "../data/store"
 import { graphSnapshotAtom } from "../global-state"
 import type { NoteId } from "../schema"
@@ -96,8 +96,9 @@ function notesOfBlocks(doc: BlockDoc, roots: readonly ResultRoot[]): Map<string,
  * note and shows in its Unassigned basket, unless blank). A note root's
  * text is the note's title, so retyping it renames the note.
  *
- * The root list itself is never reconciled: the roots are the view's, not a
- * parent's children (`BlockEditor.fixedRoots` refuses an edit to them).
+ * The root list itself is not reconciled here: the roots are the view's,
+ * not a parent's children (`BlockEditor.fixedRoots` refuses an edit to
+ * them); the notes page reconciles its own (`rootToOps`).
  *
  * `shown` is the doc the view drew, when a filter may have hidden rows from
  * it: a child the view did not show is not this edit's to unlink
@@ -177,13 +178,17 @@ function movedRoot(before: readonly string[], after: readonly string[]): string 
  * retyping a page row renames the page. A move of one page row, where
  * `movable`, is the root's link to that page (`moveNoteOps`).
  *
- * A row added at the top level (a paste or a drop there, the only edits the
- * editor lets add one, `BlockEditor.pasteRoots`) becomes a page where it
- * landed (docs/tenant-root.md, step 3): the block and what it holds are
- * created or linked as anywhere, and the root links it (`rootLinksAt`). A
- * pasted block that lives elsewhere keeps its other parents; a cut and a
- * paste moves it. No row is removed from the top level here: Demote is
- * that gesture.
+ * The root is a block like any other, and its rows edit as a note's do
+ * (docs/tenant-root.md). A row added at the top level (Enter, a paste, a
+ * drop, an outdent) becomes a page where it landed: the block and what it
+ * holds are created or linked as anywhere, and the root links it
+ * (`rootLinksAt`). A top-level row's type is the edit's to change, as any
+ * row's (`retypedRootOps`). A pasted block that lives elsewhere keeps its other
+ * parents; a cut and a paste moves it. A row taken out of the top level
+ * (Backspace, a cut, an indent) lets go of the root, as a note lets go of
+ * a row (`partsToOps`): the root's link goes (`demoteOps`), and a row the
+ * doc no longer holds anywhere stays, in the Unassigned basket, unless it
+ * is blank or an undo takes it back (`discard`), which is deleted.
  */
 export function rootToOps(
   next: BlockDoc,
@@ -192,7 +197,9 @@ export function rootToOps(
   { discard, movable = false }: { discard?: Iterable<string>; movable?: boolean } = {},
 ): Op[] {
   const before = new Set(shown.rootBlockIds)
+  const after = new Set(next.rootBlockIds)
   const added = new Set(next.rootBlockIds.filter((id) => !before.has(id)))
+  const removed = shown.rootBlockIds.filter((id) => !after.has(id))
   const roots = [...shown.rootBlockIds, ...added].map((id) => ({ id, noteId: id }))
   const moved =
     movable && added.size === 0 ? movedRoot(shown.rootBlockIds, next.rootBlockIds) : null
@@ -200,7 +207,56 @@ export function rootToOps(
     ...resultsToOps(next, roots, snapshot, discard, shown),
     ...(added.size > 0 ? rootLinksAt(snapshot, next.rootBlockIds, added) : []),
     ...(moved !== null ? moveNoteOps(moved, next.rootBlockIds, snapshot) : []),
+    ...retypedRootOps(next, snapshot),
+    ...removedRootOps(next, removed, snapshot, new Set(discard ?? [])),
   ]
+}
+
+/** The top-level rows whose type the edit changed. Each row is read as a
+ * page of its own (`resultsToOps`), and a page's own type is not its doc's
+ * to say (`partsToOps`); on the notes page it is, as for any row: a bullet
+ * stripped, a row turned into a to-do. A stored type that reads as another
+ * (`asBlockType`) is not changed by being read. */
+function retypedRootOps(next: BlockDoc, snapshot: GraphSnapshot): Op[] {
+  return next.rootBlockIds.flatMap((id): Op[] => {
+    const node = snapshot.nodes.get(id)
+    const block = next.blocks[id]
+    if (!node || !block || asBlockType(node.type) === block.type) return []
+    return [{ op: "setType", id, type: block.type }]
+  })
+}
+
+/** A node with nothing in it: no text and no children. A picture and a
+ * link block carry their content in props, so neither is ever blank here. */
+function isBlank(snapshot: GraphSnapshot, id: string): boolean {
+  const node = snapshot.nodes.get(id)
+  if (!node) return false
+  if (node.type === "image" || node.type === "link") return false
+  return node.text.trim() === "" && childIdsOf(snapshot, id).length === 0
+}
+
+/** The rows taken out of the root's top level (`rootToOps`): each lets go
+ * of the root; one the doc no longer holds is deleted when it is blank or
+ * discarded, and otherwise stays, in the basket if nothing else holds it. */
+function removedRootOps(
+  next: BlockDoc,
+  removed: readonly string[],
+  snapshot: GraphSnapshot,
+  discard: ReadonlySet<string>,
+): Op[] {
+  if (removed.length === 0) return []
+  const held = new Set<string>()
+  walkDoc(next, next.rootBlockIds, ({ block }) => {
+    if (held.has(block.id)) return false
+    held.add(block.id)
+  })
+  return removed.flatMap((id) => {
+    const demote = demoteOps(snapshot, id)
+    if (held.has(id) || !(discard.has(id) || isBlank(snapshot, id))) return demote
+    // A page is never deleted as a block (`deleteBlockOps`): it lets go of
+    // the root first.
+    return [...demote, ...deleteBlockOps(id, applyOps(snapshot, demote, Date.now()))]
+  })
 }
 
 /**

@@ -217,34 +217,60 @@ describe("image option", () => {
   })
 })
 
-describe("the board action", () => {
+describe("the board and tracker actions", () => {
   const labels = (items: SlashItem[]) => items.map((item) => item.label)
 
-  test("is offered only where the editor has a note of the reader's own behind it", () => {
+  test("Board and Tracker are offered where the host can make them", () => {
     expect(labels(slashMenuItems("board", NOW))).toEqual([])
-    expect(labels(slashMenuItems("board", NOW, { boards: true }))).toEqual(["Board"])
+    expect(labels(slashMenuItems("board", NOW, { make: true }))).toEqual(["Board"])
+    expect(labels(slashMenuItems("tracker", NOW, { make: true }))).toEqual(["Tracker"])
   })
 
-  test("sits under Insert, after the block types, as the one row", () => {
-    const items = slashMenuItems("", NOW, { boards: true })
-    expect(slashGroupOf(items[items.length - 1])).toBe("Insert")
-    expect(items.slice(-1)).toEqual([
-      { kind: "action", id: "action:board", label: "Board", action: "board" },
+  test("Link board is offered where the editor has a note of the reader's own", () => {
+    expect(labels(slashMenuItems("link", NOW, { make: true }))).toEqual([])
+    expect(labels(slashMenuItems("board", NOW, { boards: true }))).toEqual(["Link board"])
+    expect(labels(slashMenuItems("board", NOW, { boards: true, make: true }))).toEqual([
+      "Board",
+      "Link board",
     ])
   })
 
-  test("answers to new, link and existing board alike: one entry, the picker decides", () => {
-    const on = { boards: true }
-    for (const q of ["new b", "link b", "existing", "boa"]) {
-      expect(labels(slashMenuItems(q, NOW, on))).toEqual(["Board"])
+  test("sit under Insert, after the block types", () => {
+    const items = slashMenuItems("", NOW, { boards: true, make: true })
+    expect(items.slice(-3).map(slashGroupOf)).toEqual(["Insert", "Insert", "Insert"])
+    expect(items.slice(-3)).toEqual([
+      { kind: "action", id: "action:board", label: "Board", action: "board" },
+      { kind: "action", id: "action:tracker", label: "Tracker", action: "tracker" },
+      { kind: "action", id: "action:linkBoard", label: "Link board", action: "linkBoard" },
+    ])
+  })
+
+  test("neither a board nor a tracker is a type to turn a block into", () => {
+    const items = slashMenuItems("", NOW, { images: true, boards: true, make: true })
+    const types = items.flatMap((item) => (item.kind === "block" ? [item.type] : []))
+    expect(types).not.toContain("board")
+    expect(types).not.toContain("tracker")
+  })
+
+  test("answer to their own words", () => {
+    const on = { boards: true, make: true }
+    expect(labels(slashMenuItems("new b", NOW, on))).toEqual(["Board"])
+    expect(labels(slashMenuItems("habit", NOW, on))).toEqual(["Tracker"])
+    for (const q of ["link b", "existing"]) {
+      expect(labels(slashMenuItems(q, NOW, on))).toEqual(["Link board"])
     }
   })
 
   test("a pick drops the /phrase and names the action", () => {
-    const board: SlashItem = { kind: "action", id: "action:board", label: "Board", action: "board" }
-    expect(applySlashItem("plan /boa", { start: 5, query: "boa" }, board)).toEqual({
+    const tracker: SlashItem = {
+      kind: "action",
+      id: "action:tracker",
+      label: "Tracker",
+      action: "tracker",
+    }
+    expect(applySlashItem("plan /tra", { start: 5, query: "tra" }, tracker)).toEqual({
       text: "plan ",
-      action: "board",
+      action: "tracker",
       caret: 5,
     })
   })

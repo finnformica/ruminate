@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router"
-import { useAtomValue, useSetAtom, useStore } from "jotai"
+import { useAtom, useAtomValue, useSetAtom, useStore } from "jotai"
 import React, { useEffect, useState } from "react"
 import { useHotkeys } from "react-hotkeys-hook"
 import { useMedia } from "react-use"
@@ -20,7 +20,6 @@ import { parse } from "../blocks/parse"
 import type { BlockDoc, ChangeHint } from "../blocks/types"
 import { BlockNoteEditor } from "../components/block-editor/block-note-editor"
 import { NoteTitle } from "../components/block-editor/note-title"
-import { NewMenu } from "../components/new-menu"
 import { NoteActionsMenu } from "../components/note-actions-menu"
 import { UnassignedBasket } from "../components/unassigned-basket"
 import { PageIcon } from "../components/page-icon"
@@ -42,6 +41,7 @@ import {
 import { useCreateNote, useNoteById, useRenameNote } from "../hooks/note"
 import { useTouchNote } from "../hooks/touch-note"
 import { useNoteDoc } from "../hooks/note-doc"
+import { newRootRowAtom } from "../hooks/new-root-row"
 import { useNotePageFocus } from "../hooks/open-note"
 import { pathToBlock } from "../data/graph"
 import {
@@ -544,8 +544,9 @@ function NotePage({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [seedable, noteId])
   // Whether a click beneath the note may add a block to its end (the page's
-  // foot, below): an editable note, shown whole.
-  const canAppend = !readOnlyShare && !narrowed && !isRoot
+  // foot, below): an editable note, shown whole. Root's too: a row added
+  // there is a page (docs/tenant-root.md).
+  const canAppend = !readOnlyShare && !narrowed
   // The block being edited, which a filter keeps whatever it says of it:
   // a row is judged when the editing leaves it, not on every keystroke
   // (`filteredView`, `keep`).
@@ -696,6 +697,18 @@ function NotePage({
   useEffect(() => {
     setPendingSave(false)
   }, [pushesPending])
+
+  // ⌘⇧O asked for a new row at the end of the notes page (`useNewRootRow`):
+  // once Root is open here with its rows, a block at its end, as a click on
+  // the page's foot makes.
+  const [newRootRow, setNewRootRow] = useAtom(newRootRowAtom)
+  const rootRowsReady = isRoot && active && notesLoaded && !loading.has(noteId ?? "")
+  useEffect(() => {
+    if (!newRootRow || !rootRowsReady) return
+    setNewRootRow(false)
+    // Narrowed, a blank row is one the filter would hide: none is made.
+    if (canAppend) setAppendRootSignal((n) => n + 1)
+  }, [newRootRow, rootRowsReady, canAppend, setNewRootRow])
 
   // Held through a burst of typing, so the header does not flicker between
   // "Syncing" and what follows it on every keystroke (`useSteadySaveTrace`).
@@ -899,11 +912,6 @@ function NotePage({
             ) : null}
 
             <div className="flex items-center">
-              {/* On a phone the sidebar is away, and with it the New menu
-                  (`page-header.tsx`'s nav icons, `sm:flex`): this is a phone's
-                  only way to it, so it sits here too, beside Sort and
-                  Filter, from `sm` down. */}
-              <NewMenu on="phone" />
               {/* Each pane's frame has its own filter and sort, Root's too. */}
               <SortMenu sort={sort} onSortChange={(next) => setNarrowing({ sort: next })} />
               <FilterMenu
@@ -1036,15 +1044,13 @@ function NotePage({
                   // row lands in the note as it does anywhere (Enter on a
                   // row, `useNoteDoc`), but a blank one is a plain text row
                   // the filter hides the moment it is typed into.
-                  starter={!narrowed && !isRoot}
-                  // Root's rows are pages: they move among themselves, which
-                  // writes the root's links, and a paste or a drop adds one
-                  // (a block becomes a page by position, docs/tenant-root.md);
-                  // none is removed there (Demote is that). A filter or a
-                  // sort shows another order, so both wait for none.
-                  fixedRoots={isRoot}
-                  movableRoots={isRoot && !narrowed}
-                  pasteRoots={isRoot && !narrowed}
+                  starter={!narrowed}
+                  // Root's rows are pages and edit as any rows do: a row
+                  // added at the top level is a page where it lands, and one
+                  // taken out lets go of the root (`rootToOps`,
+                  // docs/tenant-root.md). They are drawn as a list, one page
+                  // among many.
+                  listed={isRoot}
                   tapOpens={tapOpens}
                 />
                 {isRoot ? <UnassignedBasket /> : null}

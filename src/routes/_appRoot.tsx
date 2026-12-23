@@ -5,8 +5,6 @@ import { CommandMenu } from "../components/command-menu"
 import { DeleteNoteDialog } from "../components/delete-note-dialog"
 import { DevBar } from "../components/dev-bar"
 import { BoardPicker } from "../components/board-picker"
-import { NewBoardDialog } from "../components/new-board-dialog"
-import { NewTrackerDialog } from "../components/new-tracker-dialog"
 import { ShareDialog } from "../components/share-note-dialog"
 import { Toaster } from "../components/ui/toaster"
 import { useDatabaseMode } from "../data/use-database-mode"
@@ -71,8 +69,6 @@ function RouteComponent() {
       </AppLayout>
       <CommandMenu />
       <ShareDialog />
-      <NewBoardDialog />
-      <NewTrackerDialog />
       <BoardPicker />
       <DeleteNoteDialog />
       <GlobalShortcuts />

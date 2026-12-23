@@ -8,8 +8,9 @@ import type { BlockType } from "./types"
  * The block editor's **slash menu**: typing `/` at the start of a word opens
  * a picker over the caret with three groups — **dates** (Today, Tomorrow, …
  * or anything the phrase after the `/` resolves to, "friday next week"),
- * **turn into** (the block types) and **insert** (the action that puts
- * something at the row rather than retyping it: a board, docs/boards.md).
+ * **turn into** (the block types) and **insert** (the actions that put
+ * something at the row rather than retyping it: a new board or tracker, or a
+ * board that exists, docs/boards.md).
  * Picking a date replaces the `/phrase` with the date; picking a type swaps
  * the block's marker and drops the `/phrase`; picking an action drops the
  * `/phrase` and hands the editor the action to carry out.
@@ -143,27 +144,34 @@ const BLOCK_OPTIONS: readonly BlockTypeDef[] = BLOCK_TYPE_DEFS.filter(
 // ── Actions ─────────────────────────────────────────────────────────────────
 
 /**
- * What an action row asks the editor to do at the row (docs/boards.md, "A
- * board in a note"): `board` puts a board where the row is — one that
- * exists, or a new one, as the picker the editor opens decides. Not a type
- * change — the row's `/phrase` goes and the picker finishes the job, as
- * the image row asks for a file.
+ * What an action row asks the editor to do at the row: `board` and
+ * `tracker` make a new one there, a block of that type, ready to be named
+ * (docs/boards.md, docs/trackers.md); `linkBoard` puts a board that exists
+ * where the row is, as the picker the editor opens decides (docs/boards.md,
+ * "A board in a note"). Not a type change: the row's `/phrase` goes and the
+ * host finishes the job, as the image row asks for a file.
  */
-type SlashAction = "board"
+type SlashAction = "board" | "tracker" | "linkBoard"
 
 interface ActionOption {
   action: SlashAction
   label: string
   keywords: string[]
+  /** Which of the host's abilities the row needs (`slashMenuItems`). */
+  needs: "make" | "boards"
 }
 
-/** The rows under "Insert", offered where the editor has a note of the
- * reader's own behind it (`options.boards`). */
+/** The rows under "Insert": a new board or tracker where the host can make
+ * one (`options.make`), and a board that exists where the editor has a note
+ * of the reader's own behind it (`options.boards`). */
 const ACTION_OPTIONS: readonly ActionOption[] = [
+  { action: "board", label: "Board", keywords: ["new board"], needs: "make" },
+  { action: "tracker", label: "Tracker", keywords: ["new tracker", "habit"], needs: "make" },
   {
-    action: "board",
-    label: "Board",
-    keywords: ["board", "new board", "link board", "existing board"],
+    action: "linkBoard",
+    label: "Link board",
+    keywords: ["existing board"],
+    needs: "boards",
   },
 ]
 
@@ -206,13 +214,13 @@ function matches(query: string, label: string, keywords: string[] = []): boolean
 /**
  * The rows for a query: the fixed dates it matches, then the date its phrase
  * resolves to (when that isn't already listed), then the block types, then
- * the actions (where `boards` allows them). Empty when nothing matches —
+ * the actions (where `make` and `boards` allow them). Empty when nothing matches —
  * the caller closes the menu and the text stays as typed.
  */
 export function slashMenuItems(
   query: string,
   now: Date,
-  options: { images?: boolean; boards?: boolean } = {},
+  options: { images?: boolean; boards?: boolean; make?: boolean } = {},
 ): SlashItem[] {
   const q = query.trim().toLowerCase().replace(/\s+/g, " ")
   const items: SlashItem[] = []
@@ -249,16 +257,15 @@ export function slashMenuItems(
     items.push({ kind: "block", id: `block:${def.id}`, label: def.label, type: def.id })
   }
 
-  if (options.boards) {
-    for (const option of ACTION_OPTIONS) {
-      if (!matches(q, option.label, option.keywords)) continue
-      items.push({
-        kind: "action",
-        id: `action:${option.action}`,
-        label: option.label,
-        action: option.action,
-      })
-    }
+  for (const option of ACTION_OPTIONS) {
+    if (!options[option.needs]) continue
+    if (!matches(q, option.label, option.keywords)) continue
+    items.push({
+      kind: "action",
+      id: `action:${option.action}`,
+      label: option.label,
+      action: option.action,
+    })
   }
 
   return items

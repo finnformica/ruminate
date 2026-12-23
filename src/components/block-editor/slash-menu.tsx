@@ -5,7 +5,7 @@ import type { BlockType } from "../../blocks/types"
 import { cx } from "../../utils/cx"
 import { listHeading, listRow } from "../ui/list"
 import { Surface } from "../ui/surface"
-import { BoardIcon16, CalendarDateIcon16 } from "../icons"
+import { BoardIcon16, CalendarDateIcon16, TrackerIcon16 } from "../icons"
 
 /** Width of the popup (px); the anchor is clamped so it never overflows. */
 export const SLASH_MENU_WIDTH = 256
@@ -107,9 +107,13 @@ export function SlashMenu({
                 {item.kind === "date" ? (
                   <CalendarDateIcon16 date={Number(item.date.slice(-2))} />
                 ) : item.kind === "action" ? (
-                  // An action's row leads with what it puts at the row: a
-                  // board's own icon, the one its rows and cards carry.
-                  <BoardIcon16 />
+                  // An action's row leads with what it puts at the row: the
+                  // icon a board's or a tracker's rows carry.
+                  item.action === "tracker" ? (
+                    <TrackerIcon16 />
+                  ) : (
+                    <BoardIcon16 />
+                  )
                 ) : (
                   <span aria-hidden>{blockGlyph(item.type)}</span>
                 )}

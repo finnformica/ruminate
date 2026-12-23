@@ -171,10 +171,10 @@ The words used below:
      or the note focused on the block.
    - An edit in Root is `rootToOps` (`src/hooks/results-doc.ts`): each block
      keeps the note it sits in as its home, as in a results view. A move of
-     one note row writes the root's `child` link (`moveNoteOps`). The root's
-     other links are never written from there: no backfill, and no note row
-     is added, removed or nested under another (`fixedRoots`,
-     `movableRoots`). With a filter or a sort on, the rows do not move.
+     one note row writes the root's `child` link (`moveNoteOps`). A row added
+     at the top level is a page where it lands, and a row taken out lets go
+     of the root, as any row's parent lets go of it (docs/tenant-root.md,
+     section 5.4). With a filter or a sort on, the rows do not move.
    - Root saves no view of its own, has no basket, and its menu holds only
      the page width.
    - In the editor a note row and a board row are block rows. The one

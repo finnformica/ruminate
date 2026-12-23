@@ -10,9 +10,7 @@ import {
   boardImageIds,
   boardLinkUrl,
   clearValueOps,
-  defaultFeatureOps,
   deleteValueOps,
-  newBoardOps,
   imageLocationOf,
   imageLocationOps,
   imageUploadedOps,
@@ -51,10 +49,10 @@ import {
   releasePendingImage,
   uploadImage,
 } from "../data/images"
-import { BOARD_TYPE, LEGACY_BOARD_PROP, PAGE_TYPE, parseProps } from "../data/graph"
+import { LEGACY_BOARD_PROP, PAGE_TYPE, parseProps } from "../data/graph"
 import { fetchLinkPreview } from "../data/link-previews"
 import { notePropsOps } from "../data/note-meta"
-import { applyOps, deleteBlockOps, type Op } from "../data/ops"
+import { deleteBlockOps, type Op } from "../data/ops"
 import { useApplyOps } from "../data/store"
 import { requestNotesSuggestion } from "../data/suggest-notes"
 import { requestTagSuggestion, SuggestError } from "../data/suggest-tags"
@@ -63,37 +61,6 @@ import { blockIndexAtom, graphSnapshotAtom, isDatabaseModeAtom } from "../global
 import type { NoteId } from "../schema"
 import { viewNarrowing } from "../utils/view-narrowing"
 import { useAiAvailable } from "./ai"
-
-/**
- * Making a board (docs/boards.md): the note's root given the `board` type,
- * and the default features written onto it as blocks — Location, Object,
- * Material, Link — in one batch. **New board** makes the node first
- * (`create`, with its title); **Make this a board** retypes the note that
- * is there. Nothing beneath the root changes. A default the note already
- * has by label is left as it is, so a note with a `Location` block written
- * by hand keeps it.
- */
-export function useMakeBoard(): (noteId: NoteId, create?: { title: string }) => void {
-  const store = useStore()
-  const apply = useApplyOps()
-  return React.useCallback(
-    (noteId, create) => {
-      const snapshot = store.get(graphSnapshotAtom)
-      const ops: Op[] = []
-      if (snapshot.nodes.has(noteId)) {
-        ops.push({ op: "setType", id: noteId, type: BOARD_TYPE })
-        // The note is edited: its `updated_at` moves with it.
-        ops.push(...notePropsOps(noteId, {}, snapshot))
-        // The defaults, against the board as the batch so far leaves it.
-        ops.push(...defaultFeatureOps(applyOps(snapshot, ops, Date.now()), noteId))
-      } else if (create) {
-        ops.push(...newBoardOps(snapshot, noteId, create.title))
-      } else return
-      apply(ops)
-    },
-    [store, apply],
-  )
-}
 
 /**
  * **Make this a note** (docs/boards.md): the board's block given the plain

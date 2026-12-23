@@ -83,11 +83,11 @@ export interface BlockEditorApi {
    */
   navigable?: boolean
   /**
-   * The roots are the view's own — a results list's hits, the palette's
-   * notes — not a parent's children (`BlockEditor.fixedRoots`). A kind may
-   * draw a root differently for it (a listed note takes a roomier row).
+   * The rows are LISTED, one among many — a results list's hits, the
+   * palette's notes, the notes page's pages (`BlockEditor.listed`). A kind
+   * may draw a row differently for it (a listed note takes a roomier row).
    */
-  fixedRoots?: boolean
+  listed?: boolean
   /**
    * Open a row (`BlockEditor.tapOpens`): set when a tap or a click on any
    * row opens it, by the focus path, in place of an edit or a selection.
@@ -169,12 +169,17 @@ export interface BlockEditorApi {
   requestImage?: (key: string) => void
   /** Expand an image block's picture (the lightbox). */
   openImage?: (id: string) => void
-  /** Put a board at this row (the slash menu's "Board", docs/boards.md):
-   * one that exists, or a new one, as the picker decides — with the row's
-   * text as the pick leaves it (the `/phrase` gone), written first as its
-   * own undo step. Absent where the editor has no note of the reader's own
-   * behind it. */
+  /** Put a board at this row (the slash menu's "Link board",
+   * docs/boards.md): one that exists, or a new one, as the picker decides —
+   * with the row's text as the pick leaves it (the `/phrase` gone), written
+   * first as its own undo step. Absent where the editor has no note of the
+   * reader's own behind it. */
   requestBoard?: (key: string, text?: string) => void
+  /** Make a new board or tracker at this row (the slash menu's "Board" and
+   * "Tracker"), the row's text as the pick leaves it written first, and
+   * open the new row for its name. Absent where the rows are not the
+   * reader's own. */
+  makeBlock?: (key: string, type: "board" | "tracker", text?: string) => void
   /** Make a link block of a link in this row's text (docs/links.md): the
    * row itself when its text is nothing but the link, else a new row
    * beneath it. Absent in read-only views. */
@@ -333,8 +338,9 @@ export function BlockItem({
         : slashMenuItems(slashQuery, new Date(), {
             images: api.requestImage !== undefined,
             boards: api.requestBoard !== undefined,
+            make: api.makeBlock !== undefined,
           }),
-    [slashQuery, api.requestImage, api.requestBoard],
+    [slashQuery, api.requestImage, api.requestBoard, api.makeBlock],
   )
 
   const type = block.type
@@ -342,9 +348,9 @@ export function BlockItem({
   // real bullet/checkbox/heading style in the marker slot, never as text. This
   // keeps the view and the editor pixel-identical — nothing shifts on click.
   const body = block.text
-  // A results view's row (`fixedRoots`): one among many, so a heading keeps
+  // A listed row (`BlockEditor.listed`): one among many, so a heading keeps
   // the body's scale and its breathing room.
-  const listed = !!api.fixedRoots
+  const listed = !!api.listed
   const scaleDepth = listed ? LISTED_HEADING_DEPTH : depth
   // The level's indent: the chevron-to-key distance, which the coarse
   // pointer's wider marker gap stretches (see the geometry above).
@@ -554,11 +560,12 @@ export function BlockItem({
     dismissedSlash.current = null
     setSlash(null)
     if (result.action !== undefined) {
-      // An action (a board put here, docs/boards.md): the `/phrase` goes —
-      // the editor writes that with the request, so it can judge the row
-      // as the pick leaves it — and the picker the editor opens decides
-      // what (if anything) is added at the row.
-      api.requestBoard?.(occurrence.key, result.text)
+      // An action (a board or a tracker put here): the `/phrase` goes — the
+      // editor writes that with the request, so it can judge the row as the
+      // pick leaves it — and the host makes the new block, or the picker it
+      // opens decides what (if anything) is added at the row.
+      if (result.action === "linkBoard") api.requestBoard?.(occurrence.key, result.text)
+      else api.makeBlock?.(occurrence.key, result.action, result.text)
       return
     }
     if (result.type !== undefined && !defOf(result.type).turnInto) {

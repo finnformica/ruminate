@@ -70,13 +70,12 @@ function Harness({
   noteId,
   onEditingChange,
   onRequestBoard,
+  onMakeBlock,
   onRequestLink,
   rootHeldOf,
   onPromote,
   onDemote,
   fixedRoots,
-  movableRoots,
-  pasteRoots,
 }: {
   initial?: string
   /** A doc built by hand — for shapes markdown cannot express (a shared block). */
@@ -98,13 +97,12 @@ function Harness({
   noteId?: string
   onEditingChange?: (id: string | null) => void
   onRequestBoard?: (request: BoardRequest) => void
+  onMakeBlock?: (type: "board" | "tracker", parentId: string) => Block | null
   onRequestLink?: (request: LinkRequest) => void
   rootHeldOf?: (id: string) => boolean
   onPromote?: (id: string) => void
   onDemote?: (id: string) => void
   fixedRoots?: boolean
-  movableRoots?: boolean
-  pasteRoots?: boolean
 }) {
   const [doc, setDoc] = useState<BlockDoc>(() => initialDoc ?? withStarter(parse(initial)))
   return (
@@ -129,13 +127,12 @@ function Harness({
         onLinkPreview={onLinkPreview}
         onEditingChange={onEditingChange}
         onRequestBoard={onRequestBoard}
+        onMakeBlock={onMakeBlock}
         onRequestLink={onRequestLink}
         rootHeldOf={rootHeldOf}
         onPromote={onPromote}
         onDemote={onDemote}
         fixedRoots={fixedRoots}
-        movableRoots={movableRoots}
-        pasteRoots={pasteRoots}
       />
       <pre data-testid="serialized">{serialize(doc)}</pre>
       {/* Markdown carries no layout, so image props are shown as themselves. */}
@@ -586,20 +583,7 @@ describe("select-mode paste", () => {
     expect(renderedBlocks(container)).toContain("new bullet")
   })
 
-  it("on the notes page, pastes BESIDE a top-level row: each pasted root is a new top-level row", () => {
-    // The Root frame (docs/tenant-root.md, step 3): a row at the top level
-    // is a page, and a paste there makes a page of each pasted root.
-    const { container, getByTestId } = render(
-      <Harness initial={"A\nB"} fixedRoots movableRoots pasteRoots />,
-    )
-    paste(editorRoot(container), "New page\n  - its child")
-    const md = getByTestId("serialized").textContent!
-    const lines = md.split("\n").filter((l) => !l.includes("id::") && l.trim() !== "")
-    expect(lines).toEqual(["A", "New page", "  - its child", "B"])
-    expect(container.querySelector("textarea")).toBeNull()
-  })
-
-  it("with fixed roots and no pasteRoots, a paste on a top-level row still goes INTO it", () => {
+  it("with fixed roots, a paste on a top-level row still goes INTO it", () => {
     const { container, getByTestId } = render(<Harness initial={"A\nB"} fixedRoots />)
     paste(editorRoot(container), "Inside")
     const md = getByTestId("serialized").textContent!
@@ -607,10 +591,8 @@ describe("select-mode paste", () => {
     expect(lines).toEqual(["A", "  Inside", "B"])
   })
 
-  it("on the notes page, an edit that is not a paste still adds no top-level row", () => {
-    const { container, getByTestId } = render(
-      <Harness initial={"A\nB"} fixedRoots movableRoots pasteRoots />,
-    )
+  it("with fixed roots, Enter at the end of a top-level row adds no row", () => {
+    const { container, getByTestId } = render(<Harness initial={"A\nB"} fixedRoots />)
     const before = getByTestId("serialized").textContent
     // Enter on the selected row edits it; Enter at its end would split it
     // into a new top-level row, which is refused.
@@ -5317,19 +5299,61 @@ describe('a board at a row (docs/boards.md, "A board in a note")', () => {
     children,
   })
 
-  it("Board is offered only where the host takes a board request", () => {
+  it("Board and Tracker are offered where the host makes them, Link board where it takes a board request", () => {
     const without = render(<Harness initial="" startEditing noteId="n" />)
     typeInto(without.container.querySelector("textarea")!, "/board")
     expect(without.queryByTestId("slash-menu")).toBeNull()
     cleanup()
-    const { container, getByTestId } = render(
-      <Harness initial="" startEditing noteId="n" onRequestBoard={vi.fn()} />,
+    const linking = render(<Harness initial="" startEditing noteId="n" onRequestBoard={vi.fn()} />)
+    typeInto(linking.container.querySelector("textarea")!, "/board")
+    expect(slashRows(linking.getByTestId("slash-menu"))).toEqual(["action:linkBoard"])
+    cleanup()
+    const making = render(
+      <Harness initial="" startEditing noteId="n" onMakeBlock={vi.fn(() => null)} />,
     )
-    typeInto(container.querySelector("textarea")!, "/board")
-    expect(slashRows(getByTestId("slash-menu"))).toEqual(["action:board"])
+    typeInto(making.container.querySelector("textarea")!, "/tr")
+    expect(slashRows(making.getByTestId("slash-menu"))).toEqual(["action:tracker"])
+    typeInto(making.container.querySelector("textarea")!, "/board")
+    expect(slashRows(making.getByTestId("slash-menu"))).toEqual(["action:board"])
   })
 
-  it("Board asks for a board after the row, hung off its line, and place puts its row in as one undo step", () => {
+  it("/board on a blank row makes a new board in its place, open for its name", () => {
+    const onMakeBlock = vi.fn(() => board("blk_kitchen000", "", ["blk_feature000"]))
+    const { container, getByTestId } = render(
+      <Harness initial="" startEditing noteId="n" onMakeBlock={onMakeBlock} />,
+    )
+    typeInto(container.querySelector("textarea")!, "/board")
+    fireEvent.keyDown(container.querySelector("textarea")!, { key: "Enter" })
+    expect(onMakeBlock).toHaveBeenCalledWith("board", "n")
+    // The blank row is the board's place; the board's row is edited.
+    expect(idsOf(container)).toEqual(["blk_kitchen000"])
+    expect(boardIcon(container, "blk_kitchen000")).not.toBeNull()
+    const textarea = container.querySelector<HTMLTextAreaElement>(
+      '[data-block-row="blk_kitchen000"] textarea',
+    )!
+    expect(textarea).not.toBeNull()
+    typeInto(textarea, "Kitchen")
+    expect(serializedLines(getByTestId)).toEqual(["Kitchen"])
+  })
+
+  it("/tracker after a row with text makes a new tracker beneath it, under the row's parent", () => {
+    const tracker: Block = { id: "blk_habits0000", type: "tracker", text: "", children: [] }
+    const onMakeBlock = vi.fn(() => tracker)
+    const { container } = render(
+      <Harness initial="- plan" startEditing noteId="n" onMakeBlock={onMakeBlock} />,
+    )
+    const [planId] = idsOf(container)
+    typeInto(container.querySelector("textarea")!, "plan /tracker")
+    fireEvent.keyDown(container.querySelector("textarea")!, { key: "Enter" })
+    expect(onMakeBlock).toHaveBeenCalledWith("tracker", "n")
+    expect(idsOf(container)).toEqual([planId, "blk_habits0000"])
+    expect(
+      container.querySelector('[data-block-row="blk_habits0000"] [data-testid="favicon-tracker"]'),
+    ).not.toBeNull()
+    expect(container.querySelector('[data-block-row="blk_habits0000"] textarea')).not.toBeNull()
+  })
+
+  it("Link board asks for a board after the row, hung off its line, and place puts its row in as one undo step", () => {
     const onRequestBoard = vi.fn()
     const { container, getByTestId } = render(
       <Harness initial="- plan" startEditing noteId="n" onRequestBoard={onRequestBoard} />,
@@ -5360,7 +5384,7 @@ describe('a board at a row (docs/boards.md, "A board in a note")', () => {
     expect(idsOf(container)).toEqual([planId, "blk_kitchen000"])
   })
 
-  it("/link board is the same entry; on a blank row the board takes the row's place", () => {
+  it("/link board on a blank row: the board takes the row's place", () => {
     const onRequestBoard = vi.fn()
     const { container } = render(
       <Harness initial="" startEditing noteId="n" onRequestBoard={onRequestBoard} />,

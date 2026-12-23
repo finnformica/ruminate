@@ -45,8 +45,7 @@ export interface Shortcut {
 export const APP_SHORTCUTS = {
   commandMenu: "mod+k",
   searchHeadings: "mod+p",
-  newNote: "mod+shift+o",
-  newBoard: "mod+shift+b",
+  newRootRow: "mod+shift+o",
   save: "mod+s",
   focusEditor: "i",
   toggleSidebar: "mod+b",
@@ -320,15 +319,9 @@ const GLOBAL_ENTRIES: Shortcut[] = [
     group: "Global",
   },
   {
-    combos: [APP_SHORTCUTS.newNote],
+    combos: [APP_SHORTCUTS.newRootRow],
     scope: "global",
-    description: "Create a new note",
-    group: "Global",
-  },
-  {
-    combos: [APP_SHORTCUTS.newBoard],
-    scope: "global",
-    description: "Create a new board (asks for its name)",
+    description: "Add a new row at the end of the notes page",
     group: "Global",
   },
   {
