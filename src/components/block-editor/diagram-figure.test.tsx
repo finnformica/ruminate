@@ -114,6 +114,33 @@ describe("the diagram block", () => {
     expect(open).toHaveBeenCalledWith("blk_d")
   })
 
+  it("Open shows on hover, on focus inside the figure, and always on a touch screen", () => {
+    render(
+      <Harness
+        initial={docOf({ type: "diagram", props: { diagram: { version: 1, board: BOARD } } })}
+        onOpenDiagram={() => {}}
+      />,
+    )
+    const panel = screen.getByTestId("diagram-panel")
+    const button = screen.getByTestId("diagram-open")
+    expect(panel.classList.contains("group/diagram")).toBe(true)
+    // Hidden at rest; jsdom draws no hover, so the classes are the test.
+    for (const name of [
+      "opacity-0",
+      "group-hover/diagram:opacity-100",
+      "group-focus-within/diagram:opacity-100",
+      "no-hover:opacity-100",
+      "coarse:opacity-100",
+      "max-sm:opacity-100",
+    ])
+      expect(button.classList.contains(name)).toBe(true)
+    // Faded, never hidden: Tab still reaches it.
+    expect(button.classList.contains("invisible")).toBe(false)
+    button.focus()
+    expect(document.activeElement).toBe(button)
+    expect(panel.contains(document.activeElement)).toBe(true)
+  })
+
   it("/whiteboard finds the same entry", () => {
     const { container } = render(<Harness initial={docOf({})} startEditing />)
     const textarea = container.querySelector("textarea")!

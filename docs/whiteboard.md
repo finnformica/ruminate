@@ -42,7 +42,8 @@ line of text has no board to become.
   `Diagram.Editor`, which is diagram-ui's read-only mode. It is fitted to the board when it mounts
   (never past 100%), takes no pointer or focus (`inert`), and is drawn again when the board or
   the panel's width changes. Its colours are the whiteboard's tokens, which follow the theme.
-- **Open.** The **Open** button in the panel's corner (always shown, so a phone has it) goes to
+- **Open.** The **Open** button in the panel's corner (it fades in on hover or on focus inside
+  the figure, and stays shown on a touch screen) goes to
   `/diagrams/<id>` (`src/routes/_appRoot.diagrams.$.tsx`): the full `Whiteboard` under the page
   header, as the "Whiteboard in Ruminate" story mounts it. The page reads the board once and
   saves every change (`useSaveDiagram`, `src/hooks/diagram.ts`) as one `setProps` op, keeping the

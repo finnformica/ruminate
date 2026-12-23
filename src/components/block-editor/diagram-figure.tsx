@@ -18,8 +18,11 @@ const WIDTH_STEP = 16
  * (`figure-frame.tsx`), so it is laid out, moved, copied and deleted as
  * they are.
  *
- * **Open** in its corner, always shown (a touch screen has no hover to
- * reveal it), opens the board on its own page to edit (`api.openDiagram`);
+ * **Open** in its corner opens the board on its own page to edit
+ * (`api.openDiagram`). It fades in while the pointer is over the figure or
+ * focus is inside it, as a query result's open button does
+ * (`query-results.tsx`), and stays shown where there is no hover (a touch
+ * screen, `no-hover`, `coarse`, a phone's width). It fades, never hides, so Tab still reaches it;
  * absent in a view that cannot edit, and for a diagram a newer build wrote
  * (`readDiagram`), which is a notice here and is not opened to be saved
  * over. The view is fitted to the board once,
@@ -63,7 +66,7 @@ export function DiagramFigure({
             observer.observe(element)
             return () => observer.disconnect()
           }}
-          className="relative w-full overflow-hidden rounded-lg border border-border-secondary"
+          className="group/diagram relative w-full overflow-hidden rounded-lg border border-border-secondary"
         >
           {board === null ? (
             <div className="flex h-24 items-center justify-center px-4 text-center text-sm text-text-tertiary">
@@ -84,7 +87,7 @@ export function DiagramFigure({
             <Button
               size="small"
               data-testid="diagram-open"
-              className="absolute bottom-2 right-2 shadow-sm"
+              className="absolute bottom-2 right-2 opacity-0 shadow-sm transition-opacity duration-150 group-hover/diagram:opacity-100 group-focus-within/diagram:opacity-100 no-hover:opacity-100 coarse:opacity-100 max-sm:opacity-100"
               onClick={(event) => {
                 event.stopPropagation()
                 open(block.id)
