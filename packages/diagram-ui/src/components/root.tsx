@@ -1,7 +1,7 @@
 // Ported from diagram-ui's docs-site bundle (module 12344). See README.md.
 import { useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { VISUALLY_HIDDEN_STYLE } from "./selection-box"
-import { useEffectEvent } from "../compat/use-effect-event"
+import { useEffectEvent } from "react"
 import type { BaseMessages } from "../editor/editor-messages"
 import { itemAccessibleName, onNextFrame, timerAfter } from "../editor/node-drag-helpers"
 import { EngineContext, GridSizeContext } from "../engine/contexts"

@@ -1,11 +1,10 @@
 // Ported from diagram-ui's docs-site bundle (module 1668). See README.md.
-import { useContext, useRef, type CSSProperties, type ElementType } from "react"
+import { useContext, useRef, type CSSProperties, type ElementType, type Ref } from "react"
 import { createPortal } from "react-dom"
 import { insidePathD } from "./connection-preview"
 import { useEdgeGeometrySubscription, useMirroredEdgeState } from "./edge-dom-hooks"
 import { useEdgeContext } from "./edge"
 import { Slot, type AsChild } from "./slot"
-import { withRef } from "../compat/with-ref"
 import { EditorContext, useEngine } from "../engine/contexts"
 import type { EdgeGeometry } from "../engine/edge-geometry-store"
 import { useMergedRefs, useSubscription } from "../engine/react-utils"
@@ -35,41 +34,43 @@ const EDGE_EXTENSION_LAYER_STYLE: CSSProperties = {
 }
 
 // Diagram.EdgeExtension: the edge's route inside its nodes, portalled into the edge handles layer
-export const EdgeExtension = withRef<SVGPathElement, EdgeExtensionProps>(
-  EDGE_EXTENSION_NAME,
-  function EdgeExtension({ asChild = false, ref, ...props }) {
-    const edge = useEdgeContext(EDGE_EXTENSION_NAME)
-    const { edges, edgeHandles, selection, focus, ends }: Engine = useEngine(EDGE_EXTENSION_NAME)
-    useContext(EditorContext) // read for its subscription only; the value is unused
-    const pathRef = useRef<SVGPathElement>(null)
-    const mergedRef = useMergedRefs(ref, pathRef)
-    const handlesLayer: HTMLElement | null = useSubscription(edgeHandles.subscribe, edgeHandles.get)
-    useEdgeGeometrySubscription(edges, edge.id, !!handlesLayer, (geometry) => {
-      pathRef.current?.setAttribute("d", insidePathD(geometry.inside))
-    })
-    useMirroredEdgeState(selection, focus, ends, edge.id, pathRef, handlesLayer)
-    if (!handlesLayer) return null
-    const geometry: EdgeGeometry | undefined = edges.get(edge.id)
-    const pathProps = {
-      ref: mergedRef,
-      d: insidePathD(geometry?.inside),
-      fill: "none",
-      "data-diagram-edge-extension": edge.id,
-      "data-selected": selection.isSelected(edge.id) ? "" : undefined,
-      "data-focused": focus.getState(edge.id).focused ? "" : undefined,
-      ...props,
-    }
-    const Component: ElementType = asChild ? Slot : "path"
-    return createPortal(
-      <svg
-        aria-hidden
-        stroke="currentColor"
-        data-diagram-edge-extension-layer=""
-        style={EDGE_EXTENSION_LAYER_STYLE}
-      >
-        <Component {...pathProps} />
-      </svg>,
-      handlesLayer,
-    )
-  },
-)
+export function EdgeExtension({
+  asChild = false,
+  ref,
+  ...props
+}: EdgeExtensionProps & { ref?: Ref<SVGPathElement> }) {
+  const edge = useEdgeContext(EDGE_EXTENSION_NAME)
+  const { edges, edgeHandles, selection, focus, ends }: Engine = useEngine(EDGE_EXTENSION_NAME)
+  useContext(EditorContext) // read for its subscription only; the value is unused
+  const pathRef = useRef<SVGPathElement>(null)
+  const mergedRef = useMergedRefs(ref, pathRef)
+  const handlesLayer: HTMLElement | null = useSubscription(edgeHandles.subscribe, edgeHandles.get)
+  useEdgeGeometrySubscription(edges, edge.id, !!handlesLayer, (geometry) => {
+    pathRef.current?.setAttribute("d", insidePathD(geometry.inside))
+  })
+  useMirroredEdgeState(selection, focus, ends, edge.id, pathRef, handlesLayer)
+  if (!handlesLayer) return null
+  const geometry: EdgeGeometry | undefined = edges.get(edge.id)
+  const pathProps = {
+    ref: mergedRef,
+    d: insidePathD(geometry?.inside),
+    fill: "none",
+    "data-diagram-edge-extension": edge.id,
+    "data-selected": selection.isSelected(edge.id) ? "" : undefined,
+    "data-focused": focus.getState(edge.id).focused ? "" : undefined,
+    ...props,
+  }
+  const Component: ElementType = asChild ? Slot : "path"
+  return createPortal(
+    <svg
+      aria-hidden
+      stroke="currentColor"
+      data-diagram-edge-extension-layer=""
+      style={EDGE_EXTENSION_LAYER_STYLE}
+    >
+      <Component {...pathProps} />
+    </svg>,
+    handlesLayer,
+  )
+}
+EdgeExtension.displayName = EDGE_EXTENSION_NAME

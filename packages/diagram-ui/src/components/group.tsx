@@ -10,6 +10,7 @@ import {
   type ComponentPropsWithoutRef,
   type CSSProperties,
   type RefObject,
+  type Ref,
 } from "react"
 import { useItemFocusAttrs, useItemSelectionAttrs } from "./item-state-attrs"
 import {
@@ -19,7 +20,6 @@ import {
   useSweepPorts,
 } from "./node-shared"
 import { Slot, type AsChild } from "./slot"
-import { withRef } from "../compat/with-ref"
 import {
   EditorContext,
   InsideNodesContext,
@@ -69,7 +69,7 @@ interface GroupLifecycleInput {
   parentId: NodeId | undefined
   parentOffset: ParentOffset
   padding: Insets
-  element: RefObject<HTMLDivElement>
+  element: RefObject<HTMLDivElement | null>
   visibility: CSSProperties["visibility"]
   visible: boolean
   draggables: NodeIdRegistry | undefined
@@ -85,7 +85,7 @@ const DISPLAY_NONE_STYLE: CSSProperties = {
 
 // Diagram.Group: a node with no box of its own, sized by the store to its members plus padding; registers as a group node, keeps its translate/size/visibility in step with the groups and motion stores, culls, exposes role=group aria-roledescription=group
 export const Group = memo(
-  withRef<HTMLDivElement, GroupProps>("Diagram.Group", function Group({ ref, ...props }) {
+  function Group({ ref, ...props }: GroupProps & { ref?: Ref<HTMLDivElement> }) {
     const {
       id,
       label,
@@ -217,9 +217,10 @@ export const Group = memo(
         </ParentOffsetContext.Provider>
       </ParentNodeContext.Provider>
     )
-  }),
+  },
   memoComparator("Diagram.Group", ["padding"]),
 )
+Group.displayName = "Diagram.Group"
 
 // Writes a group's translate (motion frame + parent offset + store box), its box size, and its visibility (hidden while it has no box)
 function writeGroupStyle(

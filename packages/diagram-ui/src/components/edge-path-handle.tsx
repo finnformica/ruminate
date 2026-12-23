@@ -9,8 +9,8 @@ import {
   type MouseEvent,
   type MutableRefObject,
   type RefObject,
+  type Ref,
 } from "react"
-import { withRef } from "../compat/with-ref"
 import { useEngine } from "../engine/contexts"
 import { chainHandler, useMergedRefs } from "../engine/react-utils"
 import type { routeAnchorOf } from "../paths/path-points"
@@ -118,7 +118,7 @@ export interface EdgePathHandleProps extends ComponentPropsWithoutRef<"div"> {
 // Registers the handle in the view while mounted, and re-places it when its position prop changes; returns the entry ref
 function useRegisteredPathHandle(
   view: EdgePathHandlesView | null,
-  elementRef: RefObject<HTMLDivElement>,
+  elementRef: RefObject<HTMLDivElement | null>,
   propsRef: MutableRefObject<PathHandleEntryProps>,
 ): MutableRefObject<PathHandleEntry | null> {
   const entryRef = useRef<PathHandleEntry | null>(null)
@@ -143,47 +143,45 @@ function useRegisteredPathHandle(
 }
 
 // A handle placed by `position` (point or function) with onMove/onRemove; registers itself in the handles view and removes on double-click
-export const EdgePathHandle = withRef<HTMLDivElement, EdgePathHandleProps>(
-  EDGE_PATH_HANDLE_NAME,
-  function EdgePathHandle({
-    position,
-    onMove,
-    onRemove,
-    asChild = false,
-    style,
-    onDoubleClick,
-    ref,
-    ...rest
-  }) {
-    const view = useContext(EdgePathHandlesContext)
-    if (!view) {
-      throw Error(
-        `[diagram-ui] ${EDGE_PATH_HANDLE_NAME} must be rendered inside Diagram.EdgePathHandles.`,
-      )
-    }
-    const engine = useEngine(EDGE_PATH_HANDLE_NAME)
-    const elementRef = useRef<HTMLDivElement>(null)
-    const mergedRef = useMergedRefs(ref, elementRef)
-    const propsRef = useRef<PathHandleEntryProps>({ position })
-    propsRef.current = {
-      position,
-      ...(onMove ? { onMove } : {}),
-      ...(onRemove ? { onRemove } : {}),
-    }
-    const entryRef = useRegisteredPathHandle(view, elementRef, propsRef)
-    const handleStyle: CSSProperties = { position: "absolute", left: 0, top: 0, ...style }
-    const Component = asChild ? Slot : "div"
-    return (
-      <Component
-        ref={mergedRef}
-        data-diagram-path-handle=""
-        {...rest}
-        style={handleStyle}
-        onDoubleClick={chainHandler(onDoubleClick, (_event: MouseEvent<HTMLDivElement>) => {
-          const entry = entryRef.current
-          if (entry) engine.pathEdit.current?.remove(view.edge, entry)
-        })}
-      />
+export function EdgePathHandle({
+  position,
+  onMove,
+  onRemove,
+  asChild = false,
+  style,
+  onDoubleClick,
+  ref,
+  ...rest
+}: EdgePathHandleProps & { ref?: Ref<HTMLDivElement> }) {
+  const view = useContext(EdgePathHandlesContext)
+  if (!view) {
+    throw Error(
+      `[diagram-ui] ${EDGE_PATH_HANDLE_NAME} must be rendered inside Diagram.EdgePathHandles.`,
     )
-  },
-)
+  }
+  const engine = useEngine(EDGE_PATH_HANDLE_NAME)
+  const elementRef = useRef<HTMLDivElement>(null)
+  const mergedRef = useMergedRefs(ref, elementRef)
+  const propsRef = useRef<PathHandleEntryProps>({ position })
+  propsRef.current = {
+    position,
+    ...(onMove ? { onMove } : {}),
+    ...(onRemove ? { onRemove } : {}),
+  }
+  const entryRef = useRegisteredPathHandle(view, elementRef, propsRef)
+  const handleStyle: CSSProperties = { position: "absolute", left: 0, top: 0, ...style }
+  const Component = asChild ? Slot : "div"
+  return (
+    <Component
+      ref={mergedRef}
+      data-diagram-path-handle=""
+      {...rest}
+      style={handleStyle}
+      onDoubleClick={chainHandler(onDoubleClick, (_event: MouseEvent<HTMLDivElement>) => {
+        const entry = entryRef.current
+        if (entry) engine.pathEdit.current?.remove(view.edge, entry)
+      })}
+    />
+  )
+}
+EdgePathHandle.displayName = EDGE_PATH_HANDLE_NAME

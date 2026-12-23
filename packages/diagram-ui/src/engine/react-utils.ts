@@ -16,7 +16,7 @@ export function useMountEffect(effect: EffectCallback): void {
   useEffect(effect, [])
 }
 
-/** A callback ref that may return a cleanup (React 19's shape); React 18 ignores the return and calls it with null instead. */
+/** A callback ref that may return a cleanup, as React 19 allows. */
 type CleanupRefCallback<T> = (instance: T | null) => void | (() => void)
 
 /** A ref `useMergedRefs` forwards to: an object ref, a callback ref, or nothing. */
@@ -29,26 +29,18 @@ function assignRef<T>(ref: MergeableRef<T>, value: T | null): (() => void) | und
   return undefined
 }
 
-// Memoised callback ref that forwards to several refs and runs their cleanups.
-// React 19 shape in the bundle: the callback returned a cleanup. React 18 does
-// not accept a returned cleanup (it warns, and calls the ref with null on
-// detach instead), so this port keeps the cleanups in a ref and runs them on
-// the null call: the same assignments in the same order, see README.md.
-export function useMergedRefs<T>(...refs: MergeableRef<T>[]): (instance: T | null) => void {
-  const cleanups = useRef<((() => void) | undefined)[]>([])
+// Memoised callback ref that forwards to several refs; returns the cleanup that runs their cleanups (a callback ref's own, else a null assignment), as React 19 callback refs may
+export function useMergedRefs<T>(...refs: MergeableRef<T>[]): (instance: T | null) => () => void {
   return useCallback(
     (instance: T | null) => {
-      if (instance !== null) {
-        cleanups.current = refs.map((ref) => assignRef(ref, instance))
-        return
+      const cleanups = refs.map((ref) => assignRef(ref, instance))
+      return () => {
+        refs.forEach((ref, index) => {
+          const cleanup = cleanups[index]
+          if (typeof cleanup === "function") cleanup()
+          else assignRef(ref, null)
+        })
       }
-      const pending = cleanups.current
-      cleanups.current = []
-      refs.forEach((ref, index) => {
-        const cleanup = pending[index]
-        if (typeof cleanup === "function") cleanup()
-        else assignRef(ref, null)
-      })
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the refs are the dependencies, one per argument
     refs,

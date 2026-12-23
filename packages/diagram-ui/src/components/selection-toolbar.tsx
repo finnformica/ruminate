@@ -12,10 +12,10 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
   type RefObject,
+  type Ref,
 } from "react"
 import { createPortal } from "react-dom"
-import { useEffectEvent } from "../compat/use-effect-event"
-import { withRef } from "../compat/with-ref"
+import { useEffectEvent } from "react"
 import { nextFrame } from "../editor/editor-dom-utils"
 import { InsideViewportContext, KEYBOARD_MOVE_INTERACTION, useEngine } from "../engine/contexts"
 import { boundsOfItems } from "../engine/item-bounds"
@@ -267,7 +267,7 @@ function useProposedOpen(
 }
 
 // Keeps the toolbar mounted through its exit animation: true while open, and after closing until `animationend`/`animationcancel` (or at once without one)
-function usePresence(open: boolean, elementRef: RefObject<HTMLElement>): boolean {
+function usePresence(open: boolean, elementRef: RefObject<HTMLElement | null>): boolean {
   const [present, setPresent] = useState(open)
   if (open && !present) setPresent(true)
   useLayoutEffect(() => {
@@ -339,7 +339,7 @@ function useSelectionDrivenOpen(
 // Forwards wheel events over the toolbar to the viewport while a wheel interaction is allowed, so the canvas zooms and pans under it
 function useWheelForwarding(
   engine: Engine,
-  elementRef: RefObject<HTMLElement>,
+  elementRef: RefObject<HTMLElement | null>,
   present: boolean,
   overlayElement: HTMLElement | null,
 ) {
@@ -363,7 +363,7 @@ function useWheelForwarding(
 // Positions the toolbar outside React: measures the anchor (selection, focused item or an id, with edge contents), flips/aligns/shifts it in the boundary, hides it with data-anchor-hidden when the anchor is out of the boundary, and follows selection, store, motion, edges, viewport, insets, contents, resizes and (portalled) page scroll
 function useToolbarPlacement(
   engine: Engine,
-  elementRef: RefObject<HTMLElement>,
+  elementRef: RefObject<HTMLElement | null>,
   present: boolean,
   overlayElement: HTMLElement | null,
   placement: ToolbarPlacement,
@@ -601,263 +601,261 @@ export const SELECTION_TOOLBAR_ROOT_NAME = "Diagram.SelectionToolbar.Root"
 export const SelectionToolbarPortalContext = createContext(false)
 
 // Diagram.SelectionToolbar.Root: controlled/uncontrolled open state driven by the selection and interactions, floating placement with side flip and align/collision handling, Alt+F10 entry via context.selectionToolbar, Escape/Tab focus return, exit animation wait
-export const SelectionToolbarRoot = withRef<HTMLDivElement, SelectionToolbarRootProps>(
-  SELECTION_TOOLBAR_ROOT_NAME,
-  function SelectionToolbarRoot({
-    open,
-    defaultOpen = true,
-    onOpenChange,
-    anchor = "selection",
-    side = "top",
-    align = "center",
-    sideOffset,
-    alignOffset,
-    collisionPadding,
-    collisionBoundary,
-    style,
-    onKeyDown,
-    onPointerDown,
-    onMouseDown,
-    onClickCapture,
-    onFocus,
-    onBlur,
-    children,
-    ref,
-    ...rest
-  }) {
-    const engine = useEngine(SELECTION_TOOLBAR_ROOT_NAME)
-    const sideOffsetValue: number = numberOrDefault(sideOffset, "finite", 8, "")
-    const alignOffsetValue: number = numberOrDefault(alignOffset, "finite", 0, "")
-    const collisionPaddingValue: number = numberOrDefault(collisionPadding, "finite", 8, "")
-    if (!useContext(InsideViewportContext)) {
-      throw Error(
-        `[diagram-ui] ${SELECTION_TOOLBAR_ROOT_NAME} must be rendered inside Diagram.Viewport.`,
-      )
-    }
-    const { selection, store, overlay } = engine
-    const portalled = useContext(SelectionToolbarPortalContext)
-    const boundaries = useStableElementList(collisionBoundary)
-    const elementRef = useRef<HTMLDivElement>(null)
-    const mergedRef = useMergedRefs(ref, elementRef)
-    useDevCheck(SELECTION_TOOLBAR_ROOT_NAME, rest)
-    const overlayElement: HTMLElement | null = useSubscription(overlay.subscribe, overlay.get)
-    const controlled = open !== undefined
-    const [uncontrolledOpen, setUncontrolledOpen] = useState(
-      () => defaultOpen && selection.get().length > 0,
+export function SelectionToolbarRoot({
+  open,
+  defaultOpen = true,
+  onOpenChange,
+  anchor = "selection",
+  side = "top",
+  align = "center",
+  sideOffset,
+  alignOffset,
+  collisionPadding,
+  collisionBoundary,
+  style,
+  onKeyDown,
+  onPointerDown,
+  onMouseDown,
+  onClickCapture,
+  onFocus,
+  onBlur,
+  children,
+  ref,
+  ...rest
+}: SelectionToolbarRootProps & { ref?: Ref<HTMLDivElement> }) {
+  const engine = useEngine(SELECTION_TOOLBAR_ROOT_NAME)
+  const sideOffsetValue: number = numberOrDefault(sideOffset, "finite", 8, "")
+  const alignOffsetValue: number = numberOrDefault(alignOffset, "finite", 0, "")
+  const collisionPaddingValue: number = numberOrDefault(collisionPadding, "finite", 8, "")
+  if (!useContext(InsideViewportContext)) {
+    throw Error(
+      `[diagram-ui] ${SELECTION_TOOLBAR_ROOT_NAME} must be rendered inside Diagram.Viewport.`,
     )
-    const isOpenValue = controlled ? open : uncontrolledOpen
-    const { isOpen, propose } = useProposedOpen(isOpenValue, (nextOpen, reason) => {
-      onOpenChange?.(nextOpen, { reason })
-      if (!controlled) setUncontrolledOpen(nextOpen)
-    })
-    const present = usePresence(isOpenValue, elementRef)
-    useSelectionDrivenOpen(engine, isOpen, propose)
-    const { toolbar, handleKeyDown } = useToolbarRovingFocus(
-      elementRef,
-      "horizontal",
-      SELECTION_TOOLBAR_ROOT_NAME,
-      false,
-    )
-    useLayoutEffect(() => {
-      if (present && overlayElement) toolbar.sync()
-    }, [present, overlayElement, toolbar])
-    const portalledAndPresent = portalled && present && overlayElement !== null
-    useLayoutEffect(() => {
-      const element = elementRef.current
-      if (portalledAndPresent && element) {
-        engine.portalled.add(element)
-        return () => {
-          engine.portalled.delete(element)
-        }
+  }
+  const { selection, store, overlay } = engine
+  const portalled = useContext(SelectionToolbarPortalContext)
+  const boundaries = useStableElementList(collisionBoundary)
+  const elementRef = useRef<HTMLDivElement>(null)
+  const mergedRef = useMergedRefs(ref, elementRef)
+  useDevCheck(SELECTION_TOOLBAR_ROOT_NAME, rest)
+  const overlayElement: HTMLElement | null = useSubscription(overlay.subscribe, overlay.get)
+  const controlled = open !== undefined
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(
+    () => defaultOpen && selection.get().length > 0,
+  )
+  const isOpenValue = controlled ? open : uncontrolledOpen
+  const { isOpen, propose } = useProposedOpen(isOpenValue, (nextOpen, reason) => {
+    onOpenChange?.(nextOpen, { reason })
+    if (!controlled) setUncontrolledOpen(nextOpen)
+  })
+  const present = usePresence(isOpenValue, elementRef)
+  useSelectionDrivenOpen(engine, isOpen, propose)
+  const { toolbar, handleKeyDown } = useToolbarRovingFocus(
+    elementRef,
+    "horizontal",
+    SELECTION_TOOLBAR_ROOT_NAME,
+    false,
+  )
+  useLayoutEffect(() => {
+    if (present && overlayElement) toolbar.sync()
+  }, [present, overlayElement, toolbar])
+  const portalledAndPresent = portalled && present && overlayElement !== null
+  useLayoutEffect(() => {
+    const element = elementRef.current
+    if (portalledAndPresent && element) {
+      engine.portalled.add(element)
+      return () => {
+        engine.portalled.delete(element)
       }
-    }, [engine, elementRef, portalledAndPresent])
-    useWheelForwarding(engine, elementRef, present, overlayElement)
-    const returnTarget = useRef<ReturnFocusTarget>({ id: null, element: null })
-    // Alt+F10 asked to open: focus moves in once the toolbar opens, unless something else happens first
-    const entryPending = useRef(false)
-    const entryListeners = useRef<AbortController | null>(null)
-    const cancelPendingEntry = () => {
-      entryPending.current = false
-      entryListeners.current?.abort()
-      entryListeners.current = null
     }
-    useMountEffect(() => cancelPendingEntry)
-    const lastFocusedButton = useRef<HTMLElement | null>(null)
-    // Focuses the last focused button (or the first enabled one); false when there is none or the anchor is hidden
-    const focusToolbar = (): boolean => {
-      const enabled = toolbar.enabled()
-      const last = lastFocusedButton.current
-      const target = last && enabled.includes(last) ? last : enabled[0]
-      if (!target || elementRef.current?.hasAttribute("data-anchor-hidden")) return false
-      target.focus({ preventScroll: true })
-      return true
+  }, [engine, elementRef, portalledAndPresent])
+  useWheelForwarding(engine, elementRef, present, overlayElement)
+  const returnTarget = useRef<ReturnFocusTarget>({ id: null, element: null })
+  // Alt+F10 asked to open: focus moves in once the toolbar opens, unless something else happens first
+  const entryPending = useRef(false)
+  const entryListeners = useRef<AbortController | null>(null)
+  const cancelPendingEntry = () => {
+    entryPending.current = false
+    entryListeners.current?.abort()
+    entryListeners.current = null
+  }
+  useMountEffect(() => cancelPendingEntry)
+  const lastFocusedButton = useRef<HTMLElement | null>(null)
+  // Focuses the last focused button (or the first enabled one); false when there is none or the anchor is hidden
+  const focusToolbar = (): boolean => {
+    const enabled = toolbar.enabled()
+    const last = lastFocusedButton.current
+    const target = last && enabled.includes(last) ? last : enabled[0]
+    if (!target || elementRef.current?.hasAttribute("data-anchor-hidden")) return false
+    target.focus({ preventScroll: true })
+    return true
+  }
+  function returnTargetOf(element: HTMLElement | null): ReturnFocusTarget {
+    const viewportNode = engine.viewportElement.current
+    return { id: element && viewportNode ? itemIdAt(element, viewportNode) : null, element }
+  }
+  // Gives focus back: to the item it came from, else the element, else the viewport
+  function returnFocus() {
+    const { id, element } = returnTarget.current
+    if (id !== null && (store.getNode(id) || store.getEdge(id))) {
+      engine.focusItem(id, { reveal: false, reason: engine.focusReason.current })
+    } else if (id === null || element?.isConnected) {
+      if (element?.isConnected) element.focus?.({ preventScroll: true })
+      else engine.viewportElement.current?.focus({ preventScroll: true })
+    } else {
+      nextFrame(() => {
+        const active = document.activeElement
+        if (!active || active === document.body) {
+          engine.viewportElement.current?.focus({ preventScroll: true })
+        }
+      })
     }
-    function returnTargetOf(element: HTMLElement | null): ReturnFocusTarget {
-      const viewportNode = engine.viewportElement.current
-      return { id: element && viewportNode ? itemIdAt(element, viewportNode) : null, element }
-    }
-    // Gives focus back: to the item it came from, else the element, else the viewport
-    function returnFocus() {
-      const { id, element } = returnTarget.current
-      if (id !== null && (store.getNode(id) || store.getEdge(id))) {
-        engine.focusItem(id, { reveal: false, reason: engine.focusReason.current })
-      } else if (id === null || element?.isConnected) {
-        if (element?.isConnected) element.focus?.({ preventScroll: true })
-        else engine.viewportElement.current?.focus({ preventScroll: true })
-      } else {
-        nextFrame(() => {
-          const active = document.activeElement
-          if (!active || active === document.body) {
-            engine.viewportElement.current?.focus({ preventScroll: true })
-          }
+  }
+  const entry: SelectionToolbarEntry = {
+    enter(from) {
+      if (isOpenValue) {
+        returnTarget.current = returnTargetOf(from)
+        return focusToolbar()
+      }
+      if (selection.get().length === 0) return false
+      returnTarget.current = returnTargetOf(from)
+      cancelPendingEntry()
+      entryPending.current = true
+      const controller = new AbortController()
+      entryListeners.current = controller
+      for (const type of ["keydown", "pointerdown", "focusin"]) {
+        document.addEventListener(type, cancelPendingEntry, {
+          capture: true,
+          signal: controller.signal,
         })
       }
+      propose(true, "selection")
+      return true
+    },
+  }
+  useLayoutEffect(() => {
+    engine.selectionToolbar.current = entry
+    return () => {
+      engine.selectionToolbar.current = null
     }
-    const entry: SelectionToolbarEntry = {
-      enter(from) {
-        if (isOpenValue) {
-          returnTarget.current = returnTargetOf(from)
-          return focusToolbar()
-        }
-        if (selection.get().length === 0) return false
-        returnTarget.current = returnTargetOf(from)
-        cancelPendingEntry()
-        entryPending.current = true
-        const controller = new AbortController()
-        entryListeners.current = controller
-        for (const type of ["keydown", "pointerdown", "focusin"]) {
-          document.addEventListener(type, cancelPendingEntry, {
-            capture: true,
-            signal: controller.signal,
-          })
-        }
-        propose(true, "selection")
-        return true
-      },
+  })
+  useLayoutEffect(() => {
+    engine.shortcuts.refresh()
+    return engine.shortcuts.refresh
+  }, [engine])
+  const hintAnnounced = useRef(false)
+  const onOpened = useEffectEvent(() => {
+    if (!hintAnnounced.current) {
+      hintAnnounced.current = true
+      engine.announce("selectionToolbar", engine.messages.current.selectionToolbarHint)
     }
-    useLayoutEffect(() => {
-      engine.selectionToolbar.current = entry
-      return () => {
-        engine.selectionToolbar.current = null
-      }
-    })
-    useLayoutEffect(() => {
-      engine.shortcuts.refresh()
-      return engine.shortcuts.refresh
-    }, [engine])
-    const hintAnnounced = useRef(false)
-    const onOpened = useEffectEvent(() => {
-      if (!hintAnnounced.current) {
-        hintAnnounced.current = true
-        engine.announce("selectionToolbar", engine.messages.current.selectionToolbarHint)
-      }
-      if (entryPending.current) {
-        cancelPendingEntry()
-        queueMicrotask(focusToolbar)
-      }
-    })
-    useLayoutEffect(() => {
-      if (isOpenValue) onOpened()
-      // eslint-disable-next-line react-hooks/exhaustive-deps -- onOpened is a stable useEffectEvent
-    }, [isOpenValue])
-    useToolbarPlacement(
-      engine,
-      elementRef,
-      present,
-      overlayElement,
-      {
-        anchor,
-        side,
-        align,
-        sideOffset: sideOffsetValue,
-        alignOffset: alignOffsetValue,
-        collisionPadding: collisionPaddingValue,
-      },
-      portalled,
-      boundaries,
-      returnFocus,
-    )
-    if (!present || !overlayElement) return null
-    const toolbarElement = (
-      <ToolbarContext.Provider value={toolbar}>
-        <div
-          ref={mergedRef}
-          role="toolbar"
-          aria-orientation="horizontal"
-          data-orientation="horizontal"
-          data-diagram-toolbar=""
-          data-diagram-selection-toolbar=""
-          data-state={isOpenValue ? "open" : "closed"}
-          {...rest}
-          style={{
-            ...style,
-            position: portalled ? "fixed" : "absolute",
-            left: 0,
-            top: 0,
-            pointerEvents: isOpenValue ? "auto" : "none",
-          }}
-          onKeyDown={function (event: KeyboardEvent<HTMLDivElement>) {
-            onKeyDown?.(event)
-            event.stopPropagation()
-            if (event.defaultPrevented) return
-            if (event.key === "Escape") {
-              event.preventDefault()
-              returnFocus()
-              propose(false, "escape")
-              return
-            }
-            if (event.key === "Tab") {
-              event.preventDefault()
-              returnFocus()
-              return
-            }
-            handleKeyDown(event)
-          }}
-          onPointerDown={function (event: ReactPointerEvent<HTMLDivElement>) {
-            onPointerDown?.(event)
-            const { interaction } = engine
-            // A touch while panning or pinching goes through to the viewport
-            if (
-              event.pointerType === "touch" &&
-              (interaction.has("pan") || interaction.has("pinch"))
-            ) {
-              return
-            }
-            event.stopPropagation()
-          }}
-          onMouseDown={function (event: MouseEvent<HTMLDivElement>) {
-            onMouseDown?.(event)
-            // Pressing a button keeps focus where it was
-            if ((event.target as Element).closest?.("[data-diagram-toolbar-button]")) {
-              event.preventDefault()
-            }
-          }}
-          onClickCapture={function (event: MouseEvent<HTMLDivElement>) {
-            const nativeEvent = event.nativeEvent
-            engine.nodeDrag.current?.cancelKeyboardMove?.(nativeEvent)
-            engine.edgeMove.current?.cancelKeyboardMove?.(nativeEvent)
-            onClickCapture?.(event)
-          }}
-          onFocus={function (event: FocusEvent<HTMLDivElement>) {
-            onFocus?.(event)
-            event.stopPropagation()
-            const button = (event.target as Element).closest?.<HTMLElement>(
-              "[data-diagram-toolbar-button]",
-            )
-            if (button) lastFocusedButton.current = button
-          }}
-          onBlur={function (event: FocusEvent<HTMLDivElement>) {
-            onBlur?.(event)
-            event.stopPropagation()
-          }}
-        >
-          {children}
-        </div>
-      </ToolbarContext.Provider>
-    )
-    return portalled ? toolbarElement : createPortal(toolbarElement, overlayElement)
-  },
-)
+    if (entryPending.current) {
+      cancelPendingEntry()
+      queueMicrotask(focusToolbar)
+    }
+  })
+  useLayoutEffect(() => {
+    if (isOpenValue) onOpened()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- onOpened is a stable useEffectEvent
+  }, [isOpenValue])
+  useToolbarPlacement(
+    engine,
+    elementRef,
+    present,
+    overlayElement,
+    {
+      anchor,
+      side,
+      align,
+      sideOffset: sideOffsetValue,
+      alignOffset: alignOffsetValue,
+      collisionPadding: collisionPaddingValue,
+    },
+    portalled,
+    boundaries,
+    returnFocus,
+  )
+  if (!present || !overlayElement) return null
+  const toolbarElement = (
+    <ToolbarContext.Provider value={toolbar}>
+      <div
+        ref={mergedRef}
+        role="toolbar"
+        aria-orientation="horizontal"
+        data-orientation="horizontal"
+        data-diagram-toolbar=""
+        data-diagram-selection-toolbar=""
+        data-state={isOpenValue ? "open" : "closed"}
+        {...rest}
+        style={{
+          ...style,
+          position: portalled ? "fixed" : "absolute",
+          left: 0,
+          top: 0,
+          pointerEvents: isOpenValue ? "auto" : "none",
+        }}
+        onKeyDown={function (event: KeyboardEvent<HTMLDivElement>) {
+          onKeyDown?.(event)
+          event.stopPropagation()
+          if (event.defaultPrevented) return
+          if (event.key === "Escape") {
+            event.preventDefault()
+            returnFocus()
+            propose(false, "escape")
+            return
+          }
+          if (event.key === "Tab") {
+            event.preventDefault()
+            returnFocus()
+            return
+          }
+          handleKeyDown(event)
+        }}
+        onPointerDown={function (event: ReactPointerEvent<HTMLDivElement>) {
+          onPointerDown?.(event)
+          const { interaction } = engine
+          // A touch while panning or pinching goes through to the viewport
+          if (
+            event.pointerType === "touch" &&
+            (interaction.has("pan") || interaction.has("pinch"))
+          ) {
+            return
+          }
+          event.stopPropagation()
+        }}
+        onMouseDown={function (event: MouseEvent<HTMLDivElement>) {
+          onMouseDown?.(event)
+          // Pressing a button keeps focus where it was
+          if ((event.target as Element).closest?.("[data-diagram-toolbar-button]")) {
+            event.preventDefault()
+          }
+        }}
+        onClickCapture={function (event: MouseEvent<HTMLDivElement>) {
+          const nativeEvent = event.nativeEvent
+          engine.nodeDrag.current?.cancelKeyboardMove?.(nativeEvent)
+          engine.edgeMove.current?.cancelKeyboardMove?.(nativeEvent)
+          onClickCapture?.(event)
+        }}
+        onFocus={function (event: FocusEvent<HTMLDivElement>) {
+          onFocus?.(event)
+          event.stopPropagation()
+          const button = (event.target as Element).closest?.<HTMLElement>(
+            "[data-diagram-toolbar-button]",
+          )
+          if (button) lastFocusedButton.current = button
+        }}
+        onBlur={function (event: FocusEvent<HTMLDivElement>) {
+          onBlur?.(event)
+          event.stopPropagation()
+        }}
+      >
+        {children}
+      </div>
+    </ToolbarContext.Provider>
+  )
+  return portalled ? toolbarElement : createPortal(toolbarElement, overlayElement)
+}
+SelectionToolbarRoot.displayName = SELECTION_TOOLBAR_ROOT_NAME
 
 // Diagram.SelectionToolbar.Portal: renders children into `container` (default document.body) once the overlay exists, flagging SelectionToolbarPortalContext
 export const SelectionToolbarPortal = function SelectionToolbarPortal({
@@ -876,30 +874,32 @@ export const SelectionToolbarPortal = function SelectionToolbarPortal({
 SelectionToolbarPortal.displayName = "Diagram.SelectionToolbar.Portal"
 
 // Diagram.SelectionToolbar.Button
-export const SelectionToolbarButton = withRef<HTMLButtonElement, SelectionToolbarButtonProps>(
-  "Diagram.SelectionToolbar.Button",
-  function SelectionToolbarButton({ ref, ...props }) {
-    return renderToolbarButton(
-      "Diagram.SelectionToolbar.Button",
-      SELECTION_TOOLBAR_ROOT_NAME,
-      props,
-      ref,
-    )
-  },
-)
+export function SelectionToolbarButton({
+  ref,
+  ...props
+}: SelectionToolbarButtonProps & { ref?: Ref<HTMLButtonElement> }) {
+  return renderToolbarButton(
+    "Diagram.SelectionToolbar.Button",
+    SELECTION_TOOLBAR_ROOT_NAME,
+    props,
+    ref,
+  )
+}
+SelectionToolbarButton.displayName = "Diagram.SelectionToolbar.Button"
 
 // Diagram.SelectionToolbar.Separator
-export const SelectionToolbarSeparator = withRef<HTMLDivElement, SelectionToolbarSeparatorProps>(
-  "Diagram.SelectionToolbar.Separator",
-  function SelectionToolbarSeparator({ ref, ...props }) {
-    return renderToolbarSeparator(
-      "Diagram.SelectionToolbar.Separator",
-      SELECTION_TOOLBAR_ROOT_NAME,
-      props,
-      ref,
-    )
-  },
-)
+export function SelectionToolbarSeparator({
+  ref,
+  ...props
+}: SelectionToolbarSeparatorProps & { ref?: Ref<HTMLDivElement> }) {
+  return renderToolbarSeparator(
+    "Diagram.SelectionToolbar.Separator",
+    SELECTION_TOOLBAR_ROOT_NAME,
+    props,
+    ref,
+  )
+}
+SelectionToolbarSeparator.displayName = "Diagram.SelectionToolbar.Separator"
 
 // The public names of the `Diagram.SelectionToolbar` namespace (the bundle's module export statement)
 export {

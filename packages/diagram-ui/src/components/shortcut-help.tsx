@@ -1,6 +1,6 @@
 // Ported from diagram-ui's docs-site bundle (module 44572). See README.md.
 import { useId, useLayoutEffect, useRef, useSyncExternalStore } from "react"
-import { useEffectEvent } from "../compat/use-effect-event"
+import { useEffectEvent } from "react"
 import { useDiagramContext } from "../hooks"
 import type { Messages, ShortcutLine } from "../types"
 

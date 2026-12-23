@@ -8,13 +8,13 @@ import {
   useState,
   type CSSProperties,
   type ElementType,
+  type Ref,
 } from "react"
 import { createPortal } from "react-dom"
 import type { EdgeContentEntry } from "./edge-cutout"
 import { useEdgeGeometrySubscription, useMirroredEdgeState } from "./edge-dom-hooks"
 import { edgeContentTranslate, useEdgeContext } from "./edge"
 import { Slot, type AsChild } from "./slot"
-import { withRef } from "../compat/with-ref"
 import { roundTo4, type ConnectEndRef } from "../editor/connect-targets"
 import { EditorContext, useEngine } from "../engine/contexts"
 import { useMergedRefs, useSubscription } from "../engine/react-utils"
@@ -53,121 +53,119 @@ export interface EdgeContentProps extends React.ComponentPropsWithoutRef<"div">,
 }
 
 // Diagram.EdgeContent: HTML at a point along the edge, in the layer's label element via a portal; registers its box for the cutout
-export const EdgeContent = withRef<HTMLDivElement, EdgeContentProps>(
-  "Diagram.EdgeContent",
-  function EdgeContent({
-    at = 0.5,
-    side = "on",
-    onPositionChange,
-    cutout = true,
-    asChild = false,
-    style,
-    ref,
-    ...props
-  }) {
-    const edge = useEdgeContext("Diagram.EdgeContent")
-    const { edges, layers, selection, focus, ends, contents, contentChanged, shortcuts }: Engine =
-      useEngine("Diagram.EdgeContent")
-    const editor = useContext(EditorContext)
-    const elementRef = useRef<HTMLDivElement>(null)
-    const mergedRef = useMergedRefs(ref, elementRef)
-    const labelsLayer: HTMLElement | null = useSubscription(layers.subscribe, () =>
-      layers.labels(edge.layer, edge.zIndex),
-    )
-    const [entry] = useState<EdgeContentEntry>(() => ({
-      element: elementRef,
-      props: { current: { at, side, onPositionChange, cutout } },
-      live: null,
-      size: null,
-      place: () => {},
-    }))
-    entry.props.current = { at, side, onPositionChange, cutout }
-    entry.place = () => {
-      const element = elementRef.current
-      if (!element) return
-      const position = entry.live ?? entry.props.current
-      const translate = edgeContentTranslate(edges.get(edge.id), position)
-      if (translate) element.style.translate = translate
-      element.setAttribute("data-side", position.side)
-      if (entry.size && entry.props.current.cutout) edge.cut()
+export function EdgeContent({
+  at = 0.5,
+  side = "on",
+  onPositionChange,
+  cutout = true,
+  asChild = false,
+  style,
+  ref,
+  ...props
+}: EdgeContentProps & { ref?: Ref<HTMLDivElement> }) {
+  const edge = useEdgeContext("Diagram.EdgeContent")
+  const { edges, layers, selection, focus, ends, contents, contentChanged, shortcuts }: Engine =
+    useEngine("Diagram.EdgeContent")
+  const editor = useContext(EditorContext)
+  const elementRef = useRef<HTMLDivElement>(null)
+  const mergedRef = useMergedRefs(ref, elementRef)
+  const labelsLayer: HTMLElement | null = useSubscription(layers.subscribe, () =>
+    layers.labels(edge.layer, edge.zIndex),
+  )
+  const [entry] = useState<EdgeContentEntry>(() => ({
+    element: elementRef,
+    props: { current: { at, side, onPositionChange, cutout } },
+    live: null,
+    size: null,
+    place: () => {},
+  }))
+  entry.props.current = { at, side, onPositionChange, cutout }
+  entry.place = () => {
+    const element = elementRef.current
+    if (!element) return
+    const position = entry.live ?? entry.props.current
+    const translate = edgeContentTranslate(edges.get(edge.id), position)
+    if (translate) element.style.translate = translate
+    element.setAttribute("data-side", position.side)
+    if (entry.size && entry.props.current.cutout) edge.cut()
+  }
+  const edgeId = edge.id
+  useLayoutEffect(() => {
+    let entries: Set<EdgeContentEntry> | undefined = contents.get(edgeId)
+    if (!entries) {
+      entries = new Set()
+      contents.set(edgeId, entries)
     }
-    const edgeId = edge.id
-    useLayoutEffect(() => {
-      let entries: Set<EdgeContentEntry> | undefined = contents.get(edgeId)
-      if (!entries) {
-        entries = new Set()
-        contents.set(edgeId, entries)
-      }
-      const registered = entries
-      registered.add(entry)
-      return () => {
-        registered.delete(entry)
-        if (registered.size === 0 && contents.get(edgeId) === registered) contents.delete(edgeId)
-      }
-    }, [contents, edgeId, entry])
-    const { cut } = edge
-    const notifyChanged = useCallback(() => {
-      cut()
-      for (const listener of contentChanged) listener()
-    }, [cut, contentChanged])
-    const mounted = !!labelsLayer
-    const settingsKey = `${at} ${side} ${cutout}`
-    useLayoutEffect(() => {
-      const element = elementRef.current
-      if (!mounted || !element) return
-      const measure = () => {
-        entry.size = { width: element.offsetWidth, height: element.offsetHeight }
-        notifyChanged()
-      }
-      measure()
-      const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure)
-      observer?.observe(element)
-      return () => {
-        observer?.disconnect()
-        entry.size = null
-        notifyChanged()
-      }
-    }, [entry, elementRef, mounted, notifyChanged])
-    useLayoutEffect(() => {
+    const registered = entries
+    registered.add(entry)
+    return () => {
+      registered.delete(entry)
+      if (registered.size === 0 && contents.get(edgeId) === registered) contents.delete(edgeId)
+    }
+  }, [contents, edgeId, entry])
+  const { cut } = edge
+  const notifyChanged = useCallback(() => {
+    cut()
+    for (const listener of contentChanged) listener()
+  }, [cut, contentChanged])
+  const mounted = !!labelsLayer
+  const settingsKey = `${at} ${side} ${cutout}`
+  useLayoutEffect(() => {
+    const element = elementRef.current
+    if (!mounted || !element) return
+    const measure = () => {
+      entry.size = { width: element.offsetWidth, height: element.offsetHeight }
       notifyChanged()
-    }, [notifyChanged, settingsKey])
-    const movable = onPositionChange !== undefined
-    useLayoutEffect(() => {
-      if (movable) {
-        shortcuts.refreshSoon()
-        return shortcuts.refreshSoon
-      }
-    }, [shortcuts, movable])
-    useEdgeGeometrySubscription(edges, edge.id, !!labelsLayer, () => entry.place())
-    useMirroredEdgeState(selection, focus, ends, edge.id, elementRef, labelsLayer)
-    if (!labelsLayer) return null
-    const position: EdgeContentPosition = entry.live ?? { at, side }
-    const contentStyle: CSSProperties = {
-      position: "absolute",
-      left: 0,
-      top: 0,
-      width: "max-content",
-      translate: edgeContentTranslate(edges.get(edge.id), position),
-      ...style,
     }
-    const Component: ElementType = asChild ? Slot : "div"
-    return createPortal(
-      <InsideEdgeContentContext.Provider value>
-        <Component
-          ref={mergedRef}
-          data-diagram-edge-content={edge.id}
-          data-side={position.side}
-          data-draggable={editor?.enabled && onPositionChange ? "" : undefined}
-          data-selected={selection.isSelected(edge.id) ? "" : undefined}
-          data-focused={focus.getState(edge.id).focused ? "" : undefined}
-          {...props}
-          style={contentStyle}
-        />
-      </InsideEdgeContentContext.Provider>,
-      labelsLayer,
-    )
-  },
-)
+    measure()
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure)
+    observer?.observe(element)
+    return () => {
+      observer?.disconnect()
+      entry.size = null
+      notifyChanged()
+    }
+  }, [entry, elementRef, mounted, notifyChanged])
+  useLayoutEffect(() => {
+    notifyChanged()
+  }, [notifyChanged, settingsKey])
+  const movable = onPositionChange !== undefined
+  useLayoutEffect(() => {
+    if (movable) {
+      shortcuts.refreshSoon()
+      return shortcuts.refreshSoon
+    }
+  }, [shortcuts, movable])
+  useEdgeGeometrySubscription(edges, edge.id, !!labelsLayer, () => entry.place())
+  useMirroredEdgeState(selection, focus, ends, edge.id, elementRef, labelsLayer)
+  if (!labelsLayer) return null
+  const position: EdgeContentPosition = entry.live ?? { at, side }
+  const contentStyle: CSSProperties = {
+    position: "absolute",
+    left: 0,
+    top: 0,
+    width: "max-content",
+    translate: edgeContentTranslate(edges.get(edge.id), position),
+    ...style,
+  }
+  const Component: ElementType = asChild ? Slot : "div"
+  return createPortal(
+    <InsideEdgeContentContext.Provider value>
+      <Component
+        ref={mergedRef}
+        data-diagram-edge-content={edge.id}
+        data-side={position.side}
+        data-draggable={editor?.enabled && onPositionChange ? "" : undefined}
+        data-selected={selection.isSelected(edge.id) ? "" : undefined}
+        data-focused={focus.getState(edge.id).focused ? "" : undefined}
+        {...props}
+        style={contentStyle}
+      />
+    </InsideEdgeContentContext.Provider>,
+    labelsLayer,
+  )
+}
+EdgeContent.displayName = "Diagram.EdgeContent"
 
 // Boolean context: true inside an EdgeContent
 const InsideEdgeContentContext = createContext<boolean>(false)
@@ -180,16 +178,17 @@ const InsideEdgeContentContext = createContext<boolean>(false)
 export interface EdgeLabelProps extends React.ComponentPropsWithoutRef<"span">, AsChild {}
 
 // Diagram.EdgeLabel: aria-hidden <span> inside an EdgeContent
-export const EdgeLabel = withRef<HTMLSpanElement, EdgeLabelProps>(
-  "Diagram.EdgeLabel",
-  function EdgeLabel({ asChild = false, ...props }) {
-    if (!useContext(InsideEdgeContentContext)) {
-      throw Error("[diagram-ui] Diagram.EdgeLabel must be inside Diagram.EdgeContent.")
-    }
-    const Component: ElementType = asChild ? Slot : "span"
-    return <Component data-diagram-edge-label="" aria-hidden {...props} />
-  },
-)
+export function EdgeLabel({
+  asChild = false,
+  ...props
+}: EdgeLabelProps & { ref?: Ref<HTMLSpanElement> }) {
+  if (!useContext(InsideEdgeContentContext)) {
+    throw Error("[diagram-ui] Diagram.EdgeLabel must be inside Diagram.EdgeContent.")
+  }
+  const Component: ElementType = asChild ? Slot : "span"
+  return <Component data-diagram-edge-label="" aria-hidden {...props} />
+}
+EdgeLabel.displayName = "Diagram.EdgeLabel"
 
 // Describes an end ref for canConnect as { kind: point|port|node, target, anchor? } with offsets folded into the anchor
 export function connectEndTargetSpec(store: Engine["store"], end: ConnectEndRef): ConnectEnd {

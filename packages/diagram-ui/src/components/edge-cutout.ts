@@ -14,7 +14,7 @@ interface EdgeContentSettings {
 
 /** One Diagram.EdgeContent as registered in the engine's `contents` map, under its edge's id. */
 export interface EdgeContentEntry {
-  element: RefObject<HTMLElement>
+  element: RefObject<HTMLElement | null>
   props: { current: EdgeContentSettings }
   /** The position while the editor moves the content, else null. */
   live: EdgeContentPosition | null

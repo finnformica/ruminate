@@ -12,9 +12,9 @@ import {
   type ReactNode,
   type RefObject,
   type SetStateAction,
+  type Ref,
 } from "react"
-import { useEffectEvent } from "../compat/use-effect-event"
-import { withRef } from "../compat/with-ref"
+import { useEffectEvent } from "react"
 import { InsideViewportContext, useEngine } from "../engine/contexts"
 import { chainHandler, useMergedRefs } from "../engine/react-utils"
 import type { Engine } from "../engine/types"
@@ -233,7 +233,7 @@ function createMinimapState(
   store: Engine["store"],
   viewport: Engine["viewport"],
   padding: number,
-  svgRef: RefObject<SVGSVGElement>,
+  svgRef: RefObject<SVGSVGElement | null>,
 ): MinimapState {
   const listeners = new Set<() => void>()
   let easing: FrameEasing | null = null
@@ -315,183 +315,181 @@ function createMinimapState(
   return state
 }
 // Diagram.Minimap.Root: aria-hidden <svg> whose viewBox frames content plus visible area with padding (eased on content change); click centres (panTo with transition), dragging the indicator pans, wheel zooms, all with reason "minimap".
-export const MinimapRoot = withRef<SVGSVGElement, MinimapRootProps>(
-  "Diagram.Minimap.Root",
-  function MinimapRoot({ ref, ...props }) {
-    const {
-      children,
-      interactive = true,
-      transition,
-      padding,
-      onPointerDown,
-      onPointerMove,
-      onPointerUp,
-      onPointerCancel,
-      style,
-      ...rest
-    } = props
-    const engine = useEngine("Diagram.Minimap.Root")
-    if (useContext(InsideViewportContext))
-      throw Error(
-        "[diagram-ui] Diagram.Minimap.Root must be rendered outside Diagram.Viewport, inside Diagram.Root.",
-      )
-    const { store, viewport } = engine
-    const paddingFraction: number = numberOrDefault(padding, "finite", 0.1, "")
-    const svgRef = useRef<SVGSVGElement>(null)
-    const mergedRef = useMergedRefs(ref, svgRef)
-    const [minimap] = useState(() => createMinimapState(store, viewport, paddingFraction, svgRef))
-    useLayoutEffect(() => {
-      minimap.padding = paddingFraction
-      minimap.update(false)
-      const unsubscribeViewport = viewport.subscribe(() => minimap.update(false))
-      const unsubscribeStore = store.subscribe(() => minimap.update(true))
-      return () => {
-        unsubscribeViewport()
-        unsubscribeStore()
-        minimap.stop()
-      }
-    }, [minimap, store, viewport, paddingFraction])
-    const dragRef = useRef<MinimapDrag | null>(null)
-    const settleTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-    useLayoutEffect(() => {
-      const svg = svgRef.current
-      if (!svg || !interactive) return
-      const onWheel = (event: WheelEvent) => {
-        event.preventDefault()
-        const size = viewport.getSize()
-        const centre = size
-          ? {
-              x: size.width / 2,
-              y: size.height / 2,
-            }
-          : undefined
-        const factor = wheelZoomFactor(wheelDeltaToPixels(event.deltaY, event.deltaMode))
-        // The bundle passed a "minimap" reason here too, which the viewport store ignores; the settle below reports it
-        viewport.zoomBy(factor, centre)
-        clearTimeout(settleTimerRef.current)
-        settleTimerRef.current = setTimeout(() => viewport.settle("minimap"), 150)
-      }
-      svg.addEventListener("wheel", onWheel, {
-        passive: false,
-      })
-      return () => {
-        svg.removeEventListener("wheel", onWheel)
-        clearTimeout(settleTimerRef.current)
-      }
-    }, [svgRef, interactive, viewport])
-    // The diagram point under a client position, through the frame's fit (xMidYMid meet) in the svg's box
-    const diagramPointAt = (
-      event: { clientX: number; clientY: number },
-      box: DOMRect,
-    ): Point | null => {
-      if (!minimap.frame) return null
-      const client = {
-        x: event.clientX,
-        y: event.clientY,
-      }
-      const frame = minimap.frame
-      const scale = Math.min(box.width / frame.width, box.height / frame.height)
-      const offsetX = (box.width - frame.width * scale) / 2
-      const offsetY = (box.height - frame.height * scale) / 2
-      return {
-        x: frame.x + (client.x - box.left - offsetX) / scale,
-        y: frame.y + (client.y - box.top - offsetY) / scale,
-      }
-    }
-    function endDrag(event: ReactPointerEvent<SVGSVGElement>) {
-      const drag = dragRef.current
-      if (!drag || drag.pointerId !== event.pointerId) return
-      dragRef.current = null
-      if (drag.last) {
-        minimap.frozen = false
-        delete event.currentTarget.dataset.dragging
-        viewport.settle("minimap")
-        minimap.update(false)
-        return
-      }
-      if ("pointerup" !== event.type || drag.moved) return
-      const point = diagramPointAt(event, drag.box)
-      if (point)
-        viewport.panTo(point, {
-          reason: "minimap",
-          transition: transition ?? null,
-          whole: true,
-        })
-    }
-    return (
-      <MinimapContext.Provider value={minimap}>
-        <svg
-          ref={mergedRef}
-          aria-hidden="true"
-          data-diagram-minimap=""
-          data-interactive={interactive ? "" : undefined}
-          {...rest}
-          style={
-            interactive
-              ? {
-                  touchAction: "none",
-                  ...style,
-                }
-              : style
-          }
-          onPointerDown={chainHandler(onPointerDown, function (event) {
-            if (!interactive || 0 !== event.button || !minimap.frame) return
-            const box = event.currentTarget.getBoundingClientRect()
-            const point = diagramPointAt(event, box)
-            const visible = minimap.visible
-            const onIndicator =
-              !!point &&
-              !!visible &&
-              point.x >= visible.x &&
-              point.x <= visible.x + visible.width &&
-              point.y >= visible.y &&
-              point.y <= visible.y + visible.height
-            dragRef.current = {
-              pointerId: event.pointerId,
-              start: {
-                x: event.clientX,
-                y: event.clientY,
-              },
-              box,
-              last: onIndicator ? point : null,
-              moved: false,
-            }
-            if (onIndicator) {
-              minimap.frozen = true
-              event.currentTarget.dataset.dragging = ""
-              try {
-                event.currentTarget.setPointerCapture?.(event.pointerId)
-              } catch {
-                // pointer capture is best effort
-              }
-            }
-          })}
-          onPointerMove={chainHandler(onPointerMove, function (event) {
-            const drag = dragRef.current
-            if (!drag || drag.pointerId !== event.pointerId) return
-            if (Math.hypot(event.clientX - drag.start.x, event.clientY - drag.start.y) > 3)
-              drag.moved = true
-            if (!drag.last) return
-            const point = diagramPointAt(event, drag.box)
-            if (!point) return
-            const current = viewport.get()
-            // The bundle passed a "minimap" reason here too, which the viewport store ignores; the settle at the drag's end reports it
-            viewport.update({
-              x: current.x - (point.x - drag.last.x) * current.zoom,
-              y: current.y - (point.y - drag.last.y) * current.zoom,
-              zoom: current.zoom,
-            })
-            drag.last = point
-          })}
-          onPointerUp={chainHandler(onPointerUp, endDrag)}
-          onPointerCancel={chainHandler(onPointerCancel, endDrag)}
-        >
-          {children}
-        </svg>
-      </MinimapContext.Provider>
+export function MinimapRoot({ ref, ...props }: MinimapRootProps & { ref?: Ref<SVGSVGElement> }) {
+  const {
+    children,
+    interactive = true,
+    transition,
+    padding,
+    onPointerDown,
+    onPointerMove,
+    onPointerUp,
+    onPointerCancel,
+    style,
+    ...rest
+  } = props
+  const engine = useEngine("Diagram.Minimap.Root")
+  if (useContext(InsideViewportContext))
+    throw Error(
+      "[diagram-ui] Diagram.Minimap.Root must be rendered outside Diagram.Viewport, inside Diagram.Root.",
     )
-  },
-)
+  const { store, viewport } = engine
+  const paddingFraction: number = numberOrDefault(padding, "finite", 0.1, "")
+  const svgRef = useRef<SVGSVGElement>(null)
+  const mergedRef = useMergedRefs(ref, svgRef)
+  const [minimap] = useState(() => createMinimapState(store, viewport, paddingFraction, svgRef))
+  useLayoutEffect(() => {
+    minimap.padding = paddingFraction
+    minimap.update(false)
+    const unsubscribeViewport = viewport.subscribe(() => minimap.update(false))
+    const unsubscribeStore = store.subscribe(() => minimap.update(true))
+    return () => {
+      unsubscribeViewport()
+      unsubscribeStore()
+      minimap.stop()
+    }
+  }, [minimap, store, viewport, paddingFraction])
+  const dragRef = useRef<MinimapDrag | null>(null)
+  const settleTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useLayoutEffect(() => {
+    const svg = svgRef.current
+    if (!svg || !interactive) return
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault()
+      const size = viewport.getSize()
+      const centre = size
+        ? {
+            x: size.width / 2,
+            y: size.height / 2,
+          }
+        : undefined
+      const factor = wheelZoomFactor(wheelDeltaToPixels(event.deltaY, event.deltaMode))
+      // The bundle passed a "minimap" reason here too, which the viewport store ignores; the settle below reports it
+      viewport.zoomBy(factor, centre)
+      clearTimeout(settleTimerRef.current)
+      settleTimerRef.current = setTimeout(() => viewport.settle("minimap"), 150)
+    }
+    svg.addEventListener("wheel", onWheel, {
+      passive: false,
+    })
+    return () => {
+      svg.removeEventListener("wheel", onWheel)
+      clearTimeout(settleTimerRef.current)
+    }
+  }, [svgRef, interactive, viewport])
+  // The diagram point under a client position, through the frame's fit (xMidYMid meet) in the svg's box
+  const diagramPointAt = (
+    event: { clientX: number; clientY: number },
+    box: DOMRect,
+  ): Point | null => {
+    if (!minimap.frame) return null
+    const client = {
+      x: event.clientX,
+      y: event.clientY,
+    }
+    const frame = minimap.frame
+    const scale = Math.min(box.width / frame.width, box.height / frame.height)
+    const offsetX = (box.width - frame.width * scale) / 2
+    const offsetY = (box.height - frame.height * scale) / 2
+    return {
+      x: frame.x + (client.x - box.left - offsetX) / scale,
+      y: frame.y + (client.y - box.top - offsetY) / scale,
+    }
+  }
+  function endDrag(event: ReactPointerEvent<SVGSVGElement>) {
+    const drag = dragRef.current
+    if (!drag || drag.pointerId !== event.pointerId) return
+    dragRef.current = null
+    if (drag.last) {
+      minimap.frozen = false
+      delete event.currentTarget.dataset.dragging
+      viewport.settle("minimap")
+      minimap.update(false)
+      return
+    }
+    if ("pointerup" !== event.type || drag.moved) return
+    const point = diagramPointAt(event, drag.box)
+    if (point)
+      viewport.panTo(point, {
+        reason: "minimap",
+        transition: transition ?? null,
+        whole: true,
+      })
+  }
+  return (
+    <MinimapContext.Provider value={minimap}>
+      <svg
+        ref={mergedRef}
+        aria-hidden="true"
+        data-diagram-minimap=""
+        data-interactive={interactive ? "" : undefined}
+        {...rest}
+        style={
+          interactive
+            ? {
+                touchAction: "none",
+                ...style,
+              }
+            : style
+        }
+        onPointerDown={chainHandler(onPointerDown, function (event) {
+          if (!interactive || 0 !== event.button || !minimap.frame) return
+          const box = event.currentTarget.getBoundingClientRect()
+          const point = diagramPointAt(event, box)
+          const visible = minimap.visible
+          const onIndicator =
+            !!point &&
+            !!visible &&
+            point.x >= visible.x &&
+            point.x <= visible.x + visible.width &&
+            point.y >= visible.y &&
+            point.y <= visible.y + visible.height
+          dragRef.current = {
+            pointerId: event.pointerId,
+            start: {
+              x: event.clientX,
+              y: event.clientY,
+            },
+            box,
+            last: onIndicator ? point : null,
+            moved: false,
+          }
+          if (onIndicator) {
+            minimap.frozen = true
+            event.currentTarget.dataset.dragging = ""
+            try {
+              event.currentTarget.setPointerCapture?.(event.pointerId)
+            } catch {
+              // pointer capture is best effort
+            }
+          }
+        })}
+        onPointerMove={chainHandler(onPointerMove, function (event) {
+          const drag = dragRef.current
+          if (!drag || drag.pointerId !== event.pointerId) return
+          if (Math.hypot(event.clientX - drag.start.x, event.clientY - drag.start.y) > 3)
+            drag.moved = true
+          if (!drag.last) return
+          const point = diagramPointAt(event, drag.box)
+          if (!point) return
+          const current = viewport.get()
+          // The bundle passed a "minimap" reason here too, which the viewport store ignores; the settle at the drag's end reports it
+          viewport.update({
+            x: current.x - (point.x - drag.last.x) * current.zoom,
+            y: current.y - (point.y - drag.last.y) * current.zoom,
+            zoom: current.zoom,
+          })
+          drag.last = point
+        })}
+        onPointerUp={chainHandler(onPointerUp, endDrag)}
+        onPointerCancel={chainHandler(onPointerCancel, endDrag)}
+      >
+        {children}
+      </svg>
+    </MinimapContext.Provider>
+  )
+}
+MinimapRoot.displayName = "Diagram.Minimap.Root"
 // Keeps the minimap's node elements in step without re-rendering: transform/path on motion (the moved node, its descendants and its enclosing groups), data-selected and data-focused on selection and focus changes (re-rendering when a render prop draws the nodes).
 function useMinimapNodeUpdates(
   engine: Engine,

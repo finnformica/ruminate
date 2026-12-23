@@ -1,7 +1,5 @@
 // Ported from diagram-ui's docs-site bundle (module 1668). See README.md.
-import { cloneElement, isValidElement, type ReactNode } from "react"
-import { elementRef } from "../compat/element-ref"
-import { withRef } from "../compat/with-ref"
+import { cloneElement, isValidElement, type ReactNode, type Ref } from "react"
 import { useMergedRefs } from "../engine/react-utils"
 
 /** The `asChild` prop: render the component's props onto its one child instead of its own element. */
@@ -43,9 +41,13 @@ function mergeSlotProps(
 }
 
 // asChild helper: clones the single child with merged handlers, style, className and ref
-export const Slot = withRef<Element, SlotProps>("Slot", function Slot({ children, ref, ...props }) {
+export function Slot({ children, ref, ...props }: SlotProps & { ref?: Ref<Element> }) {
   const child = isValidElement<Record<string, unknown>>(children) ? children : undefined
-  const mergedRef = useMergedRefs(ref, child ? elementRef<Element>(child) : undefined)
+  const mergedRef = useMergedRefs(
+    ref,
+    child ? (child.props as { ref?: Ref<Element> }).ref : undefined,
+  )
   if (!child) return null
   return cloneElement(child, { ...mergeSlotProps(props, child.props), ref: mergedRef })
-})
+}
+Slot.displayName = "Slot"

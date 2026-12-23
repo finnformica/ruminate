@@ -65,7 +65,7 @@ function applyFocusAttrs(element: Element | null, attrs: ItemFocusAttrs): void {
 export function useItemFocusAttrs(
   name: string,
   id: ItemId,
-  elementRef: RefObject<Element>,
+  elementRef: RefObject<Element | null>,
   enabled: boolean,
   describedBy: string | undefined,
   describeWithSummary: boolean,
@@ -182,7 +182,7 @@ export function useItemSelectionAttrs(
   name: string,
   id: ItemId,
   selectable: boolean,
-  elementRef: RefObject<Element>,
+  elementRef: RefObject<Element | null>,
   enabled: boolean,
   description: string | undefined,
   ends?: Engine["ends"],

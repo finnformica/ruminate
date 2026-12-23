@@ -12,7 +12,6 @@ import {
   type Ref,
   type RefObject,
 } from "react"
-import { withRef } from "../compat/with-ref"
 import { InsideViewportContext, useEngine } from "../engine/contexts"
 import { chainHandler, useMergedRefs } from "../engine/react-utils"
 import { Slot } from "./slot"
@@ -81,7 +80,7 @@ function rovingIndexFor(
 
 // Builds the toolbar controller (enabled buttons, active button, tabIndex sync) and the Home/End/arrow key handler
 export function useToolbarRovingFocus(
-  containerRef: RefObject<HTMLElement>,
+  containerRef: RefObject<HTMLElement | null>,
   orientation: ToolbarOrientation,
   container: string,
   tabbable = true,
@@ -130,47 +129,45 @@ export function useToolbarRovingFocus(
 }
 
 // The Diagram.Toolbar component: role=toolbar with roving focus, must be outside Diagram.Viewport
-export const Toolbar = withRef<HTMLDivElement, ToolbarProps>(
-  "Diagram.Toolbar",
-  function Toolbar({
-    orientation = "horizontal",
-    asChild = false,
-    onKeyDown,
-    children,
-    ref,
-    ...rest
-  }) {
-    useEngine("Diagram.Toolbar")
-    if (useContext(InsideViewportContext)) {
-      throw Error(
-        "[diagram-ui] Diagram.Toolbar must be rendered outside Diagram.Viewport, inside Diagram.Root.",
-      )
-    }
-    const elementRef = useRef<HTMLDivElement>(null)
-    const mergedRef = useMergedRefs(ref, elementRef)
-    const { toolbar, handleKeyDown } = useToolbarRovingFocus(
-      elementRef,
-      orientation,
-      "Diagram.Toolbar",
+export function Toolbar({
+  orientation = "horizontal",
+  asChild = false,
+  onKeyDown,
+  children,
+  ref,
+  ...rest
+}: ToolbarProps & { ref?: Ref<HTMLDivElement> }) {
+  useEngine("Diagram.Toolbar")
+  if (useContext(InsideViewportContext)) {
+    throw Error(
+      "[diagram-ui] Diagram.Toolbar must be rendered outside Diagram.Viewport, inside Diagram.Root.",
     )
-    const Component = asChild ? Slot : "div"
-    return (
-      <ToolbarContext.Provider value={toolbar}>
-        <Component
-          ref={mergedRef}
-          role="toolbar"
-          aria-orientation={orientation}
-          data-orientation={orientation}
-          data-diagram-toolbar=""
-          {...rest}
-          onKeyDown={chainHandler(onKeyDown, handleKeyDown)}
-        >
-          {children}
-        </Component>
-      </ToolbarContext.Provider>
-    )
-  },
-)
+  }
+  const elementRef = useRef<HTMLDivElement>(null)
+  const mergedRef = useMergedRefs(ref, elementRef)
+  const { toolbar, handleKeyDown } = useToolbarRovingFocus(
+    elementRef,
+    orientation,
+    "Diagram.Toolbar",
+  )
+  const Component = asChild ? Slot : "div"
+  return (
+    <ToolbarContext.Provider value={toolbar}>
+      <Component
+        ref={mergedRef}
+        role="toolbar"
+        aria-orientation={orientation}
+        data-orientation={orientation}
+        data-diagram-toolbar=""
+        {...rest}
+        onKeyDown={chainHandler(onKeyDown, handleKeyDown)}
+      >
+        {children}
+      </Component>
+    </ToolbarContext.Provider>
+  )
+}
+Toolbar.displayName = "Diagram.Toolbar"
 
 // Reads ToolbarContext and throws unless it belongs to the named container (Toolbar or SelectionToolbar.Root)
 function useToolbarContextOf(name: string, container: string): ToolbarController {
@@ -243,17 +240,19 @@ export function renderToolbarSeparator(
 }
 
 // The Diagram.ToolbarButton component
-export const ToolbarButton = withRef<HTMLButtonElement, ToolbarButtonProps>(
-  "Diagram.ToolbarButton",
-  function ToolbarButton({ ref, ...props }) {
-    return renderToolbarButton("Diagram.ToolbarButton", "Diagram.Toolbar", props, ref)
-  },
-)
+export function ToolbarButton({
+  ref,
+  ...props
+}: ToolbarButtonProps & { ref?: Ref<HTMLButtonElement> }) {
+  return renderToolbarButton("Diagram.ToolbarButton", "Diagram.Toolbar", props, ref)
+}
+ToolbarButton.displayName = "Diagram.ToolbarButton"
 
 // The Diagram.ToolbarSeparator component
-export const ToolbarSeparator = withRef<HTMLDivElement, ToolbarSeparatorProps>(
-  "Diagram.ToolbarSeparator",
-  function ToolbarSeparator({ ref, ...props }) {
-    return renderToolbarSeparator("Diagram.ToolbarSeparator", "Diagram.Toolbar", props, ref)
-  },
-)
+export function ToolbarSeparator({
+  ref,
+  ...props
+}: ToolbarSeparatorProps & { ref?: Ref<HTMLDivElement> }) {
+  return renderToolbarSeparator("Diagram.ToolbarSeparator", "Diagram.Toolbar", props, ref)
+}
+ToolbarSeparator.displayName = "Diagram.ToolbarSeparator"

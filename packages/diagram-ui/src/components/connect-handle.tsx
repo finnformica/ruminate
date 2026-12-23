@@ -1,7 +1,6 @@
 // Ported from diagram-ui's docs-site bundle (module 1668). See README.md.
-import { useContext, useLayoutEffect, useRef, type ElementType } from "react"
+import { useCallback, useContext, type ElementType, type Ref } from "react"
 import { Slot, type AsChild } from "./slot"
-import { withRef } from "../compat/with-ref"
 import { connectHandleAnchors } from "../editor/connect-state"
 import { EditorContext, ParentNodeContext } from "../engine/contexts"
 import { useMergedRefs } from "../engine/react-utils"
@@ -52,22 +51,22 @@ function validFromAnchorOf(anchor: Anchor | undefined): ResolvedAnchor | undefin
 }
 
 // Diagram.ConnectHandle: div where a connect starts; records a validated fromAnchor per element in connectHandleAnchors
-export const ConnectHandle = withRef<HTMLDivElement, ConnectHandleProps>(
-  "Diagram.ConnectHandle",
-  function ConnectHandle({ asChild = false, fromAnchor, ref, ...props }) {
-    useContext(EditorContext) // read for its subscription only; the value is unused
-    useContext(ParentNodeContext) // read for its subscription only; the value is unused
-    const anchor = validFromAnchorOf(fromAnchor)
-    const x = anchor?.x
-    const y = anchor?.y
-    const offsetX = anchor?.offsetX
-    const offsetY = anchor?.offsetY
-    // React 19 had this as a callback ref returning its cleanup; React 18 ignores a callback
-    // ref's return value, so the element is held in a ref and the anchor recorded in a layout effect.
-    const elementRef = useRef<HTMLDivElement>(null)
-    const mergedRef = useMergedRefs(ref, elementRef)
-    useLayoutEffect(() => {
-      const element = elementRef.current
+export function ConnectHandle({
+  asChild = false,
+  fromAnchor,
+  ref,
+  ...props
+}: ConnectHandleProps & { ref?: Ref<HTMLDivElement> }) {
+  useContext(EditorContext) // read for its subscription only; the value is unused
+  useContext(ParentNodeContext) // read for its subscription only; the value is unused
+  const anchor = validFromAnchorOf(fromAnchor)
+  const x = anchor?.x
+  const y = anchor?.y
+  const offsetX = anchor?.offsetX
+  const offsetY = anchor?.offsetY
+  // A callback ref that returns its cleanup, as React 19 allows: records the anchor for the element while it is mounted
+  const recordAnchor = useCallback(
+    (element: HTMLDivElement | null) => {
       if (!element || x === undefined || y === undefined) return
       const recorded: ResolvedAnchor = { x, y }
       if (offsetX !== undefined) recorded.offsetX = offsetX
@@ -76,8 +75,11 @@ export const ConnectHandle = withRef<HTMLDivElement, ConnectHandleProps>(
       return () => {
         connectHandleAnchors.delete(element)
       }
-    }, [x, y, offsetX, offsetY])
-    const Component: ElementType = asChild ? Slot : "div"
-    return <Component ref={mergedRef} data-diagram-connect-handle="" {...props} />
-  },
-)
+    },
+    [x, y, offsetX, offsetY],
+  )
+  const mergedRef = useMergedRefs(ref, recordAnchor)
+  const Component: ElementType = asChild ? Slot : "div"
+  return <Component ref={mergedRef} data-diagram-connect-handle="" {...props} />
+}
+ConnectHandle.displayName = "Diagram.ConnectHandle"

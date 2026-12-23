@@ -1,10 +1,9 @@
 // Ported from diagram-ui's docs-site bundle (module 1668). See README.md.
-import { useContext, useRef, type CSSProperties, type ElementType } from "react"
+import { useContext, useRef, type CSSProperties, type ElementType, type Ref } from "react"
 import { createPortal } from "react-dom"
 import { useEdgeGeometrySubscription, useMirroredEdgeState } from "./edge-dom-hooks"
 import { centeredTranslate, useEdgeContext } from "./edge"
 import { Slot, type AsChild } from "./slot"
-import { withRef } from "../compat/with-ref"
 import { edgeEndRef, type ConnectEndRef } from "../editor/connect-targets"
 import { EditorContext, useEngine } from "../engine/contexts"
 import type { EdgeGeometry, EdgeGeometryStore } from "../engine/edge-geometry-store"
@@ -76,53 +75,57 @@ function edgeHandlePlacement(
 }
 
 // Diagram.EdgeHandle: div at one end of an edge for moving it, data-state exact/center
-export const EdgeHandle = withRef<HTMLDivElement, EdgeHandleProps>(
-  EDGE_HANDLE_NAME,
-  function EdgeHandle({ end, asChild = false, style, ref, ...props }) {
-    const edge = useEdgeContext(EDGE_HANDLE_NAME)
-    const { edges, edgeHandles, selection, focus, ends, store, motion }: Engine =
-      useEngine(EDGE_HANDLE_NAME)
-    useContext(EditorContext) // read for its subscription only; the value is unused
-    const elementRef = useRef<HTMLDivElement>(null)
-    const mergedRef = useMergedRefs(ref, elementRef)
-    const handlesLayer: HTMLElement | null = useSubscription(edgeHandles.subscribe, edgeHandles.get)
-    useEdgeGeometrySubscription(
-      edges,
-      edge.id,
-      !!handlesLayer,
-      (geometry) => {
-        const placement = edgeHandlePlacement(store, edges, motion, edge.id, geometry, end)
-        if (placement && elementRef.current) {
-          elementRef.current.style.translate = centeredTranslate(placement.point)
-          elementRef.current.setAttribute("data-state", placement.exact ? "exact" : "center")
-        }
-      },
-      end,
-    )
-    useMirroredEdgeState(selection, focus, ends, edge.id, elementRef, handlesLayer)
-    if (!handlesLayer) return null
-    const placement = edgeHandlePlacement(store, edges, motion, edge.id, edges.get(edge.id), end)
-    const handleStyle: CSSProperties = {
-      position: "absolute",
-      left: 0,
-      top: 0,
-      translate: placement ? centeredTranslate(placement.point) : undefined,
-      ...style,
-    }
-    const Component: ElementType = asChild ? Slot : "div"
-    return createPortal(
-      <Component
-        ref={mergedRef}
-        data-diagram-edge-handle={edge.id}
-        data-end={end}
-        data-state={placement?.exact === false ? "center" : "exact"}
-        data-selected={selection.isSelected(edge.id) ? "" : undefined}
-        data-focused={focus.getState(edge.id).focused ? "" : undefined}
-        aria-hidden
-        {...props}
-        style={handleStyle}
-      />,
-      handlesLayer,
-    )
-  },
-)
+export function EdgeHandle({
+  end,
+  asChild = false,
+  style,
+  ref,
+  ...props
+}: EdgeHandleProps & { ref?: Ref<HTMLDivElement> }) {
+  const edge = useEdgeContext(EDGE_HANDLE_NAME)
+  const { edges, edgeHandles, selection, focus, ends, store, motion }: Engine =
+    useEngine(EDGE_HANDLE_NAME)
+  useContext(EditorContext) // read for its subscription only; the value is unused
+  const elementRef = useRef<HTMLDivElement>(null)
+  const mergedRef = useMergedRefs(ref, elementRef)
+  const handlesLayer: HTMLElement | null = useSubscription(edgeHandles.subscribe, edgeHandles.get)
+  useEdgeGeometrySubscription(
+    edges,
+    edge.id,
+    !!handlesLayer,
+    (geometry) => {
+      const placement = edgeHandlePlacement(store, edges, motion, edge.id, geometry, end)
+      if (placement && elementRef.current) {
+        elementRef.current.style.translate = centeredTranslate(placement.point)
+        elementRef.current.setAttribute("data-state", placement.exact ? "exact" : "center")
+      }
+    },
+    end,
+  )
+  useMirroredEdgeState(selection, focus, ends, edge.id, elementRef, handlesLayer)
+  if (!handlesLayer) return null
+  const placement = edgeHandlePlacement(store, edges, motion, edge.id, edges.get(edge.id), end)
+  const handleStyle: CSSProperties = {
+    position: "absolute",
+    left: 0,
+    top: 0,
+    translate: placement ? centeredTranslate(placement.point) : undefined,
+    ...style,
+  }
+  const Component: ElementType = asChild ? Slot : "div"
+  return createPortal(
+    <Component
+      ref={mergedRef}
+      data-diagram-edge-handle={edge.id}
+      data-end={end}
+      data-state={placement?.exact === false ? "center" : "exact"}
+      data-selected={selection.isSelected(edge.id) ? "" : undefined}
+      data-focused={focus.getState(edge.id).focused ? "" : undefined}
+      aria-hidden
+      {...props}
+      style={handleStyle}
+    />,
+    handlesLayer,
+  )
+}
+EdgeHandle.displayName = EDGE_HANDLE_NAME

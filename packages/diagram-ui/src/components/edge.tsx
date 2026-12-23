@@ -11,6 +11,7 @@ import {
   useRef,
   type ReactNode,
   type RefObject,
+  type Ref,
 } from "react"
 import { createPortal } from "react-dom"
 import { pointAlongPathWithSide } from "./edge-content-placement"
@@ -19,7 +20,6 @@ import { transitionVarsOf, useEdgeGeometrySubscription } from "./edge-dom-hooks"
 import { useItemFocusAttrs, useItemSelectionAttrs } from "./item-state-attrs"
 import { MarkerDef } from "./marker-def"
 import { Slot, type AsChild } from "./slot"
-import { withRef } from "../compat/with-ref"
 import { EdgesLayerContext, EditorContext, useEngine } from "../engine/contexts"
 import type { EdgeGeometry, EdgeGeometryStore, MarkerLengths } from "../engine/edge-geometry-store"
 import { memoComparator } from "../engine/memo-compare"
@@ -131,7 +131,7 @@ function useEdgeRegistration(
   registration: EdgeRegistration,
   markerLengths: MarkerLengths,
   transition: Transition | undefined,
-  elementRef: RefObject<SVGGElement>,
+  elementRef: RefObject<SVGGElement | null>,
   draggableEdges: Set<EdgeId> | undefined,
   draggable = false,
 ): void {
@@ -240,7 +240,7 @@ function cutEdgePathsAround(
 
 // Diagram.Edge: registers the edge, renders markers, hit path and default EdgePath in the layer's SVG via a portal; cuts the path around on-line content with a clipPath
 export const Edge = memo(
-  withRef<SVGGElement, EdgeProps>("Diagram.Edge", function Edge({ ref, ...rest }) {
+  function Edge({ ref, ...rest }: EdgeProps & { ref?: Ref<SVGGElement> }) {
     const {
       id,
       from,
@@ -342,6 +342,7 @@ export const Edge = memo(
     )
     return createPortal(
       <EdgeContext.Provider
+        // eslint-disable-next-line react/jsx-no-constructed-context-values -- the bundle builds this value on every render; its readers subscribe to the stores, not to the context
         value={{
           id,
           layer: layerId,
@@ -388,7 +389,7 @@ export const Edge = memo(
       </EdgeContext.Provider>,
       layerGroup,
     )
-  }),
+  },
   memoComparator("Diagram.Edge", [
     "from",
     "to",
@@ -399,6 +400,7 @@ export const Edge = memo(
     "markerEnd",
   ]),
 )
+Edge.displayName = "Diagram.Edge"
 
 // id -> url(#id) or undefined
 const urlRef = (id: string | undefined): string | undefined => (id ? `url(#${id})` : undefined)
@@ -407,30 +409,32 @@ const urlRef = (id: string | undefined): string | undefined => (id ? `url(#${id}
 export interface EdgePathProps extends React.ComponentPropsWithoutRef<"path">, AsChild {}
 
 // Diagram.EdgePath: the visible <path>, following the edge geometry without re-rendering
-export const EdgePath = withRef<SVGPathElement, EdgePathProps>(
-  "Diagram.EdgePath",
-  function EdgePath({ asChild = false, ref, ...props }) {
-    const edge = useEdgeContext("Diagram.EdgePath")
-    const { edges }: Engine = useEngine("Diagram.EdgePath")
-    const pathRef = useRef<SVGPathElement>(null)
-    const mergedRef = useMergedRefs(ref, pathRef)
-    useEdgeGeometrySubscription(edges, edge.id, true, (geometry) => {
-      pathRef.current?.setAttribute("d", geometry.d)
-    })
-    const geometry: EdgeGeometry | undefined = edges.get(edge.id)
-    const pathProps = {
-      ref: mergedRef,
-      d: geometry?.d,
-      fill: "none",
-      markerStart: urlRef(edge.markerStart),
-      markerEnd: urlRef(edge.markerEnd),
-      pointerEvents: "none",
-      "data-diagram-edge-path": "",
-      ...props,
-    }
-    return asChild ? <Slot {...pathProps} /> : <path {...pathProps} />
-  },
-)
+export function EdgePath({
+  asChild = false,
+  ref,
+  ...props
+}: EdgePathProps & { ref?: Ref<SVGPathElement> }) {
+  const edge = useEdgeContext("Diagram.EdgePath")
+  const { edges }: Engine = useEngine("Diagram.EdgePath")
+  const pathRef = useRef<SVGPathElement>(null)
+  const mergedRef = useMergedRefs(ref, pathRef)
+  useEdgeGeometrySubscription(edges, edge.id, true, (geometry) => {
+    pathRef.current?.setAttribute("d", geometry.d)
+  })
+  const geometry: EdgeGeometry | undefined = edges.get(edge.id)
+  const pathProps = {
+    ref: mergedRef,
+    d: geometry?.d,
+    fill: "none",
+    markerStart: urlRef(edge.markerStart),
+    markerEnd: urlRef(edge.markerEnd),
+    pointerEvents: "none",
+    "data-diagram-edge-path": "",
+    ...props,
+  }
+  return asChild ? <Slot {...pathProps} /> : <path {...pathProps} />
+}
+EdgePath.displayName = "Diagram.EdgePath"
 
 // CSS translate string centring an element on a diagram point
 export function centeredTranslate(point: Point): string {

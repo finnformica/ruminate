@@ -1,9 +1,8 @@
 // Ported from diagram-ui's docs-site bundle (module 1668). See README.md.
-import { memo, useContext, useId, useLayoutEffect, useRef, type ReactNode } from "react"
+import { memo, useContext, useId, useLayoutEffect, useRef, type ReactNode, type Ref } from "react"
 import { createPortal } from "react-dom"
 import { backgroundStepsOf } from "../background/background-grid"
-import { useEffectEvent } from "../compat/use-effect-event"
-import { withRef } from "../compat/with-ref"
+import { useEffectEvent } from "react"
 import { backgroundPatternOf } from "../engine/background-pattern"
 import { GridSizeContext, useEngine } from "../engine/contexts"
 import { findChangedProp } from "../engine/memo-compare"
@@ -98,148 +97,146 @@ function cellMarkOf(variant: BackgroundVariant, size: number) {
 
 // Diagram.Background: memoised SVG pattern layers (dots/lines/cross or a custom tile), portalled into the background element; pans by sliding the rect, re-tiles on zoom settle
 export const Background = memo(
-  withRef<SVGSVGElement, BackgroundProps>(
-    "Diagram.Background",
-    function Background({ ref, ...rest }) {
-      const { variant = "dots", gap, steps, size, children, style, ...svgProps } = rest
-      const id = useId()
-      const { viewport, background }: Engine = useEngine("Diagram.Background")
-      const gridSize = useContext(GridSizeContext)
-      useRef(false) // a development-only check whose body was stripped from the bundle
-      const gridSteps = backgroundStepsOf(gap, steps, gridSize)
-      const hasCustomTile = children != null && children !== false
-      const layersRef = useRef<BackgroundLayer[]>([])
-      const container: HTMLElement | null = useSubscription(background.subscribe, background.get)
-      const applyViewport = (value: Viewport, retile: boolean) => {
-        gridSteps.forEach((step, index) => {
-          const layer = layersRef.current[index]
-          if (layer) {
-            applyBackgroundPattern(
-              layer,
-              backgroundPatternOf(step, value, variant, hasCustomTile),
-              retile,
-            )
-          }
-        })
-      }
-      const onViewport = useEffectEvent(applyViewport)
-      const lastZoom = useRef<number>(NaN)
-      useLayoutEffect(
-        () => {
-          if (!container) return
-          const unsubscribe = viewport.subscribe((value: Viewport) => {
-            const zoomChanged = value.zoom !== lastZoom.current
-            lastZoom.current = value.zoom
-            onViewport(value, zoomChanged)
-          })
-          const unsubscribeSettled = viewport.subscribeSettled((value: Viewport) =>
-            onViewport(value, true),
+  function Background({ ref, ...rest }: BackgroundProps & { ref?: Ref<SVGSVGElement> }) {
+    const { variant = "dots", gap, steps, size, children, style, ...svgProps } = rest
+    const id = useId()
+    const { viewport, background }: Engine = useEngine("Diagram.Background")
+    const gridSize = useContext(GridSizeContext)
+    useRef(false) // a development-only check whose body was stripped from the bundle
+    const gridSteps = backgroundStepsOf(gap, steps, gridSize)
+    const hasCustomTile = children != null && children !== false
+    const layersRef = useRef<BackgroundLayer[]>([])
+    const container: HTMLElement | null = useSubscription(background.subscribe, background.get)
+    const applyViewport = (value: Viewport, retile: boolean) => {
+      gridSteps.forEach((step, index) => {
+        const layer = layersRef.current[index]
+        if (layer) {
+          applyBackgroundPattern(
+            layer,
+            backgroundPatternOf(step, value, variant, hasCustomTile),
+            retile,
           )
-          return () => {
-            unsubscribe()
-            unsubscribeSettled()
-          }
-        },
-        // `onViewport` is an effect event (stable); the original listed only the viewport and the container.
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-        [viewport, container],
-      )
-      useLayoutEffect(() => {
-        if (!container) return
-        const value: Viewport = viewport.get()
-        lastZoom.current = value.zoom
-        onViewport(value, true)
+        }
       })
-      if (!container) return null
-      const current: Viewport = viewport.get()
-      const patternIdBase = `diagram-grid${id.replace(/[^\w-]/g, "")}`
-      layersRef.current.length = gridSteps.length
-      return createPortal(
-        <svg
-          ref={ref}
-          aria-hidden="true"
-          data-diagram-background={hasCustomTile ? "custom" : variant}
-          {...svgProps}
-          style={{
-            position: "absolute",
-            inset: 0,
-            width: "100%",
-            height: "100%",
-            display: "block",
-            overflow: "hidden",
-            pointerEvents: "none",
-            ...style,
-          }}
-        >
-          {gridSteps.map((step, index) => {
-            const pattern = backgroundPatternOf(step, current, variant, hasCustomTile)
-            const patternId = `${patternIdBase}-${index}`
-            const layer: BackgroundLayer = layersRef.current[index] ?? {
-              pattern: null,
-              content: null,
-              path: null,
-              rect: null,
-              sliding: false,
-            }
-            layersRef.current[index] = layer
-            return (
-              <g
-                key={index}
-                className={step.className}
-                data-diagram-background-step=""
-                data-gap={step.gap}
+    }
+    const onViewport = useEffectEvent(applyViewport)
+    const lastZoom = useRef<number>(NaN)
+    useLayoutEffect(
+      () => {
+        if (!container) return
+        const unsubscribe = viewport.subscribe((value: Viewport) => {
+          const zoomChanged = value.zoom !== lastZoom.current
+          lastZoom.current = value.zoom
+          onViewport(value, zoomChanged)
+        })
+        const unsubscribeSettled = viewport.subscribeSettled((value: Viewport) =>
+          onViewport(value, true),
+        )
+        return () => {
+          unsubscribe()
+          unsubscribeSettled()
+        }
+      },
+      // `onViewport` is an effect event (stable); the original listed only the viewport and the container.
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+      [viewport, container],
+    )
+    useLayoutEffect(() => {
+      if (!container) return
+      const value: Viewport = viewport.get()
+      lastZoom.current = value.zoom
+      onViewport(value, true)
+    })
+    if (!container) return null
+    const current: Viewport = viewport.get()
+    const patternIdBase = `diagram-grid${id.replace(/[^\w-]/g, "")}`
+    layersRef.current.length = gridSteps.length
+    return createPortal(
+      <svg
+        ref={ref}
+        aria-hidden="true"
+        data-diagram-background={hasCustomTile ? "custom" : variant}
+        {...svgProps}
+        style={{
+          position: "absolute",
+          inset: 0,
+          width: "100%",
+          height: "100%",
+          display: "block",
+          overflow: "hidden",
+          pointerEvents: "none",
+          ...style,
+        }}
+      >
+        {gridSteps.map((step, index) => {
+          const pattern = backgroundPatternOf(step, current, variant, hasCustomTile)
+          const patternId = `${patternIdBase}-${index}`
+          const layer: BackgroundLayer = layersRef.current[index] ?? {
+            pattern: null,
+            content: null,
+            path: null,
+            rect: null,
+            sliding: false,
+          }
+          layersRef.current[index] = layer
+          return (
+            <g
+              key={index}
+              className={step.className}
+              data-diagram-background-step=""
+              data-gap={step.gap}
+            >
+              <pattern
+                ref={(element) => {
+                  layer.pattern = element
+                }}
+                id={patternId}
+                patternUnits="userSpaceOnUse"
+                x={pattern.tile.x}
+                y={pattern.tile.y}
+                width={pattern.tile.size}
+                height={pattern.tile.size}
               >
-                <pattern
+                <g
                   ref={(element) => {
-                    layer.pattern = element
+                    layer.content = element
                   }}
-                  id={patternId}
-                  patternUnits="userSpaceOnUse"
-                  x={pattern.tile.x}
-                  y={pattern.tile.y}
-                  width={pattern.tile.size}
-                  height={pattern.tile.size}
+                  transform={pattern.content}
                 >
-                  <g
-                    ref={(element) => {
-                      layer.content = element
-                    }}
-                    transform={pattern.content}
-                  >
-                    {hasCustomTile && children}
-                    {!hasCustomTile && variant === "lines" && (
-                      <path
-                        ref={(element) => {
-                          layer.path = element
-                        }}
-                        d={pattern.d}
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth={step.size ?? size ?? 1}
-                      />
-                    )}
-                    {!hasCustomTile &&
-                      variant !== "lines" &&
-                      cellMarkOf(variant, step.size ?? size ?? 1)}
-                  </g>
-                </pattern>
-                <rect
-                  ref={(element) => {
-                    layer.rect = element
-                  }}
-                  width="100%"
-                  height="100%"
-                  fill={`url(#${patternId})`}
-                  opacity={pattern.opacity}
-                  visibility={pattern.opacity > 0 ? undefined : "hidden"}
-                />
-              </g>
-            )
-          })}
-        </svg>,
-        container,
-      )
-    },
-  ),
+                  {hasCustomTile && children}
+                  {!hasCustomTile && variant === "lines" && (
+                    <path
+                      ref={(element) => {
+                        layer.path = element
+                      }}
+                      d={pattern.d}
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth={step.size ?? size ?? 1}
+                    />
+                  )}
+                  {!hasCustomTile &&
+                    variant !== "lines" &&
+                    cellMarkOf(variant, step.size ?? size ?? 1)}
+                </g>
+              </pattern>
+              <rect
+                ref={(element) => {
+                  layer.rect = element
+                }}
+                width="100%"
+                height="100%"
+                fill={`url(#${patternId})`}
+                opacity={pattern.opacity}
+                visibility={pattern.opacity > 0 ? undefined : "hidden"}
+              />
+            </g>
+          )
+        })}
+      </svg>,
+      container,
+    )
+  },
   (previous, next) => findChangedProp(previous, next, ["gap", "steps"]) === null,
 )
+Background.displayName = "Diagram.Background"

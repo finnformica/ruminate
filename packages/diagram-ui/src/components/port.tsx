@@ -6,8 +6,8 @@ import {
   useRef,
   type ComponentPropsWithoutRef,
   type CSSProperties,
+  type Ref,
 } from "react"
-import { withRef } from "../compat/with-ref"
 import { ParentNodeContext, useEngine } from "../engine/contexts"
 import { memoComparator } from "../engine/memo-compare"
 import { useMergedRefs } from "../engine/react-utils"
@@ -48,7 +48,7 @@ interface PortRegistration {
 
 // The Diagram.Port component (memo, anchor-aware comparator): registers the port on its node, positions itself at the anchor, role=group aria-roledescription=port
 export const Port = memo(
-  withRef<HTMLDivElement, PortProps>("Diagram.Port", function Port({ ref, ...props }) {
+  function Port({ ref, ...props }: PortProps & { ref?: Ref<HTMLDivElement> }) {
     const { id, label, anchor, asChild = false, style, children, ...rest } = props
     const { store, culler } = useEngine("Diagram.Port")
     const nodeId = useContext(ParentNodeContext)
@@ -114,7 +114,7 @@ export const Port = memo(
         {children}
       </Component>
     )
-  }),
+  },
   memoComparator("Diagram.Port", ["anchor"]),
 )
 Port.displayName = "Diagram.Port"

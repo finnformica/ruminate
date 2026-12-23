@@ -7,12 +7,12 @@ import {
   useState,
   type ComponentPropsWithoutRef,
   type CSSProperties,
+  type Ref,
 } from "react"
 import { createPortal } from "react-dom"
 import { itemIdAt } from "./item-selectors"
 import { Slot, type AsChild } from "./slot"
-import { useEffectEvent } from "../compat/use-effect-event"
-import { withRef } from "../compat/with-ref"
+import { useEffectEvent } from "react"
 import { onEscapeCapture } from "../editor/editor-dom-utils"
 import { rectBetweenPoints } from "../editor/editor"
 import { EditorContext, InsideViewportContext, useEngine } from "../engine/contexts"
@@ -441,110 +441,108 @@ const createDrawLayerRegistry = (): DrawLayerRegistry => ({
   previews: new Set(),
 })
 // Diagram.DrawLayer: an element over the whole viewport (portalled into the overlay layer) whose presses draw instead of selecting or panning, reporting the gesture through onDrawStart/Move/End/Cancel; renders nothing outside an enabled Editor.
-export const DrawLayer = withRef<HTMLDivElement, DrawLayerProps>(
-  DRAW_LAYER_NAME,
-  function DrawLayer({
-    asChild = false,
+export function DrawLayer({
+  asChild = false,
+  onDrawStart,
+  onDrawMove,
+  onDrawEnd,
+  onDrawCancel,
+  fromCenter,
+  drawOn = "anywhere",
+  style,
+  children,
+  ref,
+  ...rest
+}: DrawLayerProps & { ref?: Ref<HTMLDivElement> }) {
+  const engine = useEngine(DRAW_LAYER_NAME)
+  if (!useContext(InsideViewportContext))
+    throw Error(`[diagram-ui] ${DRAW_LAYER_NAME} must be rendered inside Diagram.Viewport.`)
+  const editor = useContext(EditorContext)
+  const editorEnabled = editor?.enabled === true
+  const overlay: HTMLElement | null = useSubscription(engine.overlay.subscribe, engine.overlay.get)
+  const host = editorEnabled ? overlay : null
+  const [layerElement, setLayerElement] = useState<HTMLElement | null>(null)
+  const mergedRef = useMergedRefs<HTMLDivElement>(ref, setLayerElement)
+  const [registry] = useState(createDrawLayerRegistry)
+  useDrawGesture(engine, host, layerElement, registry, {
     onDrawStart,
     onDrawMove,
     onDrawEnd,
     onDrawCancel,
     fromCenter,
-    drawOn = "anywhere",
-    style,
-    children,
-    ref,
-    ...rest
-  }) {
-    const engine = useEngine(DRAW_LAYER_NAME)
-    if (!useContext(InsideViewportContext))
-      throw Error(`[diagram-ui] ${DRAW_LAYER_NAME} must be rendered inside Diagram.Viewport.`)
-    const editor = useContext(EditorContext)
-    const editorEnabled = editor?.enabled === true
-    const overlay: HTMLElement | null = useSubscription(
-      engine.overlay.subscribe,
-      engine.overlay.get,
-    )
-    const host = editorEnabled ? overlay : null
-    const [layerElement, setLayerElement] = useState<HTMLElement | null>(null)
-    const mergedRef = useMergedRefs<HTMLDivElement>(ref, setLayerElement)
-    const [registry] = useState(createDrawLayerRegistry)
-    useDrawGesture(engine, host, layerElement, registry, {
-      onDrawStart,
-      onDrawMove,
-      onDrawEnd,
-      onDrawCancel,
-      fromCenter,
-      drawOn,
-    })
-    if (!host) return null
-    const layerStyle: CSSProperties = {
-      ...style,
-      position: "absolute",
-      inset: 0,
-      pointerEvents: "empty" === drawOn ? "none" : "auto",
-      touchAction: "none",
-    }
-    const Component = asChild ? Slot : "div"
-    return createPortal(
-      <DrawLayerContext.Provider value={registry}>
-        <Component ref={mergedRef} data-diagram-draw-layer="" {...rest} style={layerStyle}>
-          {children}
-        </Component>
-      </DrawLayerContext.Provider>,
-      host,
-    )
-  },
-)
+    drawOn,
+  })
+  if (!host) return null
+  const layerStyle: CSSProperties = {
+    ...style,
+    position: "absolute",
+    inset: 0,
+    pointerEvents: "empty" === drawOn ? "none" : "auto",
+    touchAction: "none",
+  }
+  const Component = asChild ? Slot : "div"
+  return createPortal(
+    <DrawLayerContext.Provider value={registry}>
+      <Component ref={mergedRef} data-diagram-draw-layer="" {...rest} style={layerStyle}>
+        {children}
+      </Component>
+    </DrawLayerContext.Provider>,
+    host,
+  )
+}
+DrawLayer.displayName = DRAW_LAYER_NAME
 // "Diagram.DrawPreview", the display name used in errors.
 const DRAW_PREVIEW_NAME = "Diagram.DrawPreview"
 // Diagram.DrawPreview: the shape being drawn, portalled into the content layer; registers with the enclosing DrawLayer, which positions it (hover: follows the pointer at its own size; drawing: the box; closed: hidden).
-export const DrawPreview = withRef<HTMLDivElement, DrawPreviewProps>(
-  DRAW_PREVIEW_NAME,
-  function DrawPreview({ asChild = false, style, ref, ...rest }) {
-    const engine = useEngine(DRAW_PREVIEW_NAME)
-    const registry = useContext(DrawLayerContext)
-    const contentElement: HTMLElement | null = useSubscription(
-      engine.content.subscribe,
-      engine.content.get,
-    )
-    const elementRef = useRef<HTMLDivElement>(null)
-    const mergedRef = useMergedRefs(ref, elementRef)
-    const styleWidth = style?.width
-    const styleHeight = style?.height
-    useLayoutEffect(() => {
-      const element = elementRef.current
-      if (!registry || !element) return
-      const entry: DrawPreviewEntry = {
-        element,
-        width: cssLength(styleWidth),
-        height: cssLength(styleHeight),
-      }
-      registry.previews.add(entry)
-      return () => {
-        registry.previews.delete(entry)
-      }
-    }, [registry, elementRef, styleWidth, styleHeight])
-    if (!registry || !contentElement) return null
-    const previewStyle: CSSProperties = {
-      ...style,
-      position: "absolute",
-      left: 0,
-      top: 0,
-      pointerEvents: "none",
-      display: "none",
+export function DrawPreview({
+  asChild = false,
+  style,
+  ref,
+  ...rest
+}: DrawPreviewProps & { ref?: Ref<HTMLDivElement> }) {
+  const engine = useEngine(DRAW_PREVIEW_NAME)
+  const registry = useContext(DrawLayerContext)
+  const contentElement: HTMLElement | null = useSubscription(
+    engine.content.subscribe,
+    engine.content.get,
+  )
+  const elementRef = useRef<HTMLDivElement>(null)
+  const mergedRef = useMergedRefs(ref, elementRef)
+  const styleWidth = style?.width
+  const styleHeight = style?.height
+  useLayoutEffect(() => {
+    const element = elementRef.current
+    if (!registry || !element) return
+    const entry: DrawPreviewEntry = {
+      element,
+      width: cssLength(styleWidth),
+      height: cssLength(styleHeight),
     }
-    const Component = asChild ? Slot : "div"
-    return createPortal(
-      <Component
-        ref={mergedRef}
-        data-diagram-draw-preview=""
-        data-state="closed"
-        aria-hidden
-        {...rest}
-        style={previewStyle}
-      />,
-      contentElement,
-    )
-  },
-)
+    registry.previews.add(entry)
+    return () => {
+      registry.previews.delete(entry)
+    }
+  }, [registry, elementRef, styleWidth, styleHeight])
+  if (!registry || !contentElement) return null
+  const previewStyle: CSSProperties = {
+    ...style,
+    position: "absolute",
+    left: 0,
+    top: 0,
+    pointerEvents: "none",
+    display: "none",
+  }
+  const Component = asChild ? Slot : "div"
+  return createPortal(
+    <Component
+      ref={mergedRef}
+      data-diagram-draw-preview=""
+      data-state="closed"
+      aria-hidden
+      {...rest}
+      style={previewStyle}
+    />,
+    contentElement,
+  )
+}
+DrawPreview.displayName = DRAW_PREVIEW_NAME

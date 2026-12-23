@@ -1,6 +1,11 @@
 // Ported from diagram-ui's docs-site bundle (module 25461). See README.md.
-import { createContext, useContext, type ComponentPropsWithoutRef, type CSSProperties } from "react"
-import { withRef } from "../compat/with-ref"
+import {
+  createContext,
+  useContext,
+  type ComponentPropsWithoutRef,
+  type CSSProperties,
+  type Ref,
+} from "react"
 import { EditorContext, ParentNodeContext } from "../engine/contexts"
 import type { ResizeHandlePosition } from "../types"
 import { Slot } from "./slot"
@@ -38,28 +43,32 @@ const RESIZE_HANDLE_POSITION_STYLES: Record<ResizeHandlePosition, CSSProperties>
 }
 
 // The Diagram.ResizeHandle component: an aria-hidden div with data-diagram-resize-handle and data-position, placed by RESIZE_HANDLE_POSITION_STYLES
-export const ResizeHandle = withRef<HTMLDivElement, ResizeHandleProps>(
-  "Diagram.ResizeHandle",
-  function ResizeHandle({ position, asChild = false, style, ref, ...rest }) {
-    // TODO(port): the bundle reads both contexts and discards the results; probably development-only checks whose bodies were stripped
-    useContext(EditorContext)
-    useContext(ParentNodeContext)
-    const insideSelectionBounds = useContext(InsideSelectionBoundsContext)
-    const Component = asChild ? Slot : "div"
-    return (
-      <Component
-        ref={ref}
-        aria-hidden
-        data-diagram-resize-handle=""
-        data-position={position}
-        {...rest}
-        style={{
-          position: "absolute",
-          ...RESIZE_HANDLE_POSITION_STYLES[position],
-          ...(insideSelectionBounds ? { pointerEvents: "auto" } : undefined),
-          ...style,
-        }}
-      />
-    )
-  },
-)
+export function ResizeHandle({
+  position,
+  asChild = false,
+  style,
+  ref,
+  ...rest
+}: ResizeHandleProps & { ref?: Ref<HTMLDivElement> }) {
+  // TODO(port): the bundle reads both contexts and discards the results; probably development-only checks whose bodies were stripped
+  useContext(EditorContext)
+  useContext(ParentNodeContext)
+  const insideSelectionBounds = useContext(InsideSelectionBoundsContext)
+  const Component = asChild ? Slot : "div"
+  return (
+    <Component
+      ref={ref}
+      aria-hidden
+      data-diagram-resize-handle=""
+      data-position={position}
+      {...rest}
+      style={{
+        position: "absolute",
+        ...RESIZE_HANDLE_POSITION_STYLES[position],
+        ...(insideSelectionBounds ? { pointerEvents: "auto" } : undefined),
+        ...style,
+      }}
+    />
+  )
+}
+ResizeHandle.displayName = "Diagram.ResizeHandle"

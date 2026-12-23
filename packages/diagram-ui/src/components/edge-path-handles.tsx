@@ -9,9 +9,9 @@ import {
   type MutableRefObject,
   type ReactNode,
   type RefObject,
+  type Ref,
 } from "react"
 import { createPortal } from "react-dom"
-import { withRef } from "../compat/with-ref"
 import {
   diagramPointerTracker,
   markItemPending,
@@ -610,7 +610,7 @@ function useAttachedHandlesView(
   engine: Engine,
   editor: PathEditEditor | null,
   view: EdgePathHandlesView,
-  elementRef: RefObject<HTMLDivElement>,
+  elementRef: RefObject<HTMLDivElement | null>,
   enabled: boolean,
 ) {
   const { edges } = engine
@@ -630,58 +630,61 @@ function useAttachedHandlesView(
 }
 
 // The portalled container over the edge: builds the handles view (settled route, anchors, placement outside React), installs the shared path-editing gesture (pointer claim, P/Tab/arrows/Delete, onEdgePathChange, announcements) once per editor, renders children(route)
-export const EdgePathHandles = withRef<HTMLDivElement, EdgePathHandlesProps>(
-  EDGE_PATH_HANDLES_NAME,
-  function EdgePathHandles({ children, style, ref, ...rest }) {
-    const edge = useEdgeContext(EDGE_PATH_HANDLES_NAME)
-    const engine = useEngine(EDGE_PATH_HANDLES_NAME)
-    const { edgeHandles, selection, focus, ends } = engine
-    const editor = useContext(EditorContext) as PathEditEditor | null
-    const elementRef = useRef<HTMLDivElement>(null)
-    const mergedRef = useMergedRefs(ref, elementRef)
-    const handlesLayer: HTMLElement | null = useSubscription(edgeHandles.subscribe, edgeHandles.get)
-    const enabled = !!handlesLayer && !!editor?.enabled && !!editor.editPath
-    const view = useMemo(() => createEdgePathHandlesView(engine, edge.id), [engine, edge.id])
-    const route = useSubscription(view.subscribe, view.route)
-    const editing = !!editor && editor.enabled && editor.editPath
-    useLayoutEffect(() => {
-      if (!editing || !editor) return
-      const users = editor.pathUsers
-      users.count++
-      if (users.count === 1) {
-        const gesture = createPathEditGesture(engine, editor)
-        engine.pathEdit.current = gesture.handle
-        users.cancel = gesture.cancel
-      }
-      return () => {
-        users.count--
-        if (users.count > 0) return
-        users.cancel?.()
-        users.cancel = null
-        engine.pathEdit.current = null
-      }
-    }, [engine, editor, editing])
-    useAttachedHandlesView(engine, editor, view, elementRef, enabled)
-    useMirroredEdgeState(selection, focus, ends, edge.id, elementRef, handlesLayer)
-    if (!handlesLayer) return null
-    const containerStyle: CSSProperties = { position: "absolute", left: 0, top: 0, ...style }
-    return createPortal(
-      <div
-        ref={mergedRef}
-        data-diagram-path-handles={edge.id}
-        data-selected={selection.isSelected(edge.id) ? "" : undefined}
-        data-focused={focus.getState(edge.id).focused ? "" : undefined}
-        aria-hidden
-        {...rest}
-        style={containerStyle}
-      >
-        {enabled && route ? (
-          <EdgePathHandlesContext.Provider value={view}>
-            {children(route)}
-          </EdgePathHandlesContext.Provider>
-        ) : null}
-      </div>,
-      handlesLayer,
-    )
-  },
-)
+export function EdgePathHandles({
+  children,
+  style,
+  ref,
+  ...rest
+}: EdgePathHandlesProps & { ref?: Ref<HTMLDivElement> }) {
+  const edge = useEdgeContext(EDGE_PATH_HANDLES_NAME)
+  const engine = useEngine(EDGE_PATH_HANDLES_NAME)
+  const { edgeHandles, selection, focus, ends } = engine
+  const editor = useContext(EditorContext) as PathEditEditor | null
+  const elementRef = useRef<HTMLDivElement>(null)
+  const mergedRef = useMergedRefs(ref, elementRef)
+  const handlesLayer: HTMLElement | null = useSubscription(edgeHandles.subscribe, edgeHandles.get)
+  const enabled = !!handlesLayer && !!editor?.enabled && !!editor.editPath
+  const view = useMemo(() => createEdgePathHandlesView(engine, edge.id), [engine, edge.id])
+  const route = useSubscription(view.subscribe, view.route)
+  const editing = !!editor && editor.enabled && editor.editPath
+  useLayoutEffect(() => {
+    if (!editing || !editor) return
+    const users = editor.pathUsers
+    users.count++
+    if (users.count === 1) {
+      const gesture = createPathEditGesture(engine, editor)
+      engine.pathEdit.current = gesture.handle
+      users.cancel = gesture.cancel
+    }
+    return () => {
+      users.count--
+      if (users.count > 0) return
+      users.cancel?.()
+      users.cancel = null
+      engine.pathEdit.current = null
+    }
+  }, [engine, editor, editing])
+  useAttachedHandlesView(engine, editor, view, elementRef, enabled)
+  useMirroredEdgeState(selection, focus, ends, edge.id, elementRef, handlesLayer)
+  if (!handlesLayer) return null
+  const containerStyle: CSSProperties = { position: "absolute", left: 0, top: 0, ...style }
+  return createPortal(
+    <div
+      ref={mergedRef}
+      data-diagram-path-handles={edge.id}
+      data-selected={selection.isSelected(edge.id) ? "" : undefined}
+      data-focused={focus.getState(edge.id).focused ? "" : undefined}
+      aria-hidden
+      {...rest}
+      style={containerStyle}
+    >
+      {enabled && route ? (
+        <EdgePathHandlesContext.Provider value={view}>
+          {children(route)}
+        </EdgePathHandlesContext.Provider>
+      ) : null}
+    </div>,
+    handlesLayer,
+  )
+}
+EdgePathHandles.displayName = EDGE_PATH_HANDLES_NAME

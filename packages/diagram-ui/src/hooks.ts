@@ -1,6 +1,6 @@
 // Ported from diagram-ui's docs-site bundle (module 18700). See README.md.
 import { useCallback, useContext, useLayoutEffect, useRef, useSyncExternalStore } from "react"
-import { useEffectEvent } from "./compat/use-effect-event"
+import { useEffectEvent } from "react"
 import { EngineContext } from "./engine/contexts"
 import type { Engine } from "./engine/types"
 import type { EdgeId, ItemId, NodeId, ResolvedEnd, Viewport } from "./types"

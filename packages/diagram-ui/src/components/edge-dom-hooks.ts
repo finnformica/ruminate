@@ -55,7 +55,7 @@ export function useMirroredEdgeState(
   focus: Engine["focus"],
   ends: Engine["ends"],
   id: EdgeId,
-  elementRef: RefObject<Element>,
+  elementRef: RefObject<Element | null>,
   container: Element | null,
 ): void {
   useLayoutEffect(() => {

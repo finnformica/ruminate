@@ -10,12 +10,12 @@ import {
   type ComponentPropsWithoutRef,
   type CSSProperties,
   type RefObject,
+  type Ref,
 } from "react"
 import { transitionVarsOf } from "./edge-dom-hooks"
 import { useItemFocusAttrs, useItemSelectionAttrs } from "./item-state-attrs"
 import { lerpNumber, translateOf, useSweepPorts } from "./node-shared"
 import { Slot, type AsChild } from "./slot"
-import { withRef } from "../compat/with-ref"
 import {
   EditorContext,
   InsideNodesContext,
@@ -111,7 +111,7 @@ interface NodeLifecycleInput {
   label: string
   parentId: NodeId | undefined
   insets: Insets
-  element: RefObject<HTMLDivElement>
+  element: RefObject<HTMLDivElement | null>
   visible: boolean
   autoSized: boolean
   draggables: NodeIdRegistry | undefined
@@ -135,7 +135,7 @@ const HIDDEN_NODE_STYLE: CSSProperties = {
 
 // The Diagram.Node component (memo with a shape/insets-aware comparator): registers the node, keeps its DOM translate/size in step with motion and group offsets, culls, exposes role=group aria-roledescription=node
 export const Node = memo(
-  withRef<HTMLDivElement, NodeProps>("Diagram.Node", function Node({ ref, ...props }) {
+  function Node({ ref, ...props }: NodeProps & { ref?: Ref<HTMLDivElement> }) {
     const {
       id,
       label,
@@ -276,9 +276,10 @@ export const Node = memo(
         </ParentOffsetContext.Provider>
       </ParentNodeContext.Provider>
     )
-  }),
+  },
   memoComparator("Diagram.Node", ["shape", "insets"]),
 )
+Node.displayName = "Diagram.Node"
 
 // The Node's lifecycle (inlined by the minifier): registers it in the store, joins the editor's registries, measures an auto-sized node, writes its translate/size from the motion and groups stores, and animates prop changes with `transition`.
 function useNodeLifecycle(input: NodeLifecycleInput): void {

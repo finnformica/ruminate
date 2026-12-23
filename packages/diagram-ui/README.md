@@ -24,8 +24,9 @@ The API reference is the library's documentation at https://diagram-ui.claudiosc
   `lazy_0u28v4he1a5x5.js` (markers, shapes, transitions, modifiers, `useDelete`); the module ids
   are in the table below.
 - The React build the site shipped was `19.3.0-canary-89d7b2b4-20261123`. The library targets
-  React 19.2 and later; Ruminate is on React 18.3, so a few React 19 APIs are shimmed in
-  `src/compat/` (see below).
+  React 19.2 and later and the port uses the same React 19 APIs directly (`useEffectEvent`, `ref`
+  as a plain prop, `element.props.ref`, callback refs that return a cleanup); Ruminate is on
+  React 19.3.
 - Claudio Scotto gave Finn Formica his **personal permission** to port the bundle, because he has
   no time to release the package yet. **No licence is published** for diagram-ui, and this folder
   carries none: it is here under that personal permission only, and it is to be replaced by the
@@ -58,9 +59,7 @@ import { markers } from "diagram-ui/markers"
    and `packages/diagram-ui` from `knip.json` and the `lint` script if nothing else uses them).
 3. Run `npm install`, then `npm run build` and `npm test`.
 
-Ruminate imports only the names the docs publish, so the swap needs no code change. If React
-is still 18 at that time the published package will not run (it needs React 19.2); upgrade
-React first.
+Ruminate imports only the names the docs publish, so the swap needs no code change.
 
 ## Layout
 
@@ -82,7 +81,6 @@ src/
   transitions/          spring(), tween(), css()
   modifiers/            drag, resize and connect modifiers
   collisions/           pointerWithin, shapeIntersection, pointerOnEdge
-  compat/               React 18 shims for the React 19 APIs the bundle uses
   util/                 number guards
 ```
 
@@ -120,21 +118,13 @@ several original source files, so a module maps to several files here, split by 
 The six facade modules 34906, 65389, 66577, 88023, 15611 and 75846 each re-export the index as
 the `Diagram` namespace for one docs page; they have no counterpart here.
 
-## React 19 APIs in the bundle, and how each is handled
+## React
 
-Ruminate is on React 18.3. The bundle uses these React 19 features; each has a small shim in
-`src/compat/` and nothing else changed:
-
-| In the bundle                                           | Where                                                                                                                         | Handling                                                                                                                                                                                         |
-| ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `useEffectEvent` (React 19.2)                           | 21 call sites: Background, Root, Viewport, the hooks, the handles, the toolbars, the help dialog, the minimap, the draw layer | `compat/use-effect-event.ts`: the latest callback in a ref, updated in a layout effect, behind one stable function. The one difference: the ref updates in `useLayoutEffect`, not during commit. |
-| `ref` as a plain prop (`function X({ ref, ...props })`) | every component with a DOM element (Viewport, Node, Edge, Port, Group, the handles, the toolbars, the minimap parts, ...)     | `compat/with-ref.ts`: `withRef(displayName, render)` wraps the body in `forwardRef` and puts the ref back into the props the body reads.                                                         |
-| `element.props.ref`                                     | the asChild `Slot`                                                                                                            | `compat/element-ref.ts`: reads `props.ref`, then `element.ref`.                                                                                                                                  |
-| A callback ref that returns a cleanup function          | ConnectHandle                                                                                                                 | Rewritten as a ref plus a layout effect with the same bodies.                                                                                                                                    |
-
-Not used by the bundle: `use()`, actions, `useOptimistic`, rendering a Context as a provider,
-`React.act`. The bundle's scheduling is all its own (requestAnimationFrame and timers), so no
-React 19 scheduler behaviour is relied on.
+The package targets React 19.2 and later, as the library does, and uses its React 19 APIs directly:
+`useEffectEvent` (21 sites), `ref` as a plain prop on every component (no `forwardRef`),
+`element.props.ref` in the asChild `Slot`, and callback refs that return a cleanup (`ConnectHandle`
+and `useMergedRefs`). Not used by the bundle: `use()`, actions, `useOptimistic`, rendering a Context
+as a provider. The bundle's scheduling is all its own (requestAnimationFrame and timers).
 
 ## What the docs describe that the bundle does not contain
 
@@ -184,9 +174,9 @@ imports the split left in `geometry/edge-geometry.ts`, `shapes/shape-outlines.ts
 
 ## Size
 
-The prettified chunk is 15,947 lines (287 KB minified). The port is 124 source files and
-29,369 lines of TypeScript under `src/` (comments and types included; 793 of them are `types.ts`,
-57 the compat shims), plus 161 lines of tests. The growth over the chunk is the unrolled minified
+The prettified chunk is 15,947 lines (287 KB minified). The port is 121 source files and
+29,324 lines of TypeScript under `src/` (comments and types included; 793 of them are `types.ts`),
+plus 161 lines of tests. The growth over the chunk is the unrolled minified
 idioms, the names, the types and the comments.
 
 ## Places the port is unsure about

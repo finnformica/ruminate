@@ -1,7 +1,6 @@
 // Ported from diagram-ui's docs-site bundle (module 1668). See README.md.
-import { useContext, useLayoutEffect, type ElementType } from "react"
+import { useContext, useLayoutEffect, type ElementType, type Ref } from "react"
 import { Slot, type AsChild } from "./slot"
-import { withRef } from "../compat/with-ref"
 import { heldGroupBounds, type HeldChangeOf } from "../editor/held-bounds"
 import { NO_OFFSET } from "../editor/node-drag-helpers"
 import { EditorContext, ParentNodeContext } from "../engine/contexts"
@@ -15,26 +14,28 @@ import type { NodeId, Point, Rect } from "../types"
 export interface DragHandleProps extends React.ComponentPropsWithoutRef<"div">, AsChild {}
 
 // Diagram.DragHandle: div that counts itself in the editor's handles map for its node
-export const DragHandle = withRef<HTMLDivElement, DragHandleProps>(
-  "Diagram.DragHandle",
-  function DragHandle({ asChild = false, ref, ...props }) {
-    const editor = useContext(EditorContext)
-    const nodeId: NodeId | undefined = useContext(ParentNodeContext)
-    const handles = editor?.handles
-    useLayoutEffect(() => {
-      if (handles && nodeId !== undefined) {
-        handles.set(nodeId, (handles.get(nodeId) ?? 0) + 1)
-        return () => {
-          const remaining = (handles.get(nodeId) ?? 1) - 1
-          if (remaining > 0) handles.set(nodeId, remaining)
-          else handles.delete(nodeId)
-        }
+export function DragHandle({
+  asChild = false,
+  ref,
+  ...props
+}: DragHandleProps & { ref?: Ref<HTMLDivElement> }) {
+  const editor = useContext(EditorContext)
+  const nodeId: NodeId | undefined = useContext(ParentNodeContext)
+  const handles = editor?.handles
+  useLayoutEffect(() => {
+    if (handles && nodeId !== undefined) {
+      handles.set(nodeId, (handles.get(nodeId) ?? 0) + 1)
+      return () => {
+        const remaining = (handles.get(nodeId) ?? 1) - 1
+        if (remaining > 0) handles.set(nodeId, remaining)
+        else handles.delete(nodeId)
       }
-    }, [handles, nodeId])
-    const Component: ElementType = asChild ? Slot : "div"
-    return <Component ref={ref} data-diagram-drag-handle="" {...props} />
-  },
-)
+    }
+  }, [handles, nodeId])
+  const Component: ElementType = asChild ? Slot : "div"
+  return <Component ref={ref} data-diagram-drag-handle="" {...props} />
+}
+DragHandle.displayName = "Diagram.DragHandle"
 
 // Offset of a group's held bounds from its absolute position (zero for non-groups)
 // TODO(port): belongs with `editor/node-drag-helpers.ts`, which imports it from here.
