@@ -64,11 +64,12 @@ const NOUN_LABELS: Record<FigureNoun, string> = {
   link: "Link",
   code: "Code block",
   board: "Board",
+  diagram: "Diagram",
 }
 
 /** The figures the frame knows by name: for the controls' labels and test
  * ids (`image-resize-left`, `link-toolbar`, `code-figure`, `board-figure`). */
-export type FigureNoun = "image" | "link" | "code" | "board"
+export type FigureNoun = "image" | "link" | "code" | "board" | "diagram"
 
 /**
  * The frame every figure block sits in — a picture (`image-figure.tsx`),

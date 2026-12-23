@@ -17,6 +17,7 @@ import { Route as AppRootSettingsRouteImport } from './routes/_appRoot.settings'
 import { Route as AppRootBoardsSplatRouteImport } from './routes/_appRoot.boards.$'
 import { Route as AppRootCalendarIndexRouteImport } from './routes/_appRoot.calendar.index'
 import { Route as AppRootCalendarSplatRouteImport } from './routes/_appRoot.calendar.$'
+import { Route as AppRootDiagramsSplatRouteImport } from './routes/_appRoot.diagrams.$'
 import { Route as AppRootInviteTokenRouteImport } from './routes/_appRoot.invite.$token'
 import { Route as AppRootNotesIndexRouteImport } from './routes/_appRoot.notes.index'
 import { Route as AppRootNotesSplatRouteImport } from './routes/_appRoot.notes_.$'
@@ -63,6 +64,11 @@ const AppRootCalendarIndexRoute = AppRootCalendarIndexRouteImport.update({
 const AppRootCalendarSplatRoute = AppRootCalendarSplatRouteImport.update({
   id: '/calendar/$',
   path: '/calendar/$',
+  getParentRoute: () => AppRootRoute,
+} as any)
+const AppRootDiagramsSplatRoute = AppRootDiagramsSplatRouteImport.update({
+  id: '/diagrams/$',
+  path: '/diagrams/$',
   getParentRoute: () => AppRootRoute,
 } as any)
 const AppRootInviteTokenRoute = AppRootInviteTokenRouteImport.update({
@@ -113,6 +119,7 @@ export interface FileRoutesByFullPath {
   '/settings': typeof AppRootSettingsRouteWithChildren
   '/boards/$': typeof AppRootBoardsSplatRoute
   '/calendar/$': typeof AppRootCalendarSplatRoute
+  '/diagrams/$': typeof AppRootDiagramsSplatRoute
   '/invite/$token': typeof AppRootInviteTokenRoute
   '/notes/$': typeof AppRootNotesSplatRoute
   '/settings/$page': typeof AppRootSettingsPageRoute
@@ -129,6 +136,7 @@ export interface FileRoutesByTo {
   '/': typeof AppRootIndexRoute
   '/boards/$': typeof AppRootBoardsSplatRoute
   '/calendar/$': typeof AppRootCalendarSplatRoute
+  '/diagrams/$': typeof AppRootDiagramsSplatRoute
   '/invite/$token': typeof AppRootInviteTokenRoute
   '/notes/$': typeof AppRootNotesSplatRoute
   '/settings/$page': typeof AppRootSettingsPageRoute
@@ -148,6 +156,7 @@ export interface FileRoutesById {
   '/_appRoot/': typeof AppRootIndexRoute
   '/_appRoot/boards/$': typeof AppRootBoardsSplatRoute
   '/_appRoot/calendar/$': typeof AppRootCalendarSplatRoute
+  '/_appRoot/diagrams/$': typeof AppRootDiagramsSplatRoute
   '/_appRoot/invite/$token': typeof AppRootInviteTokenRoute
   '/_appRoot/notes_/$': typeof AppRootNotesSplatRoute
   '/_appRoot/settings/$page': typeof AppRootSettingsPageRoute
@@ -167,6 +176,7 @@ export interface FileRouteTypes {
     | '/settings'
     | '/boards/$'
     | '/calendar/$'
+    | '/diagrams/$'
     | '/invite/$token'
     | '/notes/$'
     | '/settings/$page'
@@ -183,6 +193,7 @@ export interface FileRouteTypes {
     | '/'
     | '/boards/$'
     | '/calendar/$'
+    | '/diagrams/$'
     | '/invite/$token'
     | '/notes/$'
     | '/settings/$page'
@@ -201,6 +212,7 @@ export interface FileRouteTypes {
     | '/_appRoot/'
     | '/_appRoot/boards/$'
     | '/_appRoot/calendar/$'
+    | '/_appRoot/diagrams/$'
     | '/_appRoot/invite/$token'
     | '/_appRoot/notes_/$'
     | '/_appRoot/settings/$page'
@@ -272,6 +284,13 @@ declare module '@tanstack/react-router' {
       path: '/calendar/$'
       fullPath: '/calendar/$'
       preLoaderRoute: typeof AppRootCalendarSplatRouteImport
+      parentRoute: typeof AppRootRoute
+    }
+    '/_appRoot/diagrams/$': {
+      id: '/_appRoot/diagrams/$'
+      path: '/diagrams/$'
+      fullPath: '/diagrams/$'
+      preLoaderRoute: typeof AppRootDiagramsSplatRouteImport
       parentRoute: typeof AppRootRoute
     }
     '/_appRoot/invite/$token': {
@@ -354,6 +373,7 @@ interface AppRootRouteChildren {
   AppRootIndexRoute: typeof AppRootIndexRoute
   AppRootBoardsSplatRoute: typeof AppRootBoardsSplatRoute
   AppRootCalendarSplatRoute: typeof AppRootCalendarSplatRoute
+  AppRootDiagramsSplatRoute: typeof AppRootDiagramsSplatRoute
   AppRootInviteTokenRoute: typeof AppRootInviteTokenRoute
   AppRootNotesSplatRoute: typeof AppRootNotesSplatRoute
   AppRootTrackersSplatRoute: typeof AppRootTrackersSplatRoute
@@ -370,6 +390,7 @@ const AppRootRouteChildren: AppRootRouteChildren = {
   AppRootIndexRoute: AppRootIndexRoute,
   AppRootBoardsSplatRoute: AppRootBoardsSplatRoute,
   AppRootCalendarSplatRoute: AppRootCalendarSplatRoute,
+  AppRootDiagramsSplatRoute: AppRootDiagramsSplatRoute,
   AppRootInviteTokenRoute: AppRootInviteTokenRoute,
   AppRootNotesSplatRoute: AppRootNotesSplatRoute,
   AppRootTrackersSplatRoute: AppRootTrackersSplatRoute,

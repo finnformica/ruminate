@@ -7,7 +7,6 @@ import type { Block, BlockDoc } from "../../blocks/types"
 import { arrowOfTyped } from "../../blocks/arrows"
 import { linkifyPastedText, linkifyTypedAddress } from "../../blocks/link"
 import { leadingMarker } from "../../blocks/markers"
-import { defOf } from "../../blocks/registry"
 import type { BlockPatch } from "../../blocks/ops"
 import type { Occurrence } from "../../blocks/view"
 import type { CaretInput, Mode } from "../../blocks/commands"
@@ -169,6 +168,10 @@ export interface BlockEditorApi {
   requestImage?: (key: string) => void
   /** Expand an image block's picture (the lightbox). */
   openImage?: (id: string) => void
+  /** Open a diagram block's board on its own page to edit it
+   * (docs/whiteboard.md). Absent in a view that cannot edit, or a host with
+   * no page to open it on. */
+  openDiagram?: (id: string) => void
   /** Put a board at this row (the slash menu's "Link board",
    * docs/boards.md): one that exists, or a new one, as the picker decides —
    * with the row's text as the pick leaves it (the `/phrase` gone), written
@@ -568,9 +571,11 @@ export function BlockItem({
       else api.makeBlock?.(occurrence.key, result.action, result.text)
       return
     }
-    if (result.type !== undefined && !defOf(result.type).turnInto) {
-      // A row that is not a type change (an image asks for a file): the
-      // `/phrase` goes, and the picker decides what (if anything) is added.
+    if (result.type === "image") {
+      // Not a type change: an image asks for a file. The `/phrase` goes,
+      // and the picker decides what (if anything) is added. Any other type
+      // the slash menu offers outside "Turn into" (a diagram, which starts
+      // blank) is a type change like the rest.
       api.onBlockChange(block.id, { text: result.text }, "structural")
       api.requestImage?.(occurrence.key)
       return

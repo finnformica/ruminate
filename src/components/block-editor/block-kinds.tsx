@@ -13,6 +13,7 @@ import type { BlockEditorApi } from "./block-item"
 import { LinkCard } from "./link-card"
 import { CodeHighlight } from "./code-highlight"
 import { CodePanel } from "./code-panel"
+import { DiagramFigure } from "./diagram-figure"
 import { ImageFigure } from "./image-figure"
 import { QueryBlock, QueryText } from "./query-results"
 
@@ -340,6 +341,24 @@ export const BLOCK_KINDS: Readonly<Record<BlockType, BlockKind>> = {
     )),
   },
   query,
+  diagram: {
+    // No key: a figure, as a picture is.
+    slot: "none",
+    // The text is the caption, small and quiet beneath the board, as a
+    // picture's is.
+    typography: () => "text-sm leading-relaxed text-text-secondary",
+    placeholder: "Add a caption…",
+    // The board, drawn read-only, above its caption (`DiagramFigure`). An
+    // uncaptioned diagram drops the line until the row is edited.
+    wrap: figureWrap("diagram-block", (content, { block, occurrence, api, editing }) => (
+      <DiagramFigure
+        block={block}
+        occurrence={occurrence}
+        api={api}
+        caption={editing || block.text.trim() !== "" ? lineOf(content) : null}
+      />
+    )),
+  },
   link: {
     // No key, as a picture has none: the card starts at the text column.
     slot: "none",

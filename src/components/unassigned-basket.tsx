@@ -2,6 +2,7 @@ import { BlockNoteEditor } from "./block-editor/block-note-editor"
 import { Details } from "./ui/details"
 import { useBasketDoc } from "../hooks/note-doc"
 import { CORPUS_ROOT_ID } from "../data/graph"
+import { useOpenDiagram } from "../hooks/diagram"
 
 /**
  * The **Unassigned** basket (docs/graph-schema-v2.md, "Delete";
@@ -18,6 +19,7 @@ import { CORPUS_ROOT_ID } from "../data/graph"
  */
 export function UnassignedBasket() {
   const { doc, count, setDoc } = useBasketDoc()
+  const openDiagram = useOpenDiagram()
   if (count === 0) return null
   return (
     <div data-testid="unassigned-basket" className="mt-8 print:hidden">
@@ -31,6 +33,7 @@ export function UnassignedBasket() {
           noteTitle="Unassigned"
           starter={false}
           rowRemoval="delete"
+          onOpenDiagram={openDiagram}
         />
       </Details>
     </div>

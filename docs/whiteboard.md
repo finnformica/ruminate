@@ -1,12 +1,13 @@
 # The whiteboard
 
 `src/whiteboard/` is the sticky-notes whiteboard of diagram-ui's docs site, ported into Ruminate
-as a standalone component on the ported library (`packages/diagram-ui`, docs in its README). It
-is step 2 of three: step 1 was the library, step 3 puts the board into a note as a block. Nothing
-in the editor, the routes or the data layer knows about it yet.
+as a standalone component on the ported library (`packages/diagram-ui`, docs in its README). Step
+1 was the library, step 2 the component, step 3 the **diagram block** that puts a board in a note
+(below).
 
 ```tsx
-import { Whiteboard, type Board } from "../whiteboard"
+import { Whiteboard } from "../whiteboard/whiteboard"
+import type { Board } from "../whiteboard/model/types"
 
 ;<Whiteboard board={board} onChange={(next) => save(next)} standalone />
 ```
@@ -16,10 +17,50 @@ import { Whiteboard, type Board } from "../whiteboard"
 `standalone` draws the full board (the main menu, history and zoom bars, tools at the bottom);
 `false` draws the docs site's landing embed, with the tools in a corner.
 
+## The diagram block
+
+A block of type `diagram` (`src/blocks/registry.ts`) holds a board. **/diagram** or
+**/whiteboard** in the slash menu makes the row a diagram; it is not offered by Turn into, since a
+line of text has no board to become.
+
+- **Storage.** The whole board is ONE props key, `diagram`, whose value is
+  `{ "version": 1, "board": <Board> }` (`src/blocks/diagram.ts`). A save writes the key again:
+  one value change in the event log, as any block edit is. Nothing in the data layer knows the
+  type; the props validation takes any JSON value for a key no schema names.
+  - `board` is the whiteboard's own model (`src/whiteboard/model/types.ts`: `Board`, `Item`,
+    `Connector`, `Group`, below), never anything of diagram-ui's own. Its one type from the
+    library is `Point`, which is `{ x, y }`. So the swap of `packages/diagram-ui` for the
+    published package changes no stored data and needs no migration.
+  - `version` is the shape's schema version (`DIAGRAM_VERSION`). A later change to the shape
+    takes the next number and reads older values by theirs. A value with a version this build
+    does not know draws as a notice, has no Open, and is never saved over. A value that is not
+    a diagram's shape (no version, or a broken board) draws as blank.
+- **In the note.** A diagram is a figure (`src/blocks/figure.ts`): the frame, the `align` and
+  `size` handles and the caption (the block's text) are the ones a picture has. The board is
+  drawn live and read-only by `DiagramView` (`components/block-editor/diagram-view.tsx`): the
+  whiteboard's own `ItemNode`, `GroupNode` and `ConnectorEdge` in a `Diagram.Viewport` with no
+  `Diagram.Editor`, which is diagram-ui's read-only mode. It is fitted to the board when it mounts
+  (never past 100%), takes no pointer or focus (`inert`), and is drawn again when the board or
+  the panel's width changes. Its colours are the whiteboard's tokens, which follow the theme.
+- **Open.** The **Open** button in the panel's corner (it fades in on hover or on focus inside
+  the figure, and stays shown on a touch screen) goes to
+  `/diagrams/<id>` (`src/routes/_appRoot.diagrams.$.tsx`): the full `Whiteboard` under the page
+  header, as the "Whiteboard in Ruminate" story mounts it. The page reads the board once and
+  saves every change (`useSaveDiagram`, `src/hooks/diagram.ts`) as one `setProps` op, keeping the
+  block's other keys. Back returns to the note, whose render already shows the change. A host
+  passes `onOpenDiagram` to the editor (the note page, the Unassigned basket); without it, or in
+  a read-only view, there is no Open.
+- **Copy and paste.** Within Ruminate a paste links the block itself, read from the graph as it
+  is (`resolveBlockSubtrees`), so its board comes with it. Markdown and a foreign app get the
+  caption alone.
+
+Not built yet: a board stored one key per element (finer sync, smaller events), and a board
+that follows another device's save while it is open.
+
 ## The board
 
-The board is plain JSON: three arrays. This is the shape a Ruminate block will store in step 3,
-so a block's `props` can hold it as is.
+The board is plain JSON: three arrays. This is the shape a diagram block stores as the `board`
+of its `diagram` key.
 
 ```ts
 interface Board {
