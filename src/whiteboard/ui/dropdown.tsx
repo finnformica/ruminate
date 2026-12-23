@@ -126,7 +126,7 @@ export function MainMenu({ sections, onReturn, className }: MainMenuProps) {
               }
               run?.()
             }}
-            className={`${MENU_CONTENT} w-42`}
+            className={`${MENU_CONTENT} w-[10.5rem]`}
           >
             {open
               ? sections().map((section) => (
@@ -143,7 +143,7 @@ export function MainMenu({ sections, onReturn, className }: MainMenuProps) {
                         sideOffset={subOffset}
                         alignOffset={-5}
                         collisionPadding={8}
-                        className={`${MENU_CONTENT} w-62`}
+                        className={`${MENU_CONTENT} w-[15.5rem]`}
                       >
                         <MenuParts
                           parts={section.parts}

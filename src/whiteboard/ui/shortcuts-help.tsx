@@ -25,7 +25,7 @@ function Kbd({ className, ...props }: ComponentPropsWithoutRef<"kbd">) {
     <kbd
       data-slot="kbd"
       className={cx(
-        "pointer-events-none inline-flex h-5 w-fit min-w-5 items-center justify-center gap-1 rounded-sm bg-muted px-1 font-sans text-xs font-medium text-muted-foreground select-none",
+        "pointer-events-none inline-flex h-5 w-fit min-w-5 items-center justify-center gap-1 rounded-sm bg-muted px-1 font-sans text-[0.75rem]/4 font-medium text-muted-foreground select-none",
         "[&_svg:not([class*='size-'])]:size-3",
         "[[data-slot=tooltip-content]_&]:bg-background/20 [[data-slot=tooltip-content]_&]:text-background dark:[[data-slot=tooltip-content]_&]:bg-background/10",
         className,
@@ -58,7 +58,7 @@ function PopoverContent({
         align={align}
         sideOffset={sideOffset}
         className={cx(
-          "z-50 w-72 origin-(--radix-popover-content-transform-origin) rounded-md border bg-popover p-4 text-popover-foreground shadow-md outline-hidden data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95",
+          "z-50 w-72 origin-(--radix-popover-content-transform-origin) rounded-[0.375rem] border bg-popover p-4 text-popover-foreground shadow-md outline-hidden data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95",
           className,
         )}
         {...props}
@@ -76,7 +76,7 @@ function isEditable(target: EventTarget | null): boolean {
 }
 
 /** How far up the "?" button sits on a wide screen: beside an example's toolbar, or the page's (`u`, export `w`). */
-export const LEVELS = { example: "lg:bottom-9.75", page: "lg:bottom-7.75" } as const
+export const LEVELS = { example: "lg:bottom-[2.4375rem]", page: "lg:bottom-[1.9375rem]" } as const
 
 const OpenShortcutsContext = createContext<() => void>(() => {})
 
@@ -122,7 +122,7 @@ function KeyPart({ part }: { part: string }) {
   const chars = [...part]
   if (chars.length > 1 && chars.every((char) => ARROW.test(char)))
     return (
-      <span className="inline-flex gap-0.75">
+      <span className="inline-flex gap-[0.1875rem]">
         {chars.map((char) => (
           <span key={char}>{char}</span>
         ))}
@@ -131,7 +131,7 @@ function KeyPart({ part }: { part: string }) {
   if (Icon)
     return (
       <span>
-        <Icon aria-hidden="true" className="size-3.5" />
+        <Icon aria-hidden="true" className="size-[0.875rem]" />
         <span className="sr-only">{part}</span>
       </span>
     )
@@ -255,14 +255,14 @@ function ShortcutList({ titleId }: { titleId: string }) {
       }
   return (
     <>
-      <div className="sticky top-0 z-10 bg-popover px-4 pt-3.5 pb-1.5 after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-12 after:bg-linear-to-b after:from-popover after:to-transparent after:opacity-0 after:transition-opacity after:duration-150 group-data-scrolled/list:after:opacity-100 motion-reduce:after:transition-none">
+      <div className="sticky top-0 z-10 bg-popover px-4 pt-[0.875rem] pb-1.5 after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-12 after:bg-linear-to-b after:from-popover after:to-transparent after:opacity-0 after:transition-opacity after:duration-150 group-data-scrolled/list:after:opacity-100 motion-reduce:after:transition-none">
         <h2 id={titleId} className="text-ui font-medium">
           Keyboard shortcuts
         </h2>
         <div className="relative mt-2.5">
           <Search
             aria-hidden={true}
-            className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+            className="pointer-events-none absolute top-1/2 left-2.5 size-[0.875rem] -translate-y-1/2 text-muted-foreground"
           />
           <input
             type="search"
@@ -273,7 +273,7 @@ function ShortcutList({ titleId }: { titleId: string }) {
             aria-describedby={`${titleId}-count`}
             autoComplete="off"
             spellCheck={false}
-            className="h-8 w-full rounded-md border border-input bg-transparent pr-2.5 pl-8 text-ui outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50 [&::-webkit-search-cancel-button]:appearance-none"
+            className="h-8 w-full rounded-[0.375rem] border border-input bg-transparent pr-2.5 pl-8 text-ui outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50 [&::-webkit-search-cancel-button]:appearance-none"
           />
         </div>
         <p id={`${titleId}-count`} aria-live="polite" className="sr-only">
@@ -367,7 +367,7 @@ export function ShortcutsChrome({ children, level = LEVELS.example }: ShortcutsC
         <PopoverTrigger
           aria-label="Keyboard shortcuts"
           aria-keyshortcuts="?"
-          className={`absolute top-3.75 right-6 grid size-8 place-content-center rounded-full border border-landing-line-strong bg-landing-surface text-landing-text shadow-float outline-none hover:bg-landing-fill focus-visible:ring-2 focus-visible:ring-example-accent aria-expanded:bg-landing-fill lg:top-auto ${level} ${PRESS_SCALE}`}
+          className={`absolute top-[0.9375rem] right-6 grid size-8 place-content-center rounded-full border border-landing-line-strong bg-landing-surface text-landing-text shadow-float outline-none hover:bg-landing-fill focus-visible:ring-2 focus-visible:ring-example-accent aria-expanded:bg-landing-fill lg:top-auto ${level} ${PRESS_SCALE}`}
         >
           <QuestionMark aria-hidden={true} className="size-4" />
         </PopoverTrigger>
@@ -378,7 +378,7 @@ export function ShortcutsChrome({ children, level = LEVELS.example }: ShortcutsC
           collisionPadding={16}
           aria-labelledby={titleId}
           tabIndex={0}
-          className="group/list max-h-[min(--spacing(128),var(--radix-popover-content-available-height))] w-72 max-w-[calc(100vw-(--spacing(8)))] overflow-y-auto overscroll-contain rounded-xl p-0 focus-visible:ring-2 focus-visible:ring-ring font-landing shadow-float/16"
+          className="group/list max-h-[min(32rem,var(--radix-popover-content-available-height))] w-72 max-w-[calc(100vw-(2rem))] overflow-y-auto overscroll-contain rounded-xl p-0 focus-visible:ring-2 focus-visible:ring-ring font-landing shadow-float/16"
           onScroll={(event) =>
             event.currentTarget.toggleAttribute("data-scrolled", event.currentTarget.scrollTop > 0)
           }

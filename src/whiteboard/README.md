@@ -90,12 +90,18 @@ Two things about Ruminate's Tailwind setup needed care, both handled in `whitebo
   Declared plainly, Tailwind puts them on `:root`, where `--landing-*` is not set, and every
   landing colour and the accent resolve to nothing.
 - `tailwind.config.cjs` replaces Tailwind's colour, spacing, font-size, radius and line-height
-  scales with Ruminate's. The demo's classes come from the defaults, so the names it needs and
-  Ruminate lacks are added to the theme (`white`, `black`, `zinc-300`, `blue-300`, `text-xs`,
-  `rounded-xs`, `rounded-md`, and the spacing base for `bottom-7.75`, `left-15.5`, `w-62`), which
-  changes nothing the app already uses; and where a shared name resolves to a Ruminate value
-  (`rounded-xl`, `text-base`, `font-normal`, `leading-snug`), Ruminate's variable is set to
-  Tailwind's default under `.landing` only.
+  scales with Ruminate's, and the app relies on some default names generating no CSS at all
+  (`text-xs`, `bg-white`, `rounded-md`, spacing multiples outside its fixed scale). Adding those
+  names to the theme changed the app's own stories (the visual-regression job caught it), so the
+  whiteboard adds none of them. Instead its class strings spell those values out as arbitrary
+  values, which compile to the same CSS as the chunk's: `text-xs` → `text-[0.75rem]/4`,
+  `rounded-xs` → `rounded-[0.125rem]`, `rounded-md` → `rounded-[0.375rem]`, `bg-white/10` →
+  `bg-[#fff]/10`, `text-black` → `text-[#000]`, `text-zinc-300` and `selection:bg-blue-300` →
+  their oklch values, out-of-scale spacing (`bottom-7.75`, `left-15.5`, `w-62`, `px-4.5`,
+  `size-3.5`, …) → the rem value (`bottom-[1.9375rem]`), and `--spacing(n)` inside arbitrary
+  values → the rem value. These are the only places a class string differs from the chunk's.
+  Where a shared name resolves to a Ruminate value (`rounded-xl`, `text-base`, `font-normal`,
+  `leading-snug`), Ruminate's variable is set to Tailwind's default under `.landing` only.
 
 ## Behaviour not carried over
 

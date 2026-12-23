@@ -39,10 +39,10 @@ export const EXTENSION_CLASS =
   "[stroke-dasharray:4_4] stroke-board-blue stroke-1 [vector-effect:non-scaling-stroke]"
 /** A round white handle with a blue border (d8). */
 export const ROUND_HANDLE_CLASS =
-  "size-(--handle) rounded-full border-[length:calc(var(--handle)/6)] border-board-blue bg-white"
+  "size-(--handle) rounded-full border-[length:calc(var(--handle)/6)] border-board-blue bg-[#fff]"
 /** A segment handle of an elbow route: a pill across its axis (ed). */
 const SEGMENT_HANDLE_CLASS =
-  "pointer-events-auto rounded-full border-[length:calc(var(--handle)/6)] border-white bg-board-blue before:absolute before:-inset-[calc(var(--handle)*0.4)] before:rounded-full before:content-[''] in-data-connecting:invisible data-active:bg-board-blue-dark data-[axis=y]:h-[calc(var(--handle)*0.75)] data-[axis=y]:w-[calc(var(--handle)*1.5)] data-[axis=y]:cursor-ns-resize data-[axis=x]:w-[calc(var(--handle)*0.75)] data-[axis=x]:h-[calc(var(--handle)*1.5)] data-[axis=x]:cursor-ew-resize"
+  "pointer-events-auto rounded-full border-[length:calc(var(--handle)/6)] border-[#fff] bg-board-blue before:absolute before:-inset-[calc(var(--handle)*0.4)] before:rounded-full before:content-[''] in-data-connecting:invisible data-active:bg-board-blue-dark data-[axis=y]:h-[calc(var(--handle)*0.75)] data-[axis=y]:w-[calc(var(--handle)*1.5)] data-[axis=y]:cursor-ns-resize data-[axis=x]:w-[calc(var(--handle)*0.75)] data-[axis=x]:h-[calc(var(--handle)*1.5)] data-[axis=x]:cursor-ew-resize"
 
 /** Whether the viewport is mid-gesture: connecting, dragging, resizing or editing a path (eM). */
 export function isViewportBusy(viewport: Element | null): boolean {
@@ -258,7 +258,7 @@ function BendHandle({ id, label }: { id: string; label: LabelPlace }) {
             return arcPath(Math.abs(bend) < 0.03 ? 0 : bend)
           }}
           onRemove={() => arcPath(0)}
-          className="pointer-events-auto size-[calc(var(--handle)*0.85)] cursor-move rounded-full before:absolute before:-inset-[calc(var(--handle)*0.5)] before:rounded-full before:content-[''] border-[length:calc(var(--handle)/6)] border-white bg-board-blue in-data-connecting:invisible"
+          className="pointer-events-auto size-[calc(var(--handle)*0.85)] cursor-move rounded-full before:absolute before:-inset-[calc(var(--handle)*0.5)] before:rounded-full before:content-[''] border-[length:calc(var(--handle)/6)] border-[#fff] bg-board-blue in-data-connecting:invisible"
         />
       )}
     </Diagram.EdgePathHandles>

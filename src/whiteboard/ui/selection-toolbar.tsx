@@ -47,7 +47,7 @@ import { usePortalContainer } from "./portal-container"
 
 /** A button in the dark selection toolbar (ee). */
 const TOOLBAR_BUTTON =
-  "grid h-8 min-w-8 place-content-center rounded-md px-1.5 outline-none hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-[#9db8ff] aria-pressed:bg-white/18 [&>svg]:size-4"
+  "grid h-8 min-w-8 place-content-center rounded-[0.375rem] px-1.5 outline-none hover:bg-[#fff]/10 focus-visible:outline-2 focus-visible:outline-[#9db8ff] aria-pressed:bg-[#fff]/18 [&>svg]:size-4"
 
 /** The value every element shares under `pick`, or undefined when they differ (ef). */
 function sameValue<T, V>(items: readonly T[], pick: (item: T) => V): V | undefined {
@@ -69,7 +69,9 @@ const TEXT_ALIGN_LABEL = "Text alignment"
 
 /** A thin line between the toolbar's groups; hidden when it comes first (ej). */
 function ToolbarGap() {
-  return <Diagram.SelectionToolbar.Separator className="mx-0.5 h-5 w-px bg-white/15 first:hidden" />
+  return (
+    <Diagram.SelectionToolbar.Separator className="mx-0.5 h-5 w-px bg-[#fff]/15 first:hidden" />
+  )
 }
 
 /** What the connector menus write: the connector fields, and for a route also its reset. */
@@ -290,7 +292,7 @@ export function StyleToolbar({
                 <DropdownMenu.RadioItem
                   key={size}
                   value={size}
-                  className={`${MENU_ITEM} data-[state=checked]:bg-white/18`}
+                  className={`${MENU_ITEM} data-[state=checked]:bg-[#fff]/18`}
                   onSelect={() => {
                     const ids = [...textItems, ...labelled].map((entry) => entry.id)
                     if (connectorsOnly) updateConnectors(ids, { size })
@@ -439,7 +441,7 @@ function StyleMenu({
             back.current = null
           }}
           {...(text ? { "aria-label": name } : { title: name })}
-          className={`${TOOLBAR_BUTTON} grid-flow-col items-center gap-0.5 data-[state=open]:bg-white/18`}
+          className={`${TOOLBAR_BUTTON} grid-flow-col items-center gap-0.5 data-[state=open]:bg-[#fff]/18`}
         >
           {icon}
           {chevron ? (
@@ -482,7 +484,7 @@ function StyleMenu({
             }
             onClosed?.()
           }}
-          className="z-50 rounded-card border border-white/10 bg-inverse p-1 text-small text-inverse-foreground shadow-float/28"
+          className="z-50 rounded-card border border-[#fff]/10 bg-inverse p-1 text-small text-inverse-foreground shadow-float/28"
         >
           {children}
           <DropdownMenu.Arrow width={12} height={6} className="fill-inverse" />
@@ -556,7 +558,7 @@ function RadioRow<V extends string>({
           title={name}
           textValue={name}
           disabled={disabled}
-          className={`${TOOLBAR_BUTTON} cursor-default select-none data-disabled:pointer-events-none data-disabled:opacity-30 data-[state=checked]:bg-white/18`}
+          className={`${TOOLBAR_BUTTON} cursor-default select-none data-disabled:pointer-events-none data-disabled:opacity-30 data-[state=checked]:bg-[#fff]/18`}
           onSelect={(event) => {
             if (stay) event.preventDefault()
             onPick(option)
@@ -608,7 +610,7 @@ function ColourSwatch({ colours, strong = false }: { colours: Colour[]; strong?:
   const paint = (colour: Colour) => (strong ? COLOURS[colour].bar : COLOURS[colour].fill)
   return (
     <span
-      className="size-4 rounded-full border border-white/25"
+      className="size-4 rounded-full border border-[#fff]/25"
       style={{ background: `linear-gradient(135deg, ${paint(first)} 50%, ${paint(second)} 50%)` }}
     />
   )
@@ -674,7 +676,7 @@ function StrokeSwatch({
   const half = (d: string, colour: Colour) => (
     <>
       {colour === "black" || colour === "white" ? (
-        <path pathLength={30} d={d} strokeWidth={width + 1.25} className="stroke-white/45" />
+        <path pathLength={30} d={d} strokeWidth={width + 1.25} className="stroke-[#fff]/45" />
       ) : null}
       <path
         pathLength={30}
@@ -953,11 +955,11 @@ const KeyHint = ({ children }: { children: ReactNode }) => (
 
 /** A row of a dark menu (ey). */
 const MENU_ITEM =
-  "flex cursor-default items-center gap-2 rounded-md px-2 py-1.5 outline-none select-none data-highlighted:bg-white/10 data-disabled:opacity-40 [&>svg]:size-4"
+  "flex cursor-default items-center gap-2 rounded-[0.375rem] px-2 py-1.5 outline-none select-none data-highlighted:bg-[#fff]/10 data-disabled:opacity-40 [&>svg]:size-4"
 /** A horizontal rule between menu groups (ez). */
-const MENU_RULE = "mx-1 my-1 h-px bg-white/15"
+const MENU_RULE = "mx-1 my-1 h-px bg-[#fff]/15"
 /** A vertical bar between two radio rows (eA). */
-const MENU_BAR = "mx-0.5 h-5 w-px bg-white/15"
+const MENU_BAR = "mx-0.5 h-5 w-px bg-[#fff]/15"
 
 /** The align menu: six alignments, then the two distributions (eB). */
 function AlignMenu({
@@ -976,7 +978,10 @@ function AlignMenu({
       {(Object.keys(ALIGNS) as AlignEdge[]).map((edge) => (
         <Fragment key={edge}>
           {edge === "top" ? <DropdownMenu.Separator className={MENU_RULE} /> : null}
-          <DropdownMenu.Item className={`${MENU_ITEM} min-w-50`} onSelect={() => onAlign(edge)}>
+          <DropdownMenu.Item
+            className={`${MENU_ITEM} min-w-[12.5rem]`}
+            onSelect={() => onAlign(edge)}
+          >
             {ALIGN_ICONS[edge]}
             {ALIGNS[edge].name}
           </DropdownMenu.Item>

@@ -202,7 +202,7 @@ const DOTS = {
     },
   ],
   className:
-    "text-black opacity-16 dark:text-white dark:opacity-11 [&_circle]:[r:clamp(1px,calc(var(--diagram-zoom,1)*1px),4px)]",
+    "text-[#000] opacity-16 dark:text-[#fff] dark:opacity-11 [&_circle]:[r:clamp(1px,calc(var(--diagram-zoom,1)*1px),4px)]",
 }
 
 /** Subscribes to the system's reduced-motion preference (`bv`). */
@@ -1418,7 +1418,7 @@ export function WhiteboardEditor({
             onBoxStart={(event) => {
               if (tool !== "select") event.preventDefault()
             }}
-            className="rounded-xs border border-board-blue bg-board-blue/8"
+            className="rounded-[0.125rem] border border-board-blue bg-board-blue/8"
           />
           <Diagram.SelectionBounds
             className={`${HANDLE_VAR} outline-2 outline-solid outline-board-blue in-data-[tool=arrow]:hidden`}
@@ -1517,7 +1517,7 @@ export function WhiteboardEditor({
                   "--lift": LIFT,
                 } as CSSProperties
               }
-              className="z-40 data-[side=bottom]:mt-[calc(var(--dots)*var(--dot-clear))] data-[side=top]:-mt-(--lift) flex items-center gap-0.5 rounded-card border border-white/10 bg-inverse p-1 text-small text-inverse-foreground shadow-float/28"
+              className="z-40 data-[side=bottom]:mt-[calc(var(--dots)*var(--dot-clear))] data-[side=top]:-mt-(--lift) flex items-center gap-0.5 rounded-card border border-[#fff]/10 bg-inverse p-1 text-small text-inverse-foreground shadow-float/28"
             >
               <StyleToolbar
                 writing={editing ?? labelling}

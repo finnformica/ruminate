@@ -41,7 +41,7 @@ const STICKY_SHADOW = "shadow-[0_8px_16px_-8px_rgb(0_0_0/0.45),0_1px_2px_rgb(0_0
 /** The draw preview's frame per kind (c1). */
 const PREVIEW_CLASS: Record<ItemKind, string> = {
   frame: "rounded-xl",
-  sticky: `rounded-xs ${STICKY_SHADOW}`,
+  sticky: `rounded-[0.125rem] ${STICKY_SHADOW}`,
   rect: "",
   ellipse: "",
   diamond: "",
@@ -101,14 +101,14 @@ const CELL_GRID = "grid items-center-safe *:data-words:col-start-2 *:data-words:
 /** The layout of each kind's body (dt). */
 const BODY_CLASS: Record<ItemKind, string> = {
   frame: 'pointer-events-none rounded-xl data-[drag-over=""]:brightness-[0.97]',
-  sticky: `flex flex-col gap-2 rounded-xs p-3 ${STICKY_SHADOW}`,
-  rect: "grid items-center-safe rounded-lg px-4.5",
-  ellipse: "grid items-center-safe rounded-[50%] px-6.5",
+  sticky: `flex flex-col gap-2 rounded-[0.125rem] p-3 ${STICKY_SHADOW}`,
+  rect: "grid items-center-safe rounded-lg px-[1.125rem]",
+  ellipse: "grid items-center-safe rounded-[50%] px-[1.625rem]",
   diamond: "grid items-center-safe px-8",
   triangle: CELL_GRID,
   star: CELL_GRID,
   cylinder: CELL_GRID,
-  pill: "grid items-center-safe rounded-full px-6.5",
+  pill: "grid items-center-safe rounded-full px-[1.625rem]",
   heart: CELL_GRID,
   text: "flex items-start px-1.5 py-1 font-normal tracking-[-0.01em]",
 }
@@ -122,14 +122,14 @@ const ALIGN_CLASS: Record<TextAlign, string> = {
 
 /** The side columns that keep aligned text off a round outline (dw). */
 const ROUND_COLUMNS =
-  "grid-cols-[max(0px,calc(14.5%-(--spacing(4.5))))_minmax(0,1fr)_max(0px,calc(14.5%-(--spacing(4.5))))] *:data-words:col-start-2"
+  "grid-cols-[max(0px,calc(14.5%-(1.125rem)))_minmax(0,1fr)_max(0px,calc(14.5%-(1.125rem)))] *:data-words:col-start-2"
 
 /** The side columns per kind whose text aligns left or right (dx). */
 const ALIGNED_COLUMNS: Partial<Record<ItemKind, string>> = {
   ellipse: ROUND_COLUMNS,
   pill: ROUND_COLUMNS,
   diamond:
-    "grid-cols-[max(0px,calc(25%-(--spacing(4))))_minmax(0,1fr)_max(0px,calc(25%-(--spacing(4))))] *:data-words:col-start-2",
+    "grid-cols-[max(0px,calc(25%-(1rem)))_minmax(0,1fr)_max(0px,calc(25%-(1rem)))] *:data-words:col-start-2",
 }
 
 /** A group that can be worked with: its hover, selection and focus outlines (dA). */
@@ -410,7 +410,7 @@ function ItemText({ item, editing, onSave, onDone, placeholder = false }: ItemTe
         }}
         wrap={item.fit === "both" ? "off" : undefined}
         placeholder={item.kind === "text" ? "Add text" : undefined}
-        className={`relative resize-none bg-transparent leading-snug outline-none placeholder:text-current placeholder:opacity-45 ${item.fit === "both" ? "min-w-8" : "w-full"} ${item.kind === "sticky" ? "flex-1" : "field-sizing-content"} ${isShapeKind(item.kind) ? "bg-[linear-gradient(var(--ink)_var(--room),var(--landing-muted)_0)] bg-clip-text text-transparent caret-board-blue selection:bg-blue-300 selection:text-black" : ""} [text-align:inherit]`}
+        className={`relative resize-none bg-transparent leading-snug outline-none placeholder:text-current placeholder:opacity-45 ${item.fit === "both" ? "min-w-8" : "w-full"} ${item.kind === "sticky" ? "flex-1" : "field-sizing-content"} ${isShapeKind(item.kind) ? "bg-[linear-gradient(var(--ink)_var(--room),var(--landing-muted)_0)] bg-clip-text text-transparent caret-board-blue selection:bg-[oklch(80.9%_0.105_251.813)] selection:text-[#000]" : ""} [text-align:inherit]`}
         style={style}
       />
     )
@@ -583,7 +583,7 @@ function SnapDots({ kind }: { kind: ItemKind }) {
       key={`${x}-${y}`}
       aria-hidden="true"
       data-snap-dot=""
-      className="pointer-events-none absolute z-10 size-[calc(var(--handle)*0.75)] -translate-1/2 rounded-full border-[length:calc(var(--handle)/8)] border-board-blue bg-white opacity-0 transition-opacity duration-100 ease-(--landing-ease-out) motion-reduce:transition-none"
+      className="pointer-events-none absolute z-10 size-[calc(var(--handle)*0.75)] -translate-1/2 rounded-full border-[length:calc(var(--handle)/8)] border-board-blue bg-[#fff] opacity-0 transition-opacity duration-100 ease-(--landing-ease-out) motion-reduce:transition-none"
       style={{ left: `${100 * x}%`, top: `${100 * y}%` }}
     />
   ))
@@ -601,7 +601,7 @@ function ItemHandles({ id, kind }: { id: string; kind: ItemKind }) {
               key={position}
               fromAnchor={sidesOf(kind)[side]}
               data-dot={side}
-              className={`absolute ${position} size-(--handle) cursor-crosshair rounded-full border-[length:calc(var(--handle)/6)] border-white bg-board-blue-light before:absolute before:-inset-2 before:rounded-full before:content-[''] transition-[scale,background-color] duration-150 ease-(--landing-ease-out) [@media(hover:hover)_and_(pointer:fine)]:hover:scale-125 [@media(hover:hover)_and_(pointer:fine)]:hover:bg-board-blue motion-reduce:hover:scale-100 in-data-[tool=arrow]:hidden`}
+              className={`absolute ${position} size-(--handle) cursor-crosshair rounded-full border-[length:calc(var(--handle)/6)] border-[#fff] bg-board-blue-light before:absolute before:-inset-2 before:rounded-full before:content-[''] transition-[scale,background-color] duration-150 ease-(--landing-ease-out) [@media(hover:hover)_and_(pointer:fine)]:hover:scale-125 [@media(hover:hover)_and_(pointer:fine)]:hover:bg-board-blue motion-reduce:hover:scale-100 in-data-[tool=arrow]:hidden`}
             />
           ))
         : null}
@@ -625,7 +625,7 @@ function TextHandles({ id }: { id: string }) {
           key={`${side}-square`}
           position={side}
           style={{ top: "50%", bottom: "auto", translate: "-50% -50%", zIndex: 1 }}
-          className={`${SELECT_TOOL_ONLY} pointer-events-auto size-(--handle) cursor-ew-resize rounded-[calc(var(--handle)/4)] border-[length:calc(var(--handle)/6)] border-board-blue bg-white`}
+          className={`${SELECT_TOOL_ONLY} pointer-events-auto size-(--handle) cursor-ew-resize rounded-[calc(var(--handle)/4)] border-[length:calc(var(--handle)/6)] border-board-blue bg-[#fff]`}
         />
       ))}
     </>
@@ -652,7 +652,7 @@ export function AllHandles() {
         <Diagram.ResizeHandle
           key={corner}
           position={corner}
-          className={`${CORNER_CURSORS[index]} ${SELECT_TOOL_ONLY} pointer-events-auto size-(--handle) rounded-[calc(var(--handle)/4)] border-[length:calc(var(--handle)/6)] border-board-blue bg-white`}
+          className={`${CORNER_CURSORS[index]} ${SELECT_TOOL_ONLY} pointer-events-auto size-(--handle) rounded-[calc(var(--handle)/4)] border-[length:calc(var(--handle)/6)] border-board-blue bg-[#fff]`}
         />
       ))}
     </>

@@ -48,7 +48,7 @@ function TooltipContent({
         data-slot="tooltip-content"
         sideOffset={sideOffset}
         className={cx(
-          "z-50 flex w-fit items-center gap-2 rounded-md bg-inverse px-2.5 py-1.5 text-xs text-balance text-inverse-foreground shadow-[0_4px_12px_rgb(0_0_0/0.2)]",
+          "z-50 flex w-fit items-center gap-2 rounded-[0.375rem] bg-inverse px-2.5 py-1.5 text-[0.75rem]/4 text-balance text-inverse-foreground shadow-[0_4px_12px_rgb(0_0_0/0.2)]",
           className,
         )}
         {...props}
@@ -66,7 +66,7 @@ function Kbd({ className, ...props }: ComponentPropsWithoutRef<"kbd">) {
     <kbd
       data-slot="kbd"
       className={cx(
-        "inline-flex h-5 min-w-5 items-center justify-center rounded-sm bg-white/12 px-1 font-sans text-label font-medium text-zinc-300",
+        "inline-flex h-5 min-w-5 items-center justify-center rounded-sm bg-[#fff]/12 px-1 font-sans text-label font-medium text-[oklch(87.1%_0.006_286.286)]",
         className,
       )}
       {...props}
@@ -78,9 +78,9 @@ function Kbd({ className, ...props }: ComponentPropsWithoutRef<"kbd">) {
 
 /** Where a tools toolbar sits: the page's corner, or the bottom middle (`am`). */
 const PLACEMENTS = {
-  corner: `top-2 ${RIGHT_OF_MENU} max-w-[calc(100%-(--spacing(20)))] lg:top-auto lg:bottom-8`,
+  corner: `top-2 ${RIGHT_OF_MENU} max-w-[calc(100%-(5rem))] lg:top-auto lg:bottom-8`,
   bottom:
-    "bottom-6 left-1/2 max-w-[calc(100%-(--spacing(8)))] -translate-x-1/2 max-sm:max-w-[calc(100%-(--spacing(4)))] max-sm:gap-px",
+    "bottom-6 left-1/2 max-w-[calc(100%-(2rem))] -translate-x-1/2 max-sm:max-w-[calc(100%-(1rem))] max-sm:gap-px",
 } as const
 
 export type ToolbarPlacement = keyof typeof PLACEMENTS
@@ -98,7 +98,7 @@ const TOOLBAR = `absolute flex items-center max-lg:overflow-x-auto max-lg:[scrol
 const BUTTON_BASE = `text-landing-text outline-none hover:bg-landing-text/8 focus-visible:ring-2 focus-visible:ring-example-accent aria-disabled:text-landing-muted aria-disabled:hover:bg-transparent ${PRESS_SCALE}`
 
 /** A square icon button (`ar`, export `_`). */
-export const ICON_BUTTON = `grid size-8 shrink-0 place-content-center rounded-lg ${BUTTON_BASE} aria-pressed:bg-example-accent aria-pressed:text-landing-canvas [&>svg]:size-4.5`
+export const ICON_BUTTON = `grid size-8 shrink-0 place-content-center rounded-lg ${BUTTON_BASE} aria-pressed:bg-example-accent aria-pressed:text-landing-canvas [&>svg]:size-[1.125rem]`
 
 /** A button with text (`as`, export `s`). */
 export const TEXT_BUTTON = `inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-ui ${BUTTON_BASE} [&>svg]:size-4`

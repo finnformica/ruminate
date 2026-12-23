@@ -25,7 +25,7 @@ import {
 const ROUND_BUTTON = `grid h-full w-8 shrink-0 place-content-center rounded-full text-landing-text outline-none hover:bg-landing-fill focus-visible:ring-2 focus-visible:ring-example-accent aria-disabled:text-landing-muted aria-disabled:hover:bg-transparent aria-expanded:bg-landing-fill [&>svg]:size-4 ${PRESS_SCALE}`
 
 /** Where the history pill sits: top on a phone, the page level on a wide screen (`eS`). */
-const HISTORY_BAR = `top-3.75 lg:top-auto ${LEVELS.page}`
+const HISTORY_BAR = `top-[0.9375rem] lg:top-auto ${LEVELS.page}`
 
 /** The zoom buttons, hidden on the narrowest screens (`eU`). */
 const ZOOM_BUTTON = `${ICON_BUTTON} max-[389px]:hidden`
@@ -74,7 +74,7 @@ export function ViewBar<T>({ history }: { history: History<T> }) {
         <HistoryButtons history={history} className={ROUND_BUTTON} />
       </Diagram.Toolbar>
       <div
-        className={`absolute top-2 left-15.5 flex w-max flex-col lg:top-auto lg:bottom-6 lg:left-6 lg:flex-col-reverse ${PANEL}`}
+        className={`absolute top-2 left-[3.875rem] flex w-max flex-col lg:top-auto lg:bottom-6 lg:left-6 lg:flex-col-reverse ${PANEL}`}
       >
         <Diagram.Toolbar aria-label="Zoom" className="flex items-center gap-1 p-1.5">
           <ToolButton
@@ -108,7 +108,7 @@ export function ViewBar<T>({ history }: { history: History<T> }) {
         <div
           id={mapId}
           hidden={!showMap}
-          className="h-35.25 w-full border-landing-line-strong p-1.5 contain-inline-size max-lg:border-t lg:border-b"
+          className="h-[8.8125rem] w-full border-landing-line-strong p-1.5 contain-inline-size max-lg:border-t lg:border-b"
         >
           {showMap ? (
             // LIBRARY GAP: packages/diagram-ui/src/components/minimap.tsx:318 exports
