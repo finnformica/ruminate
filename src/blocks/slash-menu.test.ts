@@ -110,6 +110,7 @@ describe("slashMenuItems", () => {
       "Quote",
       "Code",
       "Query",
+      "Diagram",
     ])
   })
 
@@ -214,6 +215,27 @@ describe("image option", () => {
     expect(labels(slashMenuItems("ima", NOW))).toEqual([])
     expect(labels(slashMenuItems("ima", NOW, { images: true }))).toEqual(["Image"])
     expect(labels(slashMenuItems("photo", NOW, { images: true }))).toEqual(["Image"])
+  })
+})
+
+describe("diagram option", () => {
+  const labels = (items: SlashItem[]) => items.map((item) => item.label)
+
+  test("answers to diagram and whiteboard, and nothing about boards", () => {
+    expect(labels(slashMenuItems("diagram", NOW))).toEqual(["Diagram"])
+    expect(labels(slashMenuItems("dia", NOW))).toEqual(["Diagram"])
+    expect(labels(slashMenuItems("whiteboard", NOW))).toEqual(["Diagram"])
+    expect(labels(slashMenuItems("board", NOW))).toEqual([])
+  })
+
+  test("a pick drops the /phrase and makes the row a diagram", () => {
+    const [item] = slashMenuItems("diagram", NOW)
+    expect(item).toEqual({ kind: "block", id: "block:diagram", label: "Diagram", type: "diagram" })
+    expect(applySlashItem("/diagram", { start: 0, query: "diagram" }, item)).toEqual({
+      text: "",
+      type: "diagram",
+      caret: 0,
+    })
   })
 })
 

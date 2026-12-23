@@ -156,6 +156,7 @@ export function BlockNoteEditor({
   focusTrail,
   landing,
   onOpenBeside,
+  onOpenDiagram,
   noteTitle,
   folds,
   onToggleCollapse,
@@ -224,6 +225,8 @@ export function BlockNoteEditor({
   landing?: string | null
   /** Open a block in the pane beside (`o`, docs/split-view.md). */
   onOpenBeside?: (id: string) => void
+  /** Open a diagram block's board on its own page (docs/whiteboard.md). */
+  onOpenDiagram?: (id: string) => void
   /** The note's title, shown as the breadcrumb's first crumb while focused. */
   noteTitle?: string
   /** Whether an editable doc always keeps a block to type into: an empty
@@ -535,6 +538,7 @@ export function BlockNoteEditor({
       onLinkPreview={onLinkPreview}
       onRequestBoard={ownNote ? onRequestBoard : undefined}
       onMakeBlock={canMake ? onMakeBlock : undefined}
+      onOpenDiagram={onOpenDiagram}
       onRequestLink={ownNote ? onRequestLink : undefined}
       // The starter is what keeps a block to type in; without it (the
       // basket) the last row may go, and the basket goes with it.

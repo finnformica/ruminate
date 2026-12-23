@@ -30,6 +30,7 @@ type BlockFamily =
   | "image"
   | "link"
   | "query"
+  | "diagram"
   | "note"
 
 interface SlashContext {
@@ -349,6 +350,23 @@ export const BLOCK_TYPE_DEFS: readonly BlockTypeDef[] = [
     splitsAs: "text",
     turnInto: true,
     search: { value: "query" },
+  },
+  // A diagram (docs/whiteboard.md): a figure whose board is the block's
+  // `diagram` prop, drawn in the row and edited on its own page. Its text
+  // is the caption. Made new from the slash menu, never turned into: a
+  // line of text has no board to become.
+  {
+    id: "diagram",
+    family: "diagram",
+    label: "Diagram",
+    keywords: ["diagram", "whiteboard"],
+    marker: "",
+    listItem: false,
+    marked: false,
+    splitsAs: "text",
+    turnInto: false,
+    slash: () => true,
+    search: { value: "diagram" },
   },
   // A board is a page of its own kind (docs/boards.md): in the `note`
   // family, so a board row is never turned into, never a search result,

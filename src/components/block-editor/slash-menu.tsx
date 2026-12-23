@@ -29,6 +29,8 @@ function blockGlyph(type: BlockType): string {
       return "❝"
     case "query":
       return "?"
+    case "diagram":
+      return "◇"
     default:
       return "Aa"
   }

@@ -468,6 +468,7 @@ export function BlockEditor({
   onRequestBoard,
   onMakeBlock,
   onRequestLink,
+  onOpenDiagram,
   onActivate,
   fixedRoots = false,
   listed = fixedRoots,
@@ -510,6 +511,12 @@ export function BlockEditor({
    * opens it for its name. Absent = the slash menu offers neither.
    */
   onMakeBlock?: (type: "board" | "tracker", parentId: string) => Block | null
+  /**
+   * Open a diagram block's board on its own page (docs/whiteboard.md).
+   * Absent = no page to open it on (a standalone editor): the figure offers
+   * no Open.
+   */
+  onOpenDiagram?: (id: string) => void
   /**
    * Link a block beneath the row, or the row's block beneath another, by
    * name (`LinkRequest`): open the palette as a picker and, downstream,
@@ -2579,6 +2586,7 @@ export function BlockEditor({
     openImage: (id) => setLightbox(id),
     requestBoard: onRequestBoard && !readOnly ? requestBoard : undefined,
     makeBlock: onMakeBlock && !readOnly ? makeBlock : undefined,
+    openDiagram: onOpenDiagram && !readOnly ? onOpenDiagram : undefined,
     linkToBlock: readOnly ? undefined : linkToBlock,
     updateLink: readOnly ? undefined : updateLink,
     linkToInline: readOnly ? undefined : linkToInline,

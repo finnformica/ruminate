@@ -53,6 +53,7 @@ import {
   tapAction,
 } from "../data/root-frame"
 import { useCoarsePointer } from "../hooks/coarse-pointer"
+import { useOpenDiagram } from "../hooks/diagram"
 import { FilterMenu, SortMenu } from "../components/view-controls"
 import { takeStoredFolds, useFoldRule, withFold, type Folds } from "../data/view-state"
 import { keyOf, type Direction } from "../blocks/view"
@@ -464,6 +465,7 @@ function NotePage({
   const filter = frame.filter ?? ""
   const sort = frame.sort ?? ""
   const navigate = Route.useNavigate()
+  const openDiagram = useOpenDiagram()
 
   // Global state
   const isSignedOut = useAtomValue(isSignedOutAtom)
@@ -1034,6 +1036,7 @@ function NotePage({
                   focusTrail={trail ?? undefined}
                   landing={landing}
                   onOpenBeside={onOpenBeside}
+                  onOpenDiagram={openDiagram}
                   noteTitle={isRoot ? ROOT_LABEL : (note?.displayName ?? "")}
                   context={context}
                   loading={loading}
