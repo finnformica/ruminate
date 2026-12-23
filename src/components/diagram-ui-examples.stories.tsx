@@ -1,15 +1,17 @@
 import type { Meta, StoryObj } from "@storybook/react"
 import { Diagram, useDelete, useDiagram, useSelection } from "diagram-ui"
-import type { NodeChange } from "diagram-ui"
+import type { Anchor, NodeChange } from "diagram-ui"
 import { markers } from "diagram-ui/markers"
-import { diamond } from "diagram-ui/shapes"
+import { diamond, roundedRect } from "diagram-ui/shapes"
 import { useState } from "react"
+import "./diagram-ui-examples.css"
 
 /**
- * Semi-complex diagrams on the ported diagram-ui package, in the app's own
- * colours (`bg-bg`, `text-text`, `border-border`), so the light and the dark
- * theme both show: the EFT test flow of Finn's feedback block, read-only and
- * editable, and a system design with groups and smoothStep edges.
+ * Semi-complex diagrams on the ported diagram-ui package, styled like the
+ * library's own Sticky notes demo (the whiteboard example on its home page):
+ * its dots canvas, its rect, diamond and frame kinds, its connectors, labels,
+ * selection ring, handles and style menu. The values are in
+ * diagram-ui-examples.css, read from the site's stylesheets and bundle.
  */
 const meta = {
   title: "Vendor/diagram-ui examples",
@@ -19,16 +21,106 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
-const frame = "h-[820px] w-full bg-bg text-sm text-text"
-const box =
-  "grid place-content-center rounded-sm border border-text bg-bg px-3 text-center leading-snug select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-9)] data-selected:ring-2 data-selected:ring-[var(--accent-9)] data-dragging:shadow-lg"
-const wire =
-  "text-text data-focused:text-[var(--accent-9)] data-selected:stroke-2 data-selected:text-[var(--accent-9)]"
-const tag = "rounded-xs bg-bg px-1 text-sm text-text"
+type Colour = "blue" | "violet" | "green" | "orange" | "yellow"
 
-// ---- EFT test flow: the flowchart of the feedback block, node for node and edge for edge
+/** The demo's dots: three steps of 16, 32 and 64, each fading in with the zoom. */
+function Dots() {
+  return (
+    <Diagram.Background
+      variant="dots"
+      steps={[
+        { gap: 16, fadeIn: [0.5, 0.6] },
+        { gap: 32, fadeIn: [0.25, 0.3] },
+        { gap: 64, fadeIn: [0, 0.1] },
+      ]}
+      className="dx-dots"
+    />
+  )
+}
 
 type Box = { id: string; text: string; x: number; y: number; width: number; height: number }
+
+/** The demo's shape node: an SVG outline in the palette colour behind the words. */
+function ShapeNode({
+  node,
+  kind,
+  colour = "blue",
+  editable = false,
+  children,
+}: {
+  node: Box
+  kind: "rect" | "diamond"
+  colour?: Colour
+  editable?: boolean
+  children?: React.ReactNode
+}) {
+  return (
+    <Diagram.Node
+      id={node.id}
+      label={node.text}
+      x={node.x}
+      y={node.y}
+      width={node.width}
+      height={node.height}
+      shape={kind === "diamond" ? diamond() : roundedRect(8)}
+      draggable={editable}
+      resizable={editable}
+      className={`dx-shape dx-shape-${kind} dx-${colour}`}
+    >
+      {kind === "rect" ? (
+        <svg aria-hidden className="dx-outline">
+          <rect width="100%" height="100%" rx={8} />
+        </svg>
+      ) : (
+        <svg aria-hidden className="dx-outline" viewBox="0 0 100 100" preserveAspectRatio="none">
+          <path d="M50 0L100 50L50 100L0 50Z" vectorEffect="non-scaling-stroke" />
+        </svg>
+      )}
+      <span className="dx-words">{node.text}</span>
+      {children}
+    </Diagram.Node>
+  )
+}
+
+type Wire = {
+  id: string
+  from: string
+  to: string
+  label?: string
+  at?: number
+  fromAnchor?: Anchor
+  toAnchor?: Anchor
+}
+
+/** The demo's connector: the text ink, 2px, a 12px arrow, a label on the line. */
+function Connectors({ edges, path = "straight" }: { edges: Wire[]; path?: "straight" | "elbow" }) {
+  return (
+    <Diagram.Edges>
+      {edges.map((e) => (
+        <Diagram.Edge
+          key={e.id}
+          id={e.id}
+          from={e.from}
+          to={e.to}
+          fromAnchor={e.fromAnchor}
+          toAnchor={e.toAnchor}
+          label={`Connector from ${e.from} to ${e.to}${e.label ? `, ${e.label}` : ""}`}
+          path={path === "elbow" ? { type: "smoothStep", radius: 12 } : "straight"}
+          markerEnd={markers.arrow({ size: 12 })}
+          className="dx-edge"
+        >
+          {e.label ? (
+            <Diagram.EdgeContent at={e.at ?? 0.5} className="dx-edge-content">
+              <Diagram.EdgeLabel className="dx-edge-label">{e.label}</Diagram.EdgeLabel>
+            </Diagram.EdgeContent>
+          ) : null}
+        </Diagram.Edge>
+      ))}
+    </Diagram.Edges>
+  )
+}
+
+// ---- EFT test flow: the flowchart of the feedback block, node for node and edge for edge
 
 const eftNodes: Box[] = [
   { id: "propose", text: "Propose update to requirement", x: 70, y: 55, width: 240, height: 120 },
@@ -55,8 +147,6 @@ const eftNodes: Box[] = [
   { id: "logs", text: "Logs, telemetry, teardown", x: 570, y: 755, width: 240, height: 120 },
 ]
 
-type Wire = { id: string; from: string; to: string; label?: string; at?: number }
-
 const eftEdges: Wire[] = [
   { id: "propose-implement", from: "propose", to: "implement", label: "Jira" },
   { id: "implement-run", from: "implement", to: "run", label: "Jira (Flow Test has info)" },
@@ -76,88 +166,19 @@ const eftEdges: Wire[] = [
   { id: "root-propose", from: "root", to: "propose", label: "Jira", at: 0.4 },
 ]
 
-function EftEdges({ edges }: { edges: Wire[] }) {
-  return (
-    <Diagram.Edges>
-      {edges.map((e) => (
-        <Diagram.Edge
-          key={e.id}
-          id={e.id}
-          from={e.from}
-          to={e.to}
-          label={e.label ?? `${e.from} to ${e.to}`}
-          path="straight"
-          markerEnd={markers.arrow({ size: 10 })}
-          className={wire}
-        >
-          {e.label ? (
-            <Diagram.EdgeContent at={e.at ?? 0.5}>
-              <Diagram.EdgeLabel className={tag}>{e.label}</Diagram.EdgeLabel>
-            </Diagram.EdgeContent>
-          ) : null}
-        </Diagram.Edge>
-      ))}
-    </Diagram.Edges>
-  )
-}
+const kindOf = (id: string) => (id === "passfail" ? "diamond" : "rect")
 
-/** The diamond's outline, drawn by hand: the shape only tells edges where the border is. */
-function DiamondOutline() {
-  return (
-    <svg className="pointer-events-none absolute inset-0 size-full overflow-visible" aria-hidden>
-      <polygon
-        points="50,0 100,50 50,100 0,50"
-        vectorEffect="non-scaling-stroke"
-        className="fill-bg stroke-text"
-        style={{ transform: "scale(1.6)", transformOrigin: "0 0" }}
-      />
-    </svg>
-  )
-}
-
-function EftNode({
-  node,
-  editable = false,
-  children,
-}: {
-  node: Box
-  editable?: boolean
-  children?: React.ReactNode
-}) {
-  const isDiamond = node.id === "passfail"
-  return (
-    <Diagram.Node
-      id={node.id}
-      label={node.text}
-      x={node.x}
-      y={node.y}
-      width={node.width}
-      height={node.height}
-      shape={isDiamond ? diamond() : undefined}
-      draggable={editable}
-      resizable={editable}
-      className={isDiamond ? `${box} border-0 bg-transparent` : box}
-    >
-      {isDiamond ? <DiamondOutline /> : null}
-      <span className="relative">{node.text}</span>
-      {children}
-    </Diagram.Node>
-  )
-}
-
-function Grid() {
-  return <Diagram.Background variant="lines" gap={20} className="text-border" />
-}
+const frame = "dx h-[820px] w-full"
 
 export const EftTestFlow: Story = {
   render: () => (
     <Diagram.Root>
       <Diagram.Viewport aria-label="EFT test flow" defaultViewport="fit" className={frame}>
-        <Grid />
-        <EftEdges edges={eftEdges} />
+        <Dots />
+        <Connectors edges={eftEdges} />
         <Diagram.Nodes>
           {eftNodes.map((node) => (
-            <EftNode key={node.id} node={node} />
+            <ShapeNode key={node.id} node={node} kind={kindOf(node.id)} />
           ))}
         </Diagram.Nodes>
       </Diagram.Viewport>
@@ -165,7 +186,7 @@ export const EftTestFlow: Story = {
   ),
 }
 
-// ---- The same flow, editable: drag, resize, select, a selection toolbar
+// ---- The same flow, editable: drag, resize, select, the demo's handles and style menu
 
 const CORNERS = ["top-left", "top-right", "bottom-right", "bottom-left"] as const
 
@@ -173,11 +194,7 @@ function Handles() {
   return (
     <>
       {CORNERS.map((position) => (
-        <Diagram.ResizeHandle
-          key={position}
-          position={position}
-          className="size-2.5 rounded-xs border border-[var(--accent-9)] bg-bg"
-        />
+        <Diagram.ResizeHandle key={position} position={position} className="dx-handle" />
       ))}
     </>
   )
@@ -187,9 +204,9 @@ function EditableNode({ node }: { node: Box }) {
   // Handles only when this node is the whole selection
   const only = useSelection((s) => s.ids.length === 1 && s.ids[0] === node.id)
   return (
-    <EftNode node={node} editable>
+    <ShapeNode node={node} kind={kindOf(node.id)} editable>
       {only ? <Handles /> : null}
-    </EftNode>
+    </ShapeNode>
   )
 }
 
@@ -204,21 +221,15 @@ function SelectionActions() {
   const diagram = useDiagram()
   const { remove } = useDelete()
   return (
-    <Diagram.SelectionToolbar.Root
-      aria-label="Selection actions"
-      className="flex gap-1 rounded-md border border-border bg-bg p-1 shadow-md"
-    >
+    <Diagram.SelectionToolbar.Root aria-label="Selection actions" className="dx-toolbar">
       <Diagram.SelectionToolbar.Button
-        className="rounded-sm px-2 py-1 text-sm hover:bg-bg-hover"
+        className="dx-toolbar-button"
         onClick={() => diagram.fitView()}
       >
         Fit
       </Diagram.SelectionToolbar.Button>
-      <Diagram.SelectionToolbar.Separator className="w-px bg-border" />
-      <Diagram.SelectionToolbar.Button
-        className="rounded-sm px-2 py-1 text-sm hover:bg-bg-hover"
-        onClick={() => remove()}
-      >
+      <Diagram.SelectionToolbar.Separator className="dx-toolbar-separator" />
+      <Diagram.SelectionToolbar.Button className="dx-toolbar-button" onClick={() => remove()}>
         Delete
       </Diagram.SelectionToolbar.Button>
     </Diagram.SelectionToolbar.Root>
@@ -246,14 +257,14 @@ function EditableEftFlow() {
           defaultViewport="fit"
           className={frame}
         >
-          <Grid />
-          <EftEdges edges={edges} />
+          <Dots />
+          <Connectors edges={edges} />
           <Diagram.Nodes>
             {nodes.map((node) => (
               <EditableNode key={node.id} node={node} />
             ))}
           </Diagram.Nodes>
-          <Diagram.SelectionBox className="border border-[var(--accent-9)] bg-[var(--accent-9)]/10" />
+          <Diagram.SelectionBox className="dx-selection-box" />
           <SelectionActions />
         </Diagram.Viewport>
       </Diagram.Editor>
@@ -265,15 +276,15 @@ export const EftTestFlowEditable: Story = {
   render: () => <EditableEftFlow />,
 }
 
-// ---- System design: groups, smoothStep edges, 14 nodes
+// ---- System design: the demo's frames around shape nodes, elbow connectors, 14 nodes
 
 type Service = { id: string; text: string; x: number; y: number; group: string }
 
-const groups = [
-  { id: "clients", text: "Clients" },
-  { id: "edge", text: "Edge" },
-  { id: "services", text: "Services" },
-  { id: "data", text: "Data" },
+const groups: { id: string; text: string; colour: Colour }[] = [
+  { id: "clients", text: "Clients", colour: "green" },
+  { id: "edge", text: "Edge", colour: "orange" },
+  { id: "services", text: "Services", colour: "blue" },
+  { id: "data", text: "Data", colour: "violet" },
 ]
 
 const services: Service[] = [
@@ -293,92 +304,93 @@ const services: Service[] = [
   { id: "monitor", text: "Monitoring", x: 340, y: 520, group: "" },
 ]
 
-const links: [string, string][] = [
-  ["web", "cdn"],
-  ["web", "gateway"],
-  ["mobile", "gateway"],
-  ["cli", "gateway"],
-  ["cdn", "blobs"],
-  ["gateway", "auth"],
-  ["gateway", "api"],
-  ["gateway", "search"],
-  ["api", "postgres"],
-  ["api", "redis"],
-  ["api", "queue"],
-  ["queue", "sync"],
-  ["sync", "postgres"],
-  ["sync", "search"],
-  ["auth", "redis"],
-  ["api", "monitor"],
-  ["sync", "monitor"],
+// The sides the connectors leave and enter by, so the elbows run in the gaps between the frames
+const LEFT: Anchor = { x: 0, y: 0.5 }
+const RIGHT: Anchor = { x: 1, y: 0.5 }
+const TOP: Anchor = { x: 0.5, y: 0 }
+const BOTTOM: Anchor = { x: 0.5, y: 1 }
+
+const sideways = (from: string, to: string): Wire => ({
+  id: `${from}-${to}`,
+  from,
+  to,
+  fromAnchor: RIGHT,
+  toAnchor: LEFT,
+})
+
+const links: Wire[] = [
+  sideways("web", "cdn"),
+  sideways("web", "gateway"),
+  sideways("mobile", "gateway"),
+  sideways("cli", "gateway"),
+  sideways("cdn", "blobs"),
+  sideways("gateway", "auth"),
+  sideways("gateway", "api"),
+  sideways("gateway", "search"),
+  sideways("api", "postgres"),
+  sideways("api", "redis"),
+  sideways("api", "queue"),
+  { id: "queue-sync", from: "queue", to: "sync", fromAnchor: LEFT, toAnchor: RIGHT },
+  sideways("sync", "postgres"),
+  { id: "sync-search", from: "sync", to: "search", fromAnchor: BOTTOM, toAnchor: TOP },
+  sideways("auth", "redis"),
+  { id: "api-monitor", from: "api", to: "monitor", fromAnchor: LEFT, toAnchor: TOP },
+  { id: "sync-monitor", from: "sync", to: "monitor", fromAnchor: LEFT, toAnchor: TOP },
 ]
 
-const card =
-  "grid h-[64px] w-[180px] place-content-center rounded-lg border border-border bg-bg-secondary px-3 text-center select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-9)] data-selected:ring-2 data-selected:ring-[var(--accent-9)]"
+const serviceBox = (s: Service): Box => ({ ...s, width: 180, height: 64 })
+
+/** A frame as the demo has it: a node behind its members (zIndex -1), its box the members' union plus 24px. */
+function frameOf(group: string): Box {
+  const members = services.filter((s) => s.group === group).map(serviceBox)
+  const pad = 24
+  const x = Math.min(...members.map((m) => m.x)) - pad
+  const y = Math.min(...members.map((m) => m.y)) - pad
+  const right = Math.max(...members.map((m) => m.x + m.width)) + pad
+  const bottom = Math.max(...members.map((m) => m.y + m.height)) + pad
+  return { id: group, text: group, x, y, width: right - x, height: bottom - y }
+}
 
 export const SystemDesign: Story = {
   render: () => (
     <Diagram.Root>
       <Diagram.Viewport aria-label="System design" defaultViewport="fit" className={frame}>
-        <Diagram.Background variant="dots" className="text-border" />
-        <Diagram.Edges>
-          {links.map(([from, to]) => (
-            <Diagram.Edge
-              key={`${from}-${to}`}
-              id={`${from}-${to}`}
-              from={from}
-              to={to}
-              path={{ type: "smoothStep", radius: 8 }}
-              markerEnd={markers.arrow()}
-              className="text-text-secondary data-focused:text-[var(--accent-9)] data-selected:stroke-2 data-selected:text-[var(--accent-9)]"
-            />
-          ))}
-        </Diagram.Edges>
+        <Dots />
+        <Connectors edges={links} path="elbow" />
         <Diagram.Nodes>
-          {groups.map((group) => (
-            <Diagram.Group
-              key={group.id}
-              id={group.id}
-              label={group.text}
-              padding={{ top: 44, right: 20, bottom: 20, left: 20 }}
-              className="rounded-xl border border-dashed border-text-secondary data-selected:border-solid data-selected:border-[var(--accent-9)]"
-            >
-              <span className="absolute top-3 left-5 font-semibold text-text-secondary">
-                {group.text}
-              </span>
-              {services
-                .filter((s) => s.group === group.id)
-                .map((s) => (
-                  <Diagram.Node
-                    key={s.id}
-                    id={s.id}
-                    label={s.text}
-                    x={s.x}
-                    y={s.y}
-                    width={180}
-                    height={64}
-                    className={card}
-                  >
-                    {s.text}
-                  </Diagram.Node>
-                ))}
-            </Diagram.Group>
-          ))}
+          {groups.map((group) => {
+            const box = frameOf(group.id)
+            return (
+              <Diagram.Node
+                key={group.id}
+                id={group.id}
+                label={group.text}
+                x={box.x}
+                y={box.y}
+                width={box.width}
+                height={box.height}
+                shape={roundedRect(12)}
+                zIndex={-1}
+                className={`dx-frame dx-${group.colour}`}
+              >
+                <span className="dx-frame-tab">{group.text}</span>
+                {services
+                  .filter((s) => s.group === group.id)
+                  .map((s) => (
+                    <ShapeNode
+                      key={s.id}
+                      node={{ ...serviceBox(s), x: s.x - box.x, y: s.y - box.y }}
+                      kind="rect"
+                      colour={group.colour}
+                    />
+                  ))}
+              </Diagram.Node>
+            )
+          })}
           {services
             .filter((s) => s.group === "")
             .map((s) => (
-              <Diagram.Node
-                key={s.id}
-                id={s.id}
-                label={s.text}
-                x={s.x}
-                y={s.y}
-                width={180}
-                height={64}
-                className={card}
-              >
-                {s.text}
-              </Diagram.Node>
+              <ShapeNode key={s.id} node={serviceBox(s)} kind="rect" colour="yellow" />
             ))}
         </Diagram.Nodes>
       </Diagram.Viewport>
