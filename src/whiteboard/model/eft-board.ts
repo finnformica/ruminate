@@ -184,7 +184,12 @@ export const EFT_BOARD: Board = {
       route: "straight",
     }),
     flow("c-alert", "alert", "done", { colour: "pink" }),
-    flow("c-fail", "passfail", "root", { label: "Fail", colour: "orange", weight: "medium" }),
+    flow("c-fail", "passfail", "root", {
+      label: "Fail",
+      colour: "orange",
+      weight: "medium",
+      labelAt: 0.28,
+    }),
     flow("c-other", "other", "root", {
       label: "Jira",
       colour: "orange",
