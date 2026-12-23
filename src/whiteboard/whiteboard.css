@@ -1,0 +1,144 @@
+/* The whiteboard's look: the docs site's tokens, as its compiled stylesheet
+ * (2wwsqzop1c25u.css, 2026-12-22) defines them, so the port draws exactly like
+ * the "Sticky notes" demo. The class strings in src/whiteboard are the chunk's
+ * own; this file gives Tailwind the theme names they use and carries the
+ * site's hand-written rules. Imported once from src/styles/index.css; the font
+ * (Geist, `@fontsource-variable/geist`) is imported by whiteboard.tsx.
+ *
+ * Ruminate's tailwind.config.cjs replaces Tailwind's colour, spacing, font-size,
+ * radius and line-height scales with its own, and the app relies on some default
+ * names (`text-xs`, `bg-white`) generating no CSS at all. So this file adds no
+ * default name to the theme: the whiteboard's class strings spell those values
+ * out as arbitrary values instead (README, Styling), and only names that are new
+ * to the app (`landing-*`, `board-*`, `inverse`, `text-ui`) are declared here.
+ * Under `.landing`, Ruminate's own variables are set to Tailwind's defaults
+ * where a shared name (`rounded-xl`, `text-base`) resolves to a Ruminate value. */
+
+/* Tokens that point at a variable the `.landing` scope sets: inlined into each
+ * utility (`background-color: var(--landing-surface)`), as the site's CSS has
+ * them, so they resolve on the element, not on :root. */
+@theme inline {
+  --color-landing-canvas: var(--landing-canvas);
+  --color-landing-surface: var(--landing-surface);
+  --color-landing-line: var(--landing-line);
+  --color-landing-line-strong: var(--landing-line-strong);
+  --color-landing-text: var(--landing-text);
+  --color-landing-muted: var(--landing-muted);
+  --color-landing-dot: var(--landing-dot);
+  --color-landing-success: var(--landing-success);
+  --color-landing-success-text: var(--landing-success-text);
+  --color-landing-fill: color-mix(in oklab, var(--landing-text) 6%, var(--landing-surface));
+  --color-example-accent: var(--example-accent);
+  --color-example-canvas: var(--example-canvas);
+  --color-tint: color-mix(in oklab, var(--tone) 14%, var(--landing-surface));
+  --color-tint-text: color-mix(in oklab, var(--tone) 78%, var(--landing-text));
+
+  /* The shortcut help's (shadcn) tokens, resolved from the landing palette. */
+  --color-popover: var(--landing-surface);
+  --color-popover-foreground: var(--landing-text);
+  --color-muted: color-mix(in oklab, var(--landing-text) 6%, var(--landing-surface));
+  --color-muted-foreground: var(--landing-muted);
+  --color-input: var(--landing-line-strong);
+  --color-ring: var(--landing-text);
+  --color-background: var(--landing-canvas);
+}
+
+@theme {
+  /* The board's own colours. */
+  --color-board-blue: #3b8df5;
+  --color-board-blue-light: #93c5fd;
+  --color-board-blue-dark: #1d6fe0;
+  --color-board-guide: #f24e1e;
+
+  /* The dark toolbar and its menus. */
+  --color-inverse: #1f1f23;
+  --color-inverse-foreground: #f4f4f5;
+  --color-inverse-muted: #a1a1aa;
+
+  --text-ui: 0.8125rem;
+  --text-small: 0.75rem;
+  --text-label: 0.6875rem;
+
+  --radius-card: 0.625rem;
+
+  --shadow-float: 0 8px 24px #0000001f;
+
+  --font-landing: "Geist Variable", Geist, ui-sans-serif, system-ui, sans-serif;
+
+  --animate-appear: landing-appear 0.2s var(--landing-ease-out) both;
+
+  @keyframes landing-appear {
+    0% {
+      opacity: 0;
+    }
+  }
+}
+
+/* The site's `motion-reduce` variant: the system preference, or the board's
+ * own "Reduce motion" setting (`data-reduce-motion` on the editor's wrapper). */
+@custom-variant motion-reduce {
+  @media (prefers-reduced-motion: reduce) {
+    @slot;
+  }
+  &:where(:root:has([data-reduce-motion]) *) {
+    @slot;
+  }
+}
+
+/* The `.landing` scope, as the site writes it. `light-dark()` follows the
+ * `color-scheme` Ruminate sets per theme (src/styles/variables.css). */
+.landing {
+  --landing-canvas: light-dark(#fbfbfa, #08090a);
+  --landing-surface: light-dark(#fff, #0f1012);
+  --landing-line: light-dark(#00000014, #ffffff14);
+  --landing-line-strong: light-dark(#00000024, #ffffff24);
+  --landing-text: light-dark(#101114, #f2f3f5);
+  --landing-muted: light-dark(#5f636b, #8b8f97);
+  --landing-signal: light-dark(#4253e0, #8a9bff);
+  --landing-dot: light-dark(#00000029, #ffffff1c);
+  --landing-success: light-dark(#16a34a, #5fd39a);
+  --landing-success-text: light-dark(#15803d, #5fd39a);
+  --landing-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --landing-ease-move: cubic-bezier(0.65, 0, 0.35, 1);
+  --landing-ease-swipe: cubic-bezier(0.76, 0, 0.24, 1);
+  --tone-blue: light-dark(#2f5fd0, #7ea2ff);
+  --tone-violet: light-dark(#7041d6, #b79cff);
+  --tone-green: light-dark(#18794e, #5fd39a);
+  --tone-amber: light-dark(#a35a00, #f5b14c);
+  --tone-rose: light-dark(#c0304f, #ff8aa0);
+  --tone-teal: light-dark(#0b7f74, #4fd1c0);
+  --tone-gray: light-dark(#5f636b, #a1a5ad);
+  --tone: var(--tone-gray);
+  background-color: var(--landing-canvas);
+  color: var(--landing-text);
+  font-family: var(--font-landing);
+
+  /* Ruminate's variables behind the shared class names, set to Tailwind's
+   * defaults inside the board: `rounded-sm/lg/xl`, `text-base`, `font-normal`. */
+  --border-radius-sm: 0.25rem;
+  --border-radius-lg: 0.5rem;
+  --border-radius-xl: 0.75rem;
+  --font-size-base: 1rem;
+  --font-weight-normal: 400;
+}
+
+/* Ruminate's `leading-snug` is 1.4; Tailwind's, which the demo's text uses, is 1.375. */
+.landing .leading-snug {
+  line-height: 1.375;
+}
+
+/* The example's frame: the canvas colour the dots sit on. */
+.landing-example {
+  --example-canvas: var(--landing-canvas);
+  background-color: var(--example-canvas);
+}
+
+/* The sticky-notes example's accent (the site's example registry). */
+.landing-example[data-example="whiteboard"] {
+  --example-accent: light-dark(#a16207, #f5d547);
+}
+
+/* The landing page fades its selection toolbar in late; the board shows it at once. */
+[data-landing-toolbar] {
+  transition: opacity 0.15s ease-out 0.9s;
+}
