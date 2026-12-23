@@ -278,7 +278,7 @@ function optionId(listboxId: string, index: number): string {
  * exactly as found when the picker closes.
  */
 export function useComboboxAria(
-  inputRef: React.RefObject<HTMLInputElement>,
+  inputRef: React.RefObject<HTMLInputElement | null>,
   {
     visible,
     listboxId,

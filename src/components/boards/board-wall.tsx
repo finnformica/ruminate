@@ -1,5 +1,5 @@
 import React from "react"
-import useResizeObserver from "use-resize-observer"
+import { useResizeObserver } from "use-resize-observer"
 import { imagePropsOf } from "../../blocks/image"
 import { cx } from "../../utils/cx"
 import type { BlockProps } from "../../blocks/types"

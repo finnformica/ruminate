@@ -41,13 +41,13 @@
  * docs/design-principles.md) — a palette item is a nav row, and the
  * highlight must read as "this one", not as hovered. In the palette the
  * pointer and the keyboard share the one highlight. */
-[cmdk-dialog] [cmdk-item][aria-selected] {
+[cmdk-dialog] [cmdk-item][aria-selected="true"] {
   @apply bg-bg-selected font-bold text-text-selected;
 }
 
 /* While the result rows have the keyboard (the block editor beneath the
  * items is focused), the editor's highlight is the one that moves; cmdk's
  * steps back to a quiet mark of where ↑ returns to. */
-[cmdk-dialog]:has([data-block-editor]:focus) [cmdk-item][aria-selected] {
+[cmdk-dialog]:has([data-block-editor]:focus) [cmdk-item][aria-selected="true"] {
   @apply bg-bg-secondary font-normal text-text;
 }

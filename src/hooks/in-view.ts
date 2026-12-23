@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from "react"
  * stays true where there is no observer (jsdom).
  */
 export function useInView<T extends Element>(): {
-  ref: React.RefObject<T>
+  ref: React.RefObject<T | null>
   inView: boolean
 } {
   const ref = useRef<T>(null)
@@ -77,7 +77,7 @@ export function useNearView<T extends Element>(
  */
 export function useStuck<T extends Element>(): {
   /** Goes on the sentinel: an empty element just before the sticky one. */
-  ref: React.RefObject<T>
+  ref: React.RefObject<T | null>
   stuck: boolean
 } {
   const ref = useRef<T>(null)

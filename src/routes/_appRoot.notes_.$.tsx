@@ -3,7 +3,7 @@ import { useAtomValue, useSetAtom, useStore } from "jotai"
 import React, { useEffect, useState } from "react"
 import { useHotkeys } from "react-hotkeys-hook"
 import { useMedia } from "react-use"
-import useResizeObserver from "use-resize-observer"
+import { useResizeObserver } from "use-resize-observer"
 import {
   LoadingIcon16,
   NoteIcon16,
