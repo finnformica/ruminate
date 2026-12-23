@@ -66,7 +66,7 @@ import {
   type Mode,
 } from "../../blocks/commands"
 import { resolveKey, type KeyLike } from "../../blocks/keymap"
-import { parse, parseWithLevels } from "../../blocks/parse"
+import { parseWithLevels } from "../../blocks/parse"
 import { lastBlockPath, sectionUnderHeadings } from "../../blocks/sections"
 import { blockLines } from "../../blocks/serialize"
 import {
@@ -269,7 +269,7 @@ function embeddedPasteFragment(
   doc: BlockDoc,
   /** The row pasted onto: the fragment lands as its block's first children. */
   targetKey: string,
-  resolveBlocks?: (ids: string[]) => Record<string, string | null>,
+  resolveBlocks?: (ids: string[]) => Record<string, BlockDoc | null>,
 ): BlockDoc | null {
   const target = idOfKey(targetKey)
   // Direct children of the insertion parent (the twin check's scope).
@@ -295,11 +295,8 @@ function embeddedPasteFragment(
     } else if (inDoc(block)) {
       sub = subtreeDoc(doc, block.id)
     } else {
-      const live = (resolved as Record<string, string | null>)[block.id] ?? null
-      sub = withoutDocBlocks(
-        live !== null ? parse(live) : clipboardBlocksToDocWithIds([block]),
-        doc,
-      )
+      const live = (resolved as Record<string, BlockDoc | null>)[block.id] ?? null
+      sub = withoutDocBlocks(live ?? clipboardBlocksToDocWithIds([block]), doc)
     }
     out = {
       props: null,
@@ -329,11 +326,11 @@ function withoutDocBlocks(sub: BlockDoc, doc: BlockDoc): BlockDoc {
 function linkFragment(
   id: string,
   doc: BlockDoc,
-  resolveBlocks?: (ids: string[]) => Record<string, string | null>,
+  resolveBlocks?: (ids: string[]) => Record<string, BlockDoc | null>,
 ): BlockDoc | null {
   if (id in doc.blocks) return subtreeDoc(doc, id)
   const live = resolveBlocks?.([id])[id] ?? null
-  return live === null ? null : withoutDocBlocks(parse(live), doc)
+  return live === null ? null : withoutDocBlocks(live, doc)
 }
 
 /** The subtree under `id` as this doc holds it, as a fragment rooted there. */
@@ -703,7 +700,7 @@ export function BlockEditor({
    * (Storybook, standalone usage) unknown-id pastes fall back to the
    * clipboard-embedded content, ids intact.
    */
-  resolveBlocks?: (ids: string[]) => Record<string, string | null>
+  resolveBlocks?: (ids: string[]) => Record<string, BlockDoc | null>
   /**
    * Developer-mode debug readouts (block ids beside rows, metadata beneath
    * them — `src/hooks/is-developer.ts`). Absent in ordinary use.

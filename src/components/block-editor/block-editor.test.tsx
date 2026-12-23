@@ -84,7 +84,7 @@ function Harness({
   focusRootId?: string | null
   refocusSignal?: number
   newRootSignal?: number
-  resolveBlocks?: (ids: string[]) => Record<string, string | null>
+  resolveBlocks?: (ids: string[]) => Record<string, BlockDoc | null>
   debug?: BlockDebugOptions
   parentCountOf?: (id: string) => number
   onDeleteEverywhere?: (ids: string[]) => void
@@ -850,8 +850,9 @@ describe("paste as link (Ruminate payload with ids)", () => {
   it("links unknown ids using their LIVE content from the resolver, ids preserved", () => {
     const formats = richClipboardFormats("- clipboard stale\n  id:: blk_xlink00000")
     const resolver = vi.fn(() => ({
-      blk_xlink00000:
+      blk_xlink00000: parse(
         "- live from store\n  id:: blk_xlink00000\n  - live child\n    id:: blk_xchild0000\n",
+      ),
     }))
     const { container, getByTestId } = render(<Harness initial={"A\nB"} resolveBlocks={resolver} />)
     paste(editorRoot(container), formats.plain, formats.html)
@@ -967,7 +968,7 @@ describe("paste as link (Ruminate payload with ids)", () => {
             id,
             // The live view of the pasted node contains P — linking it under
             // T closes a loop through P.
-            `- X live\n  id:: ${id}\n  - P again\n    id:: ${idP}\n`,
+            parse(`- X live\n  id:: ${id}\n  - P again\n    id:: ${idP}\n`),
           ]),
         )
       return (

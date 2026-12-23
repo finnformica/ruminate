@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest"
-import { parse } from "../blocks/parse"
 import { buildGraphSnapshot, docToGraph } from "../data/graph"
 import { resolveBlockSubtrees } from "./resolve-blocks"
 
@@ -28,16 +27,34 @@ const SNAPSHOT = graphOf({
 })
 
 describe("resolveBlockSubtrees", () => {
-  it("returns each id's whole live subtree as block markdown, ids intact", () => {
+  it("returns each id's whole live subtree as the graph holds it, ids intact", () => {
     const out = resolveBlockSubtrees(SNAPSHOT, ["blk_top0000000", "blk_bonly00000"])
-    expect(out["blk_top0000000"]).toBe(
-      "- top\n  id:: blk_top0000000\n  - inner\n    id:: blk_inner00000\n",
+    const top = out["blk_top0000000"]!
+    expect(top.rootBlockIds).toEqual(["blk_top0000000"])
+    expect(top.blocks["blk_top0000000"]).toMatchObject({ type: "ul", text: "top" })
+    expect(top.blocks["blk_top0000000"].children).toEqual(["blk_inner00000"])
+    expect(top.blocks["blk_inner00000"].text).toBe("inner")
+    expect(out["blk_bonly00000"]!.rootBlockIds).toEqual(["blk_bonly00000"])
+  })
+
+  it("keeps a block's type and props, which its markdown line would lose (a link block)", () => {
+    const props = { url: "https://example.com", description: "A page" }
+    const snapshot = buildGraphSnapshot(
+      [
+        {
+          id: "blk_link000000",
+          type: "link",
+          text: "Example",
+          props: JSON.stringify(props),
+          updated_at: 1,
+        },
+      ],
+      [],
     )
-    expect(out["blk_bonly00000"]).toBe("- b only\n  id:: blk_bonly00000\n")
-    // Round-trip: parse rebuilds the subtree under the original ids.
-    const doc = parse(out["blk_top0000000"] as string)
-    expect(doc.rootBlockIds).toEqual(["blk_top0000000"])
-    expect(doc.blocks["blk_top0000000"].children).toEqual(["blk_inner00000"])
+    const block = resolveBlockSubtrees(snapshot, ["blk_link000000"])["blk_link000000"]!.blocks[
+      "blk_link000000"
+    ]
+    expect(block).toMatchObject({ type: "link", text: "Example", props })
   })
 
   it("maps ids the graph does not hold to null (deleted since copy)", () => {
