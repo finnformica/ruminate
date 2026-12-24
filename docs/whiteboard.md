@@ -158,7 +158,7 @@ the same variable. A pull request from a fork gets no secrets, so its install fa
 ### Take a new version
 
 1. Publish the version from utilities (`docs/whiteboard-package.md` there).
-2. Change the range of `@finnformica/whiteboard` in `package.json`, for example to `^0.2.0`.
+2. Change the range of `@finnformica/whiteboard` in `package.json`, for example to `^0.3.0`.
 3. Run `npm install`.
 4. Commit `package.json` and `package-lock.json` together.
 
