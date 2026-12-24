@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import type { Board } from "../whiteboard/model/types"
+import type { Board } from "@finnformica/whiteboard"
 import {
   DIAGRAM_PROP,
   DIAGRAM_VERSION,

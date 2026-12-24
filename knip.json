@@ -7,10 +7,6 @@
       "storybook": {
         "config": [".storybook/{main,preview}.{js,cjs,mjs,ts}"]
       }
-    },
-    "packages/diagram-ui": {
-      "entry": ["src/index.ts", "src/*/index.ts"],
-      "project": ["src/**/*.{ts,tsx}"]
     }
   }
 }

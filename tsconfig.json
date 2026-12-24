@@ -15,7 +15,16 @@
     "isolatedModules": true,
     "noEmit": true,
     "jsx": "react-jsx",
-    "types": ["vite-plugin-pwa/react"]
+    "types": ["vite-plugin-pwa/react"],
+    // The package's subpaths are in its "exports", which "node" resolution does not read.
+    "paths": {
+      "@finnformica/whiteboard/diagram-ui": [
+        "./node_modules/@finnformica/whiteboard/dist/diagram-ui/index.d.ts"
+      ],
+      "@finnformica/whiteboard/diagram-ui/*": [
+        "./node_modules/@finnformica/whiteboard/dist/diagram-ui/*/index.d.ts"
+      ]
+    }
   },
   "include": ["src"],
   "references": [{ "path": "./tsconfig.node.json" }]

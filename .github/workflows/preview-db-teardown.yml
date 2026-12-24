@@ -23,6 +23,8 @@ jobs:
       # jsonc-parser through scripts/preview-db.mjs; and wrangler is the one
       # the lockfile pins, not a fresh download.
       - run: npm ci
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NODE_AUTH_TOKEN }}
       - name: Delete this branch's preview database, if it has one
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

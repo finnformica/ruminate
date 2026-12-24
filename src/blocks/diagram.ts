@@ -1,10 +1,10 @@
-import type { Board } from "../whiteboard/model/types"
+import type { Board } from "@finnformica/whiteboard"
 import type { Block, BlockProps } from "./types"
 
 /**
  * **A diagram block's board** (docs/whiteboard.md): ONE props key, `diagram`,
  * whose value is `{ version, board }` — the schema version, and the
- * whiteboard's own board model (`src/whiteboard/model/types.ts`: items,
+ * whiteboard's own board model (`Board` of `@finnformica/whiteboard`: items,
  * connectors, groups) as plain JSON. Nothing in it is diagram-ui's own: the
  * library under the whiteboard can be swapped with no change to stored data.
  * A save writes the key again, so every save is one value change in the

@@ -1,18 +1,23 @@
-import { Diagram } from "diagram-ui"
+import { Diagram } from "@finnformica/whiteboard/diagram-ui"
 import type { ReactNode } from "react"
-import { frameOfConnector } from "../../whiteboard/model/connectors"
-import { groupLabelOf, treeOf } from "../../whiteboard/model/tree"
-import type { Board, Connector } from "../../whiteboard/model/types"
-import { EXAMPLE_ROOT } from "../../whiteboard/ui/classes"
-import { ConnectorEdge } from "../../whiteboard/ui/connector-edge"
-import { GroupNode, ItemNode } from "../../whiteboard/ui/item-node"
+import {
+  ConnectorEdge,
+  EXAMPLE_ROOT,
+  GroupNode,
+  ItemNode,
+  frameOfConnector,
+  groupLabelOf,
+  treeOf,
+  type Board,
+  type Connector,
+} from "@finnformica/whiteboard"
 import { cx } from "../../utils/cx"
 
 const nothing = () => {}
 
 /**
  * **A board drawn, not edited** (docs/whiteboard.md): the whiteboard's own
- * items, groups and connectors (`src/whiteboard/ui`) in a diagram-ui
+ * items, groups and connectors (`@finnformica/whiteboard`) in a diagram-ui
  * viewport with no `Diagram.Editor` under it, which is diagram-ui's
  * read-only mode — the same parts the editor draws, so a diagram looks the
  * same in a note as on its own page, live and in the theme's colours.

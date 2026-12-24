@@ -4,7 +4,7 @@ import { useState } from "react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { BlockDoc } from "../../blocks/types"
 import { richClipboardFormats } from "../../utils/rich-clipboard"
-import type { Board } from "../../whiteboard/model/types"
+import type { Board } from "@finnformica/whiteboard"
 import { BlockEditor } from "./block-editor"
 
 // The editor's menus and the diagram's viewport measure with a

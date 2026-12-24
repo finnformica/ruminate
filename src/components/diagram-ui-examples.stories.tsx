@@ -1,8 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/react"
-import { Diagram, useDelete, useDiagram, useSelection } from "diagram-ui"
-import type { Anchor, NodeChange } from "diagram-ui"
-import { markers } from "diagram-ui/markers"
-import { diamond, roundedRect } from "diagram-ui/shapes"
+import { Diagram, useDelete, useDiagram, useSelection } from "@finnformica/whiteboard/diagram-ui"
+import type { Anchor, NodeChange } from "@finnformica/whiteboard/diagram-ui"
+import { markers } from "@finnformica/whiteboard/diagram-ui/markers"
+import { diamond, roundedRect } from "@finnformica/whiteboard/diagram-ui/shapes"
 import { useState } from "react"
 import "./diagram-ui-examples.css"
 

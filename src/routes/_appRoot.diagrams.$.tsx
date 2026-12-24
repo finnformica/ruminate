@@ -9,8 +9,7 @@ import { PageLayout } from "../components/page-layout"
 import { parseProps } from "../data/graph"
 import { graphSnapshotAtom } from "../global-state"
 import { useSaveDiagram } from "../hooks/diagram"
-import type { Board } from "../whiteboard/model/types"
-import { Whiteboard } from "../whiteboard/whiteboard"
+import { Whiteboard, type Board } from "@finnformica/whiteboard"
 
 /**
  * A diagram block's board, open to edit (docs/whiteboard.md): the full

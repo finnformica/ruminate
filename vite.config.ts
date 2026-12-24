@@ -53,6 +53,9 @@ export default defineConfig({
     exclude: [...defaultExclude, "**/.claude/**"],
     // Replaces Node's broken experimental `localStorage` global (see file).
     setupFiles: ["./src/vitest.setup.ts"],
+    // The whiteboard package imports its font's CSS, which Node cannot load:
+    // inline it so Vite handles that import (docs/whiteboard.md).
+    server: { deps: { inline: ["@finnformica/whiteboard"] } },
   },
   plugins: [
     tailwindcss(),

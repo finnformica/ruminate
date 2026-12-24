@@ -5,7 +5,7 @@
 @import "./block-editor.css";
 @import "./command-menu.css";
 @import "./prism.css";
-@import "../whiteboard/whiteboard.css";
+@import "@finnformica/whiteboard/styles.css";
 
 @import "tailwindcss";
 
