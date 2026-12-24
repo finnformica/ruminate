@@ -12,6 +12,8 @@ jobs:
           node-version: 22.x
           cache: "npm"
       - run: npm ci
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NODE_AUTH_TOKEN }}
       - name: Check formatting
         run: npx prettier --check .
   lint:
@@ -23,6 +25,8 @@ jobs:
           node-version: 22.x
           cache: "npm"
       - run: npm ci
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NODE_AUTH_TOKEN }}
       - run: npm run lint
   check-queries:
     runs-on: ubuntu-latest
@@ -33,6 +37,8 @@ jobs:
           node-version: 22.x
           cache: "npm"
       - run: npm ci
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NODE_AUTH_TOKEN }}
       # Tenancy + soft-delete query guard: every corpus statement must name its
       # tenant and say what it means about tombstones
       # (src/data/sql-tenancy-guard.ts).
@@ -46,6 +52,8 @@ jobs:
           node-version: 22.x
           cache: "npm"
       - run: npm ci
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NODE_AUTH_TOKEN }}
       # The changelog is rendered by the app (the changelog page, and the
       # dialog after an update), so its format is a contract, not a
       # convention: the same parser the app uses has to read the file, and
@@ -61,6 +69,8 @@ jobs:
           node-version: 22.x
           cache: "npm"
       - run: npm ci
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NODE_AUTH_TOKEN }}
       - name: Check for dead code
         run: npm run knip
   test:
@@ -72,6 +82,8 @@ jobs:
           node-version: 22.x
           cache: "npm"
       - run: npm ci
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NODE_AUTH_TOKEN }}
       - run: npm run test
   # test-storybook:
   #   runs-on: ubuntu-latest
@@ -82,6 +94,8 @@ jobs:
   #         node-version: 22.x
   #         cache: "npm"
   #     - run: npm ci
+  #       env:
+  #         NODE_AUTH_TOKEN: ${{ secrets.NODE_AUTH_TOKEN }}
   #     - run: npx playwright install --with-deps chromium
   #     - run: npm run test:storybook:ci
   visual-regression:
@@ -93,6 +107,8 @@ jobs:
           node-version: 22.x
           cache: "npm"
       - run: npm ci
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NODE_AUTH_TOKEN }}
       - run: npx playwright install --with-deps chromium
       # Builds its own storybook (no other job produces one) and compares
       # against e2e/__vr_baselines__. Skips cleanly if the baselines were
@@ -114,6 +130,8 @@ jobs:
           node-version: 22.x
           cache: "npm"
       - run: npm ci
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NODE_AUTH_TOKEN }}
       - run: npx playwright install --with-deps chromium
       # The fold's motion frame by frame in a real browser, over its own
       # Storybook build (e2e/fold-motion.e2e.mjs).
@@ -127,6 +145,8 @@ jobs:
           node-version: 22.x
           cache: "npm"
       - run: npm ci
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NODE_AUTH_TOKEN }}
       - run: npx playwright install --with-deps chromium
       # A mouse sweep, Shift+click and every multi-select key in a real
       # browser, over its own Storybook build (e2e/multi-select.e2e.mjs).
@@ -140,6 +160,8 @@ jobs:
           node-version: 22.x
           cache: "npm"
       - run: npm ci
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NODE_AUTH_TOKEN }}
       - run: npm run build
       # The shots mock layer (docs/screenshots.md) must not be in the bundle.
       - run: npx vitest run src/shots/bundle-guard.test.ts

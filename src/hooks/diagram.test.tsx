@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest"
 import { diagramOf } from "../blocks/diagram"
 import { buildGraphSnapshot, parseProps } from "../data/graph"
 import { graphSnapshotAtom, sampleGraphAtom } from "../global-state"
-import type { Board } from "../whiteboard/model/types"
+import type { Board } from "@finnformica/whiteboard"
 import { useSaveDiagram } from "./diagram"
 
 const BOARD: Board = {

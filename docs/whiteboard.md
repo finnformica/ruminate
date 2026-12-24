@@ -1,16 +1,26 @@
 # The whiteboard
 
-`src/whiteboard/` is the sticky-notes whiteboard of diagram-ui's docs site, ported into Ruminate
-as a standalone component on the ported library (`packages/diagram-ui`, docs in its README). Step
-1 was the library, step 2 the component, step 3 the **diagram block** that puts a board in a note
-(below).
+The sticky-notes whiteboard and the diagram-ui library under it come from the private package
+`@finnformica/whiteboard`. Its source is `packages/whiteboard/` in `finnformica/utilities`, with its
+own docs (`packages/whiteboard/README.md`, `docs/whiteboard-package.md`). Ruminate has no copy of
+that code: change the board in utilities, publish a version, then bump it here (below). The
+**diagram block** puts a board in a note (below).
 
 ```tsx
-import { Whiteboard } from "../whiteboard/whiteboard"
-import type { Board } from "../whiteboard/model/types"
+import { Whiteboard, type Board } from "@finnformica/whiteboard"
 
 ;<Whiteboard board={board} onChange={(next) => save(next)} standalone />
 ```
+
+- `@finnformica/whiteboard` exports the component, the board model (`Board`, `Item`,
+  `Connector`, `Group`), the model helpers (`treeOf`, `groupLabelOf`, `frameOfConnector`) and the
+  read-only parts (`ItemNode`, `GroupNode`, `ConnectorEdge`, `EXAMPLE_ROOT`).
+- `@finnformica/whiteboard/diagram-ui` and `@finnformica/whiteboard/diagram-ui/<name>` are the
+  diagram-ui port (`markers`, `shapes`, and the other subpaths).
+- `@finnformica/whiteboard/styles.css` is the board's CSS. `src/styles/index.css` imports it
+  before Tailwind. It holds its own `@source` line, so Tailwind scans the package's classes.
+- `tsconfig.json` maps the `diagram-ui` subpaths to their `.d.ts` files with `paths`: its
+  `"node"` module resolution does not read the package's `exports`.
 
 `board` is read once, when the component mounts; after that the component holds its own history
 (undo and redo included) and calls `onChange` with the whole board after every change.
@@ -27,10 +37,9 @@ line of text has no board to become.
   `{ "version": 1, "board": <Board> }` (`src/blocks/diagram.ts`). A save writes the key again:
   one value change in the event log, as any block edit is. Nothing in the data layer knows the
   type; the props validation takes any JSON value for a key no schema names.
-  - `board` is the whiteboard's own model (`src/whiteboard/model/types.ts`: `Board`, `Item`,
-    `Connector`, `Group`, below), never anything of diagram-ui's own. Its one type from the
-    library is `Point`, which is `{ x, y }`. So the swap of `packages/diagram-ui` for the
-    published package changes no stored data and needs no migration.
+  - `board` is the whiteboard's own model (`Board`, `Item`, `Connector`, `Group` of the
+    package, below), never anything of diagram-ui's own. Its one type from the library is
+    `Point`, which is `{ x, y }`. The move to the package changed no stored data.
   - `version` is the shape's schema version (`DIAGRAM_VERSION`). A later change to the shape
     takes the next number and reads older values by theirs. A value with a version this build
     does not know draws as a notice, has no Open, and is never saved over. A value that is not
@@ -126,24 +135,32 @@ A connector runs between two ends: an item's id, or a free point `{ x, y }` on t
 | `labelSide`              | `left` `on` `right`?                           | Default `on`.                                                                      |
 | `size`                   | `S` `M` `L`?                                   | The label's text size.                                                             |
 
-The demo's own board is `SEED_BOARD` in `model/seed.ts`; `EMPTY_BOARD` is the blank one.
+The demo's own board is `SEED_BOARD`; `EMPTY_BOARD` is the blank one. Both are exports of the
+package. The stories (`src/components/whiteboard/`) also draw `EFT_BOARD`, Finn's EFT test flow.
 
-## Where things are
+## The package
 
-| Folder or file          | What it holds                                                                                 |
-| ----------------------- | --------------------------------------------------------------------------------------------- |
-| `model/types.ts`        | The shapes above.                                                                             |
-| `model/kinds.ts`        | The kinds, their defaults, outlines and connect sides; the colours; text sizes; snapping.     |
-| `model/connectors.ts`   | Routes, weights, line styles, the arc route, label geometry.                                  |
-| `model/tree.ts`         | The parent tree: frames, groups, nesting and un-nesting, the open group.                      |
-| `model/history.ts`      | Undo and redo as pure functions, and the hook over them.                                      |
-| `model/clipboard.ts`    | Copy and paste with offsets and name mapping.                                                 |
-| `model/arrange.ts`      | Bring forward and back, align, distribute.                                                    |
-| `model/drop.ts`         | Drops into frames, removal, resize, connector moves.                                          |
-| `model/connect.ts`      | Connecting into empty space, kind changes with re-anchoring, the draw tools' boxes, the look. |
-| `ui/`                   | The parts: items, connectors, the toolbars and menus, the shortcut help, the frame.           |
-| `whiteboard-editor.tsx` | The editor: every gesture and key.                                                            |
-| `whiteboard.tsx`        | The component.                                                                                |
-| `whiteboard.css`        | The demo's tokens, scoped under `.landing`.                                                   |
+`@finnformica/whiteboard` is on GitHub Packages (`https://npm.pkg.github.com`), with restricted
+access. `.npmrc` sends the `@finnformica` scope there and reads the token from
+`NODE_AUTH_TOKEN`. The file holds no secret: this repo is public, so never commit a token.
 
-The README in `src/whiteboard/` has the module map against the bundle and the list of guesses.
+### Set up a machine
+
+1. Make a GitHub personal access token (classic) with the scope `read:packages`. GitHub
+   Packages accepts only classic tokens for npm.
+2. Set it as `NODE_AUTH_TOKEN` in your shell profile: `export NODE_AUTH_TOKEN=<token>`.
+3. Run `npm ci`.
+
+Without the token, `npm ci` and `npm install` fail with a 401 on the package. CI reads the
+repo secret `NODE_AUTH_TOKEN` in each `npm ci` step (`.github/workflows/`). The Workers Build has
+the same variable. A pull request from a fork gets no secrets, so its install fails.
+
+### Take a new version
+
+1. Publish the version from utilities (`docs/whiteboard-package.md` there).
+2. Change the range of `@finnformica/whiteboard` in `package.json`, for example to `^0.2.0`.
+3. Run `npm install`.
+4. Commit `package.json` and `package-lock.json` together.
+
+A patch or minor version inside the current range comes with `npm install` alone. The lockfile
+still pins the exact version, so commit it in each case.

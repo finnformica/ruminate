@@ -1,11 +1,11 @@
 import type { Meta, StoryObj } from "@storybook/react"
-import { Diagram, useSelection } from "diagram-ui"
-import { markers } from "diagram-ui/markers"
-import type { NodeChange } from "diagram-ui"
+import { Diagram, useSelection } from "@finnformica/whiteboard/diagram-ui"
+import { markers } from "@finnformica/whiteboard/diagram-ui/markers"
+import type { NodeChange } from "@finnformica/whiteboard/diagram-ui"
 import { useState } from "react"
 
 /**
- * The vendored diagram-ui package (packages/diagram-ui), as the library's own
+ * The diagram-ui port (`@finnformica/whiteboard/diagram-ui`), as the library's own
  * docs introduce it: the three-node getting-started diagram, and the
  * StickyNote snippet of the Root page with selection, drag and resize on.
  * The classes are Tailwind's defaults, not the app's tokens: the stories

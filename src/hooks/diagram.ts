@@ -7,7 +7,7 @@ import { requestDatabaseFlush } from "../data/database-mode"
 import { parseProps, propsJson } from "../data/graph"
 import { useApplyOps } from "../data/store"
 import { graphSnapshotAtom } from "../global-state"
-import type { Board } from "../whiteboard/model/types"
+import type { Board } from "@finnformica/whiteboard"
 
 /** Open a diagram block's board on its own page (`/diagrams/<id>`), for
  * the editor's Open (docs/whiteboard.md). */
